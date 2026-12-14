@@ -1,0 +1,311 @@
+// ============================================================================
+// F2M Schedule MOS & Project Cash Flow Management
+// Skema Database Relasional — PostgreSQL
+// Gelombang 1: fondasi data Multi-Proyek, Kontrak, PB, PO, Cash Flow
+// ============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Enum
+// ---------------------------------------------------------------------------
+
+enum SystemRole {
+  ADMIN
+  DIREKSI
+  LAPANGAN
+  PURCHASING
+  KEUANGAN
+}
+
+enum ProjectStatus {
+  PERENCANAAN
+  AKTIF
+  DITUNDA
+  SELESAI
+  ARSIP
+}
+
+enum ContractType {
+  UTAMA
+  ADDENDUM
+}
+
+enum PaymentType {
+  DP
+  PELUNASAN
+}
+
+enum ActivityAction {
+  CREATE
+  UPDATE
+  DELETE
+}
+
+// ---------------------------------------------------------------------------
+// Identitas & Akses
+// ---------------------------------------------------------------------------
+
+model User {
+  id           String     @id @default(cuid())
+  username     String     @unique
+  email        String?    @unique
+  name         String
+  passwordHash String
+  role         SystemRole @default(LAPANGAN)
+  isActive     Boolean    @default(true)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  memberships  ProjectMember[]
+  activityLogs ActivityLog[]
+  snapshots    PeriodSnapshot[] @relation("SnapshotCreatedBy")
+
+  @@map("users")
+}
+
+model Project {
+  id                 String        @id @default(cuid())
+  code               String        @unique
+  name               String
+  location           String?
+  ownerName          String?
+  status             ProjectStatus @default(PERENCANAAN)
+  startDate          DateTime?     @db.Date
+  cashFlowStartYear  Int
+  cashFlowStartMonth Int
+  cashFlowEndYear    Int
+  cashFlowEndMonth   Int
+
+  // Konfigurasi lead-time proyek (hari kalender)
+  approvalLeadDays Int @default(20)
+  poLeadDays       Int @default(18)
+  dpLeadDays       Int @default(15)
+  giroLeadDays     Int @default(2)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  contracts   Contract[]
+  divisions   Division[]
+  budgetItems MaterialBudgetItem[]
+  members     ProjectMember[]
+  snapshots   PeriodSnapshot[]
+
+  @@index([status])
+  @@map("projects")
+}
+
+model ProjectMember {
+  id          String      @id @default(cuid())
+  projectId   String
+  userId      String
+  projectRole SystemRole?
+  createdAt   DateTime    @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([userId])
+  @@map("project_members")
+}
+
+// ---------------------------------------------------------------------------
+// Kontrak & Progres Rencana (Cash In)
+// ---------------------------------------------------------------------------
+
+model Contract {
+  id                  String       @id @default(cuid())
+  projectId           String
+  type                ContractType @default(UTAMA)
+  name                String
+  contractValue       Decimal      @db.Decimal(18, 2)
+  dpPercentage        Decimal      @default(20) @db.Decimal(5, 2)
+  retentionPercentage Decimal      @default(5) @db.Decimal(5, 2)
+
+  // Bulan penerimaan DP awal kontrak/addendum
+  dpPaymentYear  Int?
+  dpPaymentMonth Int?
+
+  signedDate DateTime? @db.Date
+  sortOrder  Int       @default(0)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  project       Project               @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  progressPlans MonthlyProgressPlan[]
+
+  @@unique([projectId, type, name])
+  @@index([projectId])
+  @@map("contracts")
+}
+
+model MonthlyProgressPlan {
+  id                 String  @id @default(cuid())
+  contractId         String
+  periodYear         Int
+  periodMonth        Int
+  cumulativeProgress Decimal @db.Decimal(7, 4)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  contract Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+
+  @@unique([contractId, periodYear, periodMonth])
+  @@index([contractId])
+  @@map("monthly_progress_plans")
+}
+
+// ---------------------------------------------------------------------------
+// Struktur Anggaran & Pengadaan
+// ---------------------------------------------------------------------------
+
+model Division {
+  id        String @id @default(cuid())
+  projectId String
+  code      String
+  name      String
+  sortOrder Int    @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project     Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  budgetItems MaterialBudgetItem[]
+
+  @@unique([projectId, code])
+  @@index([projectId])
+  @@map("divisions")
+}
+
+model MaterialBudgetItem {
+  id            String   @id @default(cuid())
+  projectId     String
+  divisionId    String
+  itemCode      String
+  description   String
+  specification String?
+  pbBudgetValue Decimal  @default(0) @db.Decimal(18, 2)
+  pnValue       Decimal? @db.Decimal(18, 2)
+  sortOrder     Int      @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project        Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  division       Division            @relation(fields: [divisionId], references: [id], onDelete: Restrict)
+  purchaseOrders PurchaseOrderItem[]
+
+  @@unique([projectId, itemCode])
+  @@index([divisionId])
+  @@map("material_budget_items")
+}
+
+model PurchaseOrderItem {
+  id           String  @id @default(cuid())
+  budgetItemId String
+  poNumber     String?
+  isForecast   Boolean @default(true)
+  brand        String?
+  supplierName String?
+
+  poValue            Decimal @db.Decimal(18, 2)
+  dpPercentage       Decimal @default(20) @db.Decimal(5, 2)
+  settlementTermDays Int     @default(30)
+  productionLeadDays Int     @default(0)
+
+  // Target material tiba di lokasi
+  mosTargetDate DateTime? @db.Date
+
+  // Computed/cached milestone (dihitung scheduler)
+  maxApprovalDate   DateTime? @db.Date
+  maxPoDate         DateTime? @db.Date
+  dpDueDate         DateTime? @db.Date
+  giroDate          DateTime? @db.Date
+  settlementDueDate DateTime? @db.Date
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  budgetItem       MaterialBudgetItem @relation(fields: [budgetItemId], references: [id], onDelete: Cascade)
+  cashOutSchedules CashOutSchedule[]
+
+  @@index([budgetItemId])
+  @@index([poNumber])
+  @@index([mosTargetDate])
+  @@map("purchase_order_items")
+}
+
+// ---------------------------------------------------------------------------
+// Cash Out (Vendor)
+// ---------------------------------------------------------------------------
+
+model CashOutSchedule {
+  id                  String      @id @default(cuid())
+  purchaseOrderItemId String
+  paymentType         PaymentType
+  dueDate             DateTime?   @db.Date
+  periodYear          Int
+  periodMonth         Int
+  amount              Decimal     @db.Decimal(18, 2)
+  isPaid              Boolean     @default(false)
+  paidAt              DateTime?
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+
+  purchaseOrderItem PurchaseOrderItem @relation(fields: [purchaseOrderItemId], references: [id], onDelete: Cascade)
+
+  @@unique([purchaseOrderItemId, paymentType])
+  @@index([periodYear, periodMonth])
+  @@map("cash_out_schedules")
+}
+
+// ---------------------------------------------------------------------------
+// Snapshot & Audit Trail
+// ---------------------------------------------------------------------------
+
+model PeriodSnapshot {
+  id           String   @id @default(cuid())
+  projectId    String
+  snapshotName String
+  periodYear   Int
+  periodMonth  Int
+  payloadJson  Json
+  createdById  String
+  createdAt    DateTime @default(now())
+
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy User    @relation("SnapshotCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([projectId, snapshotName])
+  @@index([projectId, periodYear, periodMonth])
+  @@map("period_snapshots")
+}
+
+model ActivityLog {
+  id         String         @id @default(cuid())
+  userId     String
+  action     ActivityAction
+  entityName String
+  entityId   String
+  oldValue   Json?
+  newValue   Json?
+  ipAddress  String?
+  createdAt  DateTime       @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([entityName, entityId])
+  @@index([userId])
+  @@index([createdAt])
+  @@map("activity_logs")
+}

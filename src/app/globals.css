@@ -1,0 +1,36 @@
+@import "tailwindcss";
+
+@layer base {
+  html {
+    color-scheme: light;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--color-slate-50);
+    color: var(--color-slate-900);
+    font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  ::selection {
+    background-color: var(--color-indigo-100);
+  }
+
+  input[type="number"]::-webkit-outer-spin-button,
+  input[type="number"]::-webkit-inner-spin-button {
+    margin: 0;
+    -webkit-appearance: none;
+  }
+}
+
+@layer utilities {
+  .scroll-shadow {
+    background:
+      linear-gradient(to right, rgb(255 255 255 / 0.95), rgb(255 255 255 / 0)) left center,
+      linear-gradient(to left, rgb(255 255 255 / 0.95), rgb(255 255 255 / 0)) right center;
+    background-repeat: no-repeat;
+    background-size: 24px 100%;
+    background-attachment: local, local;
+  }
+}

@@ -1,0 +1,115 @@
+'use client';
+
+import { useRouter } from 'next/navigation';
+import { useState, type FormEvent } from 'react';
+
+import { Alert } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Field, Select } from '@/components/ui/field';
+import { Modal } from '@/components/ui/modal';
+import { apiRequest, errorMessage } from '@/lib/api';
+import type { AssignableUserDTO } from '@/lib/dto';
+import { ROLE_LABELS, type Role } from '@/lib/roles';
+
+const ROLES: Role[] = ['ADMIN', 'DIREKSI', 'LAPANGAN', 'PURCHASING', 'KEUANGAN'];
+
+export function MemberDialog({
+  open,
+  onClose,
+  projectId,
+  users,
+  existingUserIds,
+}: {
+  open: boolean;
+  onClose: () => void;
+  projectId: string;
+  users: AssignableUserDTO[];
+  existingUserIds: string[];
+}) {
+  const router = useRouter();
+  const candidates = users.filter((user) => !existingUserIds.includes(user.id));
+  const [userId, setUserId] = useState(candidates[0]?.id ?? '');
+  const [projectRole, setProjectRole] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setLoading(true);
+    setError(null);
+
+    try {
+      await apiRequest(`/api/projects/${projectId}/members`, {
+        method: 'POST',
+        body: JSON.stringify({
+          userId,
+          projectRole: projectRole === '' ? null : projectRole,
+        }),
+      });
+
+      onClose();
+      router.refresh();
+    } catch (caught) {
+      setError(caught);
+      setLoading(false);
+    }
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      size="sm"
+      title="Tambah Anggota Proyek"
+      description="Anggota hanya dapat mengakses proyek yang ditugaskan kepadanya."
+    >
+      <form onSubmit={submit} className="space-y-3">
+        {error ? (
+          <Alert tone="danger" title="Gagal menambah anggota">
+            {errorMessage(error)}
+          </Alert>
+        ) : null}
+
+        {candidates.length === 0 ? (
+          <Alert tone="info">
+            Seluruh pengguna aktif sudah menjadi anggota proyek ini.
+          </Alert>
+        ) : (
+          <>
+            <Field label="Pengguna" required>
+              <Select value={userId} onChange={(event) => setUserId(event.target.value)}>
+                {candidates.map((user) => (
+                  <option key={user.id} value={user.id}>
+                    {user.name} — @{user.username} ({user.role})
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field
+              label="Peran dalam Proyek"
+              hint="Kosongkan untuk memakai role global pengguna."
+            >
+              <Select value={projectRole} onChange={(event) => setProjectRole(event.target.value)}>
+                <option value="">— role global —</option>
+                {ROLES.map((role) => (
+                  <option key={role} value={role}>
+                    {ROLE_LABELS[role]} ({role})
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </>
+        )}
+
+        <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
+          <Button variant="outline" onClick={onClose} disabled={loading}>
+            Batal
+          </Button>
+          <Button type="submit" loading={loading} disabled={candidates.length === 0}>
+            Tambahkan
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

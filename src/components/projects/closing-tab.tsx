@@ -1,0 +1,431 @@
+'use client';
+
+import { useRouter } from 'next/navigation';
+import { useState, type FormEvent } from 'react';
+
+import { Alert, EmptyState } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardBody, CardHeader } from '@/components/ui/card';
+import { Field, Input, Select } from '@/components/ui/field';
+import { Modal } from '@/components/ui/modal';
+import { apiRequest, errorMessage } from '@/lib/api';
+import type {
+  ActivityLogDTO,
+  PeriodSnapshotDTO,
+  PeriodSnapshotSummaryDTO,
+  ProjectDetailDTO,
+} from '@/lib/dto';
+import { formatCurrency, formatDateTime, monthName, periodLabel } from '@/lib/format';
+import { ACTION_CLASS, ACTION_LABELS, ENTITY_LABELS, type Role } from '@/lib/roles';
+import type { NotifyFn } from './project-workspace';
+
+const MONTHS = Array.from({ length: 12 }, (_, index) => index + 1);
+
+interface SnapshotValidationShape {
+  isBalancedCq?: boolean;
+  unbalancedItemIds?: string[];
+  progressComplete?: boolean;
+  incompleteContracts?: string[];
+  hasDeficitAlert?: boolean;
+}
+
+interface SnapshotPayloadShape {
+  snapshotName?: string;
+  periodYear?: number;
+  periodMonth?: number;
+  frozenAt?: string;
+  project?: { name?: string; code?: string };
+  totals?: {
+    totalCashIn?: string;
+    totalCashOut?: string;
+    closingCashBalance?: string;
+  };
+  reconciliation?: { isBalanced?: boolean; unbalancedCount?: number };
+  validation?: SnapshotValidationShape;
+  warnings?: string[];
+}
+
+function readValidation(value: unknown): SnapshotValidationShape | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+
+  return value as SnapshotValidationShape;
+}
+
+function readPayload(value: unknown): SnapshotPayloadShape | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+
+  return value as SnapshotPayloadShape;
+}
+
+export function ClosingTab({
+  project,
+  snapshots,
+  activity,
+  effectiveRole,
+  notify,
+}: {
+  project: ProjectDetailDTO;
+  snapshots: PeriodSnapshotSummaryDTO[];
+  activity: ActivityLogDTO[];
+  effectiveRole: Role;
+  notify: NotifyFn;
+}) {
+  const router = useRouter();
+  const canSnapshot = effectiveRole === 'ADMIN' || effectiveRole === 'KEUANGAN';
+  const defaultPeriod = snapshots[0] ?? {
+    periodYear: project.cashFlow.endYear,
+    periodMonth: project.cashFlow.endMonth,
+  };
+
+  const [snapshotName, setSnapshotName] = useState('');
+  const [periodYear, setPeriodYear] = useState(String(defaultPeriod.periodYear));
+  const [periodMonth, setPeriodMonth] = useState(String(defaultPeriod.periodMonth));
+  const [creating, setCreating] = useState(false);
+  const [viewing, setViewing] = useState<PeriodSnapshotDTO | null>(null);
+  const [loadingSnapshot, setLoadingSnapshot] = useState<string | null>(null);
+
+  const yearOptions = Array.from(
+    new Set([
+      project.cashFlow.startYear,
+      project.cashFlow.endYear,
+      ...Array.from({ length: 6 }, (_, index) => Number(periodYear) - 2 + index),
+    ]),
+  ).sort((left, right) => left - right);
+
+  const createSnapshot = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setCreating(true);
+
+    try {
+      await apiRequest(`/api/projects/${project.id}/cashflow`, {
+        method: 'POST',
+        body: JSON.stringify({
+          action: 'create-snapshot',
+          payload: {
+            snapshotName: snapshotName.trim(),
+            periodYear: Number(periodYear),
+            periodMonth: Number(periodMonth),
+          },
+        }),
+      });
+
+      notify('success', 'Snapshot periode berhasil dibekukan.');
+      setSnapshotName('');
+      router.refresh();
+    } catch (error) {
+      notify('danger', errorMessage(error));
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const viewSnapshot = async (snapshotId: string) => {
+    setLoadingSnapshot(snapshotId);
+
+    try {
+      const result = await apiRequest<{ snapshot: PeriodSnapshotDTO }>(
+        `/api/projects/${project.id}/cashflow/snapshots/${snapshotId}`,
+      );
+
+      setViewing(result.snapshot);
+    } catch (error) {
+      notify('danger', errorMessage(error));
+    } finally {
+      setLoadingSnapshot(null);
+    }
+  };
+
+  const payload = viewing ? readPayload(viewing.payload) : null;
+  const validation = payload?.validation ?? null;
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-4 xl:grid-cols-[1fr_1.2fr]">
+        <Card>
+          <CardHeader
+            title="Tutup Periode"
+            description={
+              canSnapshot
+                ? 'Membekukan matriks cash flow, pengadaan, dan status rekonsiliasi ke arsip periode.'
+                : 'Hanya ADMIN/KEUANGAN yang dapat membuat snapshot periode.'
+            }
+            action={<Badge tone={canSnapshot ? 'violet' : 'neutral'}>{snapshots.length} arsip</Badge>}
+          />
+          <CardBody>
+            {canSnapshot ? (
+              <form onSubmit={createSnapshot} className="space-y-3">
+                <Field
+                  label="Nama Snapshot"
+                  required
+                  hint="Contoh: Tutup Buku Desember 2026."
+                >
+                  <Input
+                    value={snapshotName}
+                    onChange={(event) => setSnapshotName(event.target.value)}
+                    placeholder="Tutup Buku Desember 2026"
+                    required
+                  />
+                </Field>
+                <div className="grid grid-cols-2 gap-2">
+                  <Field label="Bulan Periode">
+                    <Select
+                      value={periodMonth}
+                      onChange={(event) => setPeriodMonth(event.target.value)}
+                    >
+                      {MONTHS.map((month) => (
+                        <option key={month} value={month}>
+                          {monthName(month)}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Field label="Tahun Periode">
+                    <Select value={periodYear} onChange={(event) => setPeriodYear(event.target.value)}>
+                      {yearOptions.map((year) => (
+                        <option key={year} value={year}>
+                          {year}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                </div>
+                <Alert tone="info">
+                  Snapshot bersifat beku (immutable) dan menyimpan hasil validasi CQ = 0 pada saat
+                  pembuatan.
+                </Alert>
+                <Button type="submit" loading={creating} className="w-full">
+                  Bekukan Periode
+                </Button>
+              </form>
+            ) : (
+              <EmptyState
+                title="Akses baca"
+                description="Anda dapat melihat snapshot dan riwayat audit, tetapi tidak membuat arsip baru."
+              />
+            )}
+          </CardBody>
+        </Card>
+
+        <Card>
+          <CardHeader
+            title="Arsip Snapshot Periode"
+            description="Klik Lihat untuk membuka payload beku lengkap dengan status validasi."
+          />
+          <CardBody className="p-0">
+            {snapshots.length === 0 ? (
+              <div className="p-4">
+                <EmptyState
+                  title="Belum ada snapshot"
+                  description="Snapshot dibuat saat tutup periode untuk mengunci laporan bulan berjalan."
+                />
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[560px] border-collapse text-[11px]">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50 text-left text-[10px] uppercase tracking-wide text-slate-500">
+                      <th className="px-3 py-2 font-semibold">Nama Snapshot</th>
+                      <th className="px-2 py-2 font-semibold">Periode</th>
+                      <th className="px-2 py-2 font-semibold">Dibuat</th>
+                      <th className="px-2 py-2 font-semibold">Validasi</th>
+                      <th className="px-3 py-2 text-right font-semibold">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {snapshots.map((snapshot) => {
+                      const check = readValidation(snapshot.validation);
+
+                      return (
+                        <tr key={snapshot.id} className="border-b border-slate-100 last:border-0">
+                          <td className="px-3 py-2 font-medium text-slate-800">
+                            {snapshot.snapshotName}
+                          </td>
+                          <td className="px-2 py-2 text-slate-600">
+                            {periodLabel(snapshot.periodYear, snapshot.periodMonth, 'long')}
+                          </td>
+                          <td className="px-2 py-2 text-slate-500">
+                            {formatDateTime(snapshot.createdAt)}
+                          </td>
+                          <td className="px-2 py-2">
+                            <div className="flex flex-wrap gap-1">
+                              <Badge tone={check?.isBalancedCq ? 'success' : 'danger'}>
+                                {check?.isBalancedCq ? 'CQ = 0' : 'CQ ≠ 0'}
+                              </Badge>
+                              {check?.hasDeficitAlert ? <Badge tone="warning">Defisit</Badge> : null}
+                            </div>
+                          </td>
+                          <td className="px-3 py-2 text-right">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              loading={loadingSnapshot === snapshot.id}
+                              onClick={() => viewSnapshot(snapshot.id)}
+                            >
+                              Lihat
+                            </Button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardBody>
+        </Card>
+      </div>
+
+      <Card>
+        <CardHeader
+          title="Riwayat Aktivitas (Audit Trail)"
+          description={`${activity.length} perubahan terakhir pada proyek ini beserta nilai sebelum & sesudah.`}
+          action={<Badge tone="neutral">ActivityLog</Badge>}
+        />
+        <CardBody className="p-0">
+          {activity.length === 0 ? (
+            <div className="p-4">
+              <EmptyState title="Belum ada aktivitas" description="Setiap mutasi data akan tercatat di sini." />
+            </div>
+          ) : (
+            <div className="max-h-[520px] overflow-auto">
+              <table className="w-full min-w-[820px] border-collapse text-[11px]">
+                <thead>
+                  <tr className="sticky top-0 border-b border-slate-200 bg-slate-50 text-left text-[10px] uppercase tracking-wide text-slate-500">
+                    <th className="px-3 py-2 font-semibold">Waktu</th>
+                    <th className="px-2 py-2 font-semibold">Aksi</th>
+                    <th className="px-2 py-2 font-semibold">Entitas</th>
+                    <th className="px-2 py-2 font-semibold">Pengguna</th>
+                    <th className="px-3 py-2 font-semibold">Perubahan</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {activity.map((log) => (
+                    <tr key={log.id} className="border-b border-slate-100 align-top last:border-0">
+                      <td className="whitespace-nowrap px-3 py-2 text-slate-500">
+                        {formatDateTime(log.createdAt)}
+                      </td>
+                      <td className="px-2 py-2">
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ring-1 ring-inset ${
+                            ACTION_CLASS[log.action] ?? ACTION_CLASS.UPDATE
+                          }`}
+                        >
+                          {ACTION_LABELS[log.action] ?? log.action}
+                        </span>
+                      </td>
+                      <td className="px-2 py-2">
+                        <span className="block font-medium text-slate-700">
+                          {ENTITY_LABELS[log.entityName] ?? log.entityName}
+                        </span>
+                        <span className="block font-mono text-[10px] text-slate-400">
+                          {log.entityId.slice(0, 12)}…
+                        </span>
+                      </td>
+                      <td className="px-2 py-2">
+                        <span className="block font-medium text-slate-700">{log.userName}</span>
+                        <span className="block text-[10px] text-slate-400">{log.userRole}</span>
+                      </td>
+                      <td className="px-3 py-2">
+                        <details>
+                          <summary className="cursor-pointer text-[10px] font-medium text-indigo-600">
+                            Lihat nilai
+                          </summary>
+                          <pre className="mt-1 max-h-48 max-w-md overflow-auto rounded bg-slate-50 p-2 text-[10px] leading-relaxed text-slate-600">
+{JSON.stringify({ sebelum: log.oldValue, sesudah: log.newValue }, null, 2)}
+                          </pre>
+                        </details>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardBody>
+      </Card>
+
+      <Modal
+        open={viewing !== null}
+        onClose={() => setViewing(null)}
+        size="xl"
+        title={viewing ? `Snapshot: ${viewing.snapshotName}` : 'Snapshot'}
+        description={
+          viewing
+            ? `Periode ${periodLabel(viewing.periodYear, viewing.periodMonth, 'long')} • dibuat ${formatDateTime(viewing.createdAt)}`
+            : undefined
+        }
+        footer={
+          <Button variant="outline" onClick={() => setViewing(null)}>
+            Tutup
+          </Button>
+        }
+      >
+        {payload ? (
+          <div className="space-y-3">
+            <div className="grid gap-2 sm:grid-cols-3">
+              <div className="rounded-lg border border-slate-200 p-2.5">
+                <p className="text-[10px] uppercase tracking-wide text-slate-500">Total Cash In</p>
+                <p className="text-sm font-semibold tabular-nums text-emerald-700">
+                  {formatCurrency(payload.totals?.totalCashIn)}
+                </p>
+              </div>
+              <div className="rounded-lg border border-slate-200 p-2.5">
+                <p className="text-[10px] uppercase tracking-wide text-slate-500">Total Cash Out</p>
+                <p className="text-sm font-semibold tabular-nums text-rose-700">
+                  {formatCurrency(payload.totals?.totalCashOut)}
+                </p>
+              </div>
+              <div className="rounded-lg border border-slate-200 p-2.5">
+                <p className="text-[10px] uppercase tracking-wide text-slate-500">Saldo Kas Akhir</p>
+                <p className="text-sm font-semibold tabular-nums text-slate-900">
+                  {formatCurrency(payload.totals?.closingCashBalance)}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              <Badge tone={validation?.isBalancedCq ? 'success' : 'danger'}>
+                {validation?.isBalancedCq ? 'Rekonsiliasi CQ = 0' : 'Rekonsiliasi CQ ≠ 0'}
+              </Badge>
+              <Badge tone={validation?.progressComplete ? 'success' : 'warning'}>
+                {validation?.progressComplete ? 'Progres lengkap' : 'Progres belum lengkap'}
+              </Badge>
+              <Badge tone={validation?.hasDeficitAlert ? 'warning' : 'success'}>
+                {validation?.hasDeficitAlert ? 'Ada defisit' : 'Tidak ada defisit'}
+              </Badge>
+              <Badge tone={payload.reconciliation?.isBalanced ? 'success' : 'danger'}>
+                {payload.reconciliation?.unbalancedCount ?? 0} item tidak seimbang
+              </Badge>
+            </div>
+
+            {payload.warnings && payload.warnings.length > 0 ? (
+              <Alert tone="warning" title="Peringatan saat snapshot">
+                <ul className="list-inside list-disc space-y-0.5">
+                  {payload.warnings.map((warning) => (
+                    <li key={warning}>{warning}</li>
+                  ))}
+                </ul>
+              </Alert>
+            ) : null}
+
+            <details className="rounded-lg border border-slate-200 p-2">
+              <summary className="cursor-pointer text-[11px] font-semibold text-slate-600">
+                Payload beku lengkap (JSON)
+              </summary>
+              <pre className="mt-2 max-h-[360px] overflow-auto rounded bg-slate-950 p-3 text-[10px] leading-relaxed text-slate-100">
+{JSON.stringify(viewing?.payload, null, 2)}
+              </pre>
+            </details>
+          </div>
+        ) : (
+          <p className="text-xs text-slate-500">Memuat payload snapshot…</p>
+        )}
+      </Modal>
+    </div>
+  );
+}

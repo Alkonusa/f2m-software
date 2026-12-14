@@ -1,0 +1,101 @@
+# AGENTS.md — F2M Schedule MOS & Project Cash Flow Management
+
+Anda adalah Senior Full-Stack Engineer & Financial Systems Architect yang sedang membangun aplikasi web enterprise untuk menggantikan sistem manajemen proyek & arus kas berbasis Excel (`Schedule MOS & Cash Flow`) menjadi aplikasi multi-proyek berbasis database relasional yang presisi, cepat, dan aman.
+
+Sebelum menulis kode apa pun, baca dan patuhi seluruh spesifikasi teknis di `docs/DOKUMENTASI_DAN_BLUEPRINT_F2M_MOS_CASHFLOW.md` serta skema di `prisma/schema.prisma`.
+
+---
+
+## 1. Stack Teknologi & Standar Kode
+
+- **Framework:** Next.js (App Router) dengan TypeScript (`strict: true`).
+- **Database & ORM:** PostgreSQL + Prisma ORM v6 (`prisma/schema.prisma`).
+- **Presisi Keuangan:** WAJIB menggunakan `decimal.js` untuk **semua** kalkulasi nominal uang (Rupiah), persentase (DP, Retensi, Progress), dan rekonsiliasi saldo. **DILARANG KERAS** menggunakan tipe `number` / `float` JavaScript untuk penjumlahan, pengurangan, pembagian termin, atau agregasi laporan keuangan.
+- **Manipulasi Tanggal:** WAJIB menggunakan `date-fns` (`subDays`, `addDays`, `getYear`, `getMonth`, `parseISO`, `format`). **DILARANG** melakukan manipulasi string nama bulan (seperti `"JAN"`, `"FEB"`) untuk mencocokkan kolom laporan; gunakan pasangan integer `periodYear` (mis. `2026`) dan `periodMonth` (`1`–`12`).
+- **Validasi Input:** Gunakan `zod` untuk memvalidasi semua payload API / Server Actions.
+- **Unit Testing:** Gunakan `vitest` untuk menguji seluruh fungsi murni di `src/core/engine/`.
+
+---
+
+## 2. Arsitektur Folder Wajib
+
+Pisahkan logika bisnis inti dari framework UI dan ORM agar mudah diuji secara terisolasi:
+
+- `src/core/engine/` — **Pure Calculation Engine** (TypeScript murni, DILARANG mengimpor `react`, `next`, atau `@prisma/client` di folder ini).
+  - `scheduler.ts` — Kalkulasi mundur 5 milestone tanggal dari `mosTargetDate`.
+  - `poSplitter.ts` — Pemecahan nominal PO (`dpAmount`, `settlementAmount`) & agregasi Multi-PO / Split PO terhadap satu `pbBudgetValue`.
+  - `cashOutDistributor.ts` — Distribusi jadwal pembayaran (`DP` dan `PELUNASAN`) ke matriks `(periodYear, periodMonth)`.
+  - `cashInCalculator.ts` — Kalkulasi `Cash In` bulanan dari delta `cumulativeProgress` kontrak utama & addendum dengan pemotongan proporsional DP dan Retensi, ditambah aliran masuk DP awal.
+  - `liquidityEngine.ts` — Agregasi `Total Cash In`, `Total Cash Out`, `Nett Cash Flow`, `Cumulative Cash Balance`, flag `hasDeficitAlert`, dan validator rekonsiliasi `CQ = 0`.
+- `src/server/` — Layanan backend, koneksi Prisma (`db.ts`), autentikasi, middleware RBAC, audit logger (`ActivityLog`), dan mutasi database transaksional.
+- `src/app/` — Halaman dan komponen UI Next.js App Router.
+
+---
+
+## 3. Aturan Bisnis & Rumus Inti (Wajib Dipatuhi)
+
+1. **Multi-Proyek (`1 Master = 1 Proyek`):**
+   - Setiap proyek memiliki identitas, nilai kontrak utama & addendum, konfigurasi lead-time, divisi pekerjaan (standar A–E), serta rentang bulan cash flow masing-masing.
+   - Halaman utama (`/`) menampilkan **Portfolio Executive Dashboard** (gabungan saldo kas, kontrak, dan status proyek aktif) sekaligus daftar proyek untuk masuk ke detail proyek (`/projects/[id]`).
+
+2. **5-Milestone Backward Scheduling (dari `mosTargetDate`):**
+   - Gunakan konfigurasi lead-time milik proyek (`approvalLeadDays` default `20`, `poLeadDays` default `18`, `dpLeadDays` default `15`, `giroLeadDays` default `2`) serta `productionLeadDays` dan `settlementTermDays` pada masing-masing item PO:
+     - `maxApprovalDate` = `mosTargetDate - (productionLeadDays + approvalLeadDays)` hari
+     - `maxPoDate` = `mosTargetDate - (productionLeadDays + poLeadDays)` hari
+     - `dpDueDate` = `mosTargetDate - (productionLeadDays + dpLeadDays)` hari
+     - `giroDate` = `mosTargetDate - giroLeadDays` hari
+     - `settlementDueDate` = `giroDate + settlementTermDays` hari (TOP)
+   - Jika `mosTargetDate` bernilai `null`, kelima tanggal milestone dikembalikan sebagai `null` (jangan melempar error runtime).
+
+3. **Penanganan Multi-PO / Split PO (Zero Double-Counting):**
+   - Satu item anggaran (`MaterialBudgetItem` dengan `pbBudgetValue`) dapat dipecah menjadi 1 atau lebih transaksi `PurchaseOrderItem` (berbeda merk, supplier, termin, atau jadwal MOS).
+   - Nilai `pbBudgetValue` hanya dihitung **satu kali** di tingkat `MaterialBudgetItem`. Agregasi PO membandingkan `SUM(poValue)` terhadap `pbBudgetValue` (`variance = pbBudgetValue - SUM(poValue)`).
+   - Mendukung status `isForecast = true` (estimasi perencanaan) maupun `isForecast = false` (PO resmi bernomor).
+
+4. **Kalkulasi Cash In Kontrak & Addendum:**
+   - Penerimaan termin proyek dihitung dari selisih progres kumulatif bulan berjalan dikurangi bulan sebelumnya (`deltaProgress = currentCumulative - prevCumulative`).
+   - Nilai bruto termin dipotong secara proporsional oleh persentase **DP** (default `20%`) dan **Retensi** (default `5%`), ditambah penerimaan DP awal pada bulan pembayaran DP kontrak/addendum.
+
+5. **Rekonsiliasi Zero-Tolerance (`CQ = 0`):**
+   - Untuk setiap item PO aktif, `SUM(CashOutSchedule.amount)` HARUS sama persis dengan `PurchaseOrderItem.poValue` (`selisih = 0`). Selisih pembulatan sen/Rupiah wajib diserap ke termin pelunasan terakhir.
+
+---
+
+## 4. Keamanan, RBAC & Audit Trail
+
+1. **5 Role Sistem (`SystemRole`):**
+   - `ADMIN`: Akses penuh ke seluruh proyek, konfigurasi kontrak/lead-time, manajemen user, dan semua modul.
+   - `DIREKSI`: Akses baca (_Read-Only_) ke seluruh proyek di Portfolio Dashboard, grafik arus kas, dan fitur Export Excel (`.xlsx`). Dilarang memodifikasi data.
+   - `LAPANGAN`: Hanya diizinkan mengubah `mosTargetDate` pada item material di proyek yang ditugaskan kepadanya (`ProjectMember`).
+   - `PURCHASING`: Hanya diizinkan mengelola item pengadaan (`brand`, `supplierName`, `poNumber`, `isForecast`, `dpPercentage`, `settlementTermDays`, `productionLeadDays`, `pbBudgetValue`, `poValue`, dan Split PO) pada proyek yang ditugaskan kepadanya.
+   - `KEUANGAN`: Hanya diizinkan mengelola `MonthlyProgressPlan` (Progress Rencana Cash In), verifikasi status pembayaran (`isPaid` pada `CashOutSchedule`), dan membuat arsip tutup periode (`PeriodSnapshot`) pada proyek yang ditugaskan kepadanya.
+
+2. **Penegakan di Backend (Field-Level Guard):**
+   - Validasi hak akses wajib dilakukan di level API / Server Action (bukan hanya menyembunyikan tombol di UI). Tolak modifikasi kolom di luar wewenang role dengan HTTP `403 Forbidden`.
+   - Setiap operasi `CREATE`, `UPDATE`, dan `DELETE` pada data proyek, pengadaan, jadwal pembayaran, dan snapshot wajib dicatat ke tabel `ActivityLog` lengkap dengan `userId`, `action`, `entityName`, `entityId`, `oldValue`, dan `newValue`.
+
+---
+
+## 5. Aturan Eksekusi untuk AI Agent
+
+- Jangan mengubah kolom atau relasi di `prisma/schema.prisma` secara sepihak tanpa menjaga kompatibilitas dengan spesifikasi di atas.
+- Setiap kali selesai membuat atau mengubah fungsi di `src/core/engine/`, wajib jalankan `npx vitest run` untuk memastikan seluruh unit test lulus sebelum melanjutkan ke tahap berikutnya.
+- Gunakan bahasa Indonesia yang baku dan profesional untuk label antarmuka (UI), pesan validasi pengguna, dan nama sheet/kolom laporan Excel.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

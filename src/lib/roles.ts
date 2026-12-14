@@ -1,0 +1,91 @@
+export type Role = 'ADMIN' | 'DIREKSI' | 'LAPANGAN' | 'PURCHASING' | 'KEUANGAN';
+
+export const ROLE_LABELS: Record<Role, string> = {
+  ADMIN: 'Administrator',
+  DIREKSI: 'Direksi',
+  LAPANGAN: 'Lapangan',
+  PURCHASING: 'Purchasing',
+  KEUANGAN: 'Keuangan',
+};
+
+export const ROLE_DESCRIPTIONS: Record<Role, string> = {
+  ADMIN: 'Akses penuh seluruh proyek dan konfigurasi sistem.',
+  DIREKSI: 'Akses baca (read-only) seluruh proyek dan laporan.',
+  LAPANGAN: 'Mengubah tanggal MOS pada proyek yang ditugaskan.',
+  PURCHASING: 'Mengelola pengadaan, Split PO, dan nilai anggaran.',
+  KEUANGAN: 'Mengelola progres rencana, verifikasi bayar, dan tutup periode.',
+};
+
+/** Warna badge per role (kelas Tailwind statis agar tidak dipurge). */
+export const ROLE_BADGE_CLASS: Record<Role, string> = {
+  ADMIN: 'bg-indigo-50 text-indigo-700 ring-indigo-200',
+  DIREKSI: 'bg-amber-50 text-amber-700 ring-amber-200',
+  LAPANGAN: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+  PURCHASING: 'bg-sky-50 text-sky-700 ring-sky-200',
+  KEUANGAN: 'bg-violet-50 text-violet-700 ring-violet-200',
+};
+
+export function roleLabel(role: string): string {
+  return ROLE_LABELS[role as Role] ?? role;
+}
+
+export function canManageProject(role: string): boolean {
+  return role === 'ADMIN';
+}
+
+export function canEditMos(role: string): boolean {
+  return role === 'ADMIN' || role === 'LAPANGAN';
+}
+
+export function canManageProcurement(role: string): boolean {
+  return role === 'ADMIN' || role === 'PURCHASING';
+}
+
+export function canManageFinance(role: string): boolean {
+  return role === 'ADMIN' || role === 'KEUANGAN';
+}
+
+export function isReadOnlyRole(role: string): boolean {
+  return role === 'DIREKSI';
+}
+
+export const PROJECT_STATUS_LABELS: Record<string, string> = {
+  PERENCANAAN: 'Perencanaan',
+  AKTIF: 'Aktif',
+  DITUNDA: 'Ditunda',
+  SELESAI: 'Selesai',
+  ARSIP: 'Arsip',
+};
+
+export const PROJECT_STATUS_CLASS: Record<string, string> = {
+  PERENCANAAN: 'bg-slate-100 text-slate-700 ring-slate-200',
+  AKTIF: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+  DITUNDA: 'bg-amber-50 text-amber-700 ring-amber-200',
+  SELESAI: 'bg-sky-50 text-sky-700 ring-sky-200',
+  ARSIP: 'bg-slate-200 text-slate-600 ring-slate-300',
+};
+
+export const ACTION_LABELS: Record<string, string> = {
+  CREATE: 'Tambah',
+  UPDATE: 'Ubah',
+  DELETE: 'Hapus',
+};
+
+export const ACTION_CLASS: Record<string, string> = {
+  CREATE: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+  UPDATE: 'bg-sky-50 text-sky-700 ring-sky-200',
+  DELETE: 'bg-rose-50 text-rose-700 ring-rose-200',
+};
+
+export const ENTITY_LABELS: Record<string, string> = {
+  Project: 'Proyek',
+  Division: 'Divisi',
+  Contract: 'Kontrak',
+  MaterialBudgetItem: 'Item Anggaran',
+  PurchaseOrderItem: 'Item PO',
+  MonthlyProgressPlan: 'Progres Rencana',
+  CashOutSchedule: 'Jadwal Bayar',
+  PeriodSnapshot: 'Snapshot Periode',
+  ProjectMember: 'Anggota Proyek',
+  User: 'Pengguna',
+};

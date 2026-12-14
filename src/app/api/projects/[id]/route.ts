@@ -1,0 +1,110 @@
+import { requireAuth } from '@/server/auth';
+import { ValidationError, toErrorResponse } from '@/server/errors';
+import {
+  deleteProject,
+  getProjectDetail,
+  regenerateProjectCashOut,
+  updateLeadTimeConfig,
+  updateProject,
+  upsertContract,
+} from '@/server/services';
+import type { ContractUpsertInput, ProjectUpdateInput } from '@/server/validation';
+
+interface PatchBody {
+  project?: Record<string, unknown> | null;
+  leadTimes?: unknown;
+  contracts?: unknown;
+}
+
+/** GET /api/projects/[id] — detail proyek (kontrak, divisi, anggota). */
+export async function GET(
+  _request: Request,
+  { params }: { params: Promise<{ id: string }> },
+): Promise<Response> {
+  try {
+    const user = await requireAuth();
+    const { id } = await params;
+
+    return Response.json({ project: await getProjectDetail(user.id, id) });
+  } catch (error) {
+    return toErrorResponse(error);
+  }
+}
+
+/**
+ * PATCH /api/projects/[id] — pembaruan gabungan:
+ * `{ project?: {...}, leadTimes?: {...}, contracts?: [...] }`.
+ * Perubahan lead-time otomatis memicu regenerasi milestone & jadwal cash out.
+ */
+export async function PATCH(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> },
+): Promise<Response> {
+  try {
+    const user = await requireAuth();
+    const { id } = await params;
+    const body = (await request.json().catch(() => null)) as PatchBody | null;
+
+    if (!body || typeof body !== 'object') {
+      throw new ValidationError('Payload pembaruan proyek wajib diisi.');
+    }
+
+    const projectPayload =
+      body.project && typeof body.project === 'object' ? { ...body.project } : null;
+    const nestedLeadTimes = projectPayload?.leadTimes;
+    if (projectPayload) {
+      delete projectPayload.leadTimes;
+    }
+
+    const leadTimes = body.leadTimes ?? nestedLeadTimes;
+    let changed = false;
+
+    if (projectPayload && Object.keys(projectPayload).length > 0) {
+      await updateProject(user.id, id, projectPayload as unknown as ProjectUpdateInput);
+      changed = true;
+    }
+
+    let regeneration: Awaited<ReturnType<typeof regenerateProjectCashOut>> | null = null;
+
+    if (leadTimes !== undefined && leadTimes !== null) {
+      await updateLeadTimeConfig(user.id, id, leadTimes);
+      regeneration = await regenerateProjectCashOut(user.id, id);
+      changed = true;
+    }
+
+    const contracts = Array.isArray(body.contracts) ? body.contracts : [];
+
+    for (const contract of contracts) {
+      await upsertContract(user.id, id, contract as ContractUpsertInput);
+      changed = true;
+    }
+
+    if (!changed) {
+      throw new ValidationError('Tidak ada perubahan proyek yang dikirim.');
+    }
+
+    return Response.json({
+      project: await getProjectDetail(user.id, id),
+      regeneration,
+    });
+  } catch (error) {
+    return toErrorResponse(error);
+  }
+}
+
+/** DELETE /api/projects/[id] — menghapus proyek beserta seluruh datanya (ADMIN). */
+export async function DELETE(
+  _request: Request,
+  { params }: { params: Promise<{ id: string }> },
+): Promise<Response> {
+  try {
+    const user = await requireAuth();
+    const { id } = await params;
+
+    await deleteProject(user.id, id);
+
+    return new Response(null, { status: 204 });
+  } catch (error) {
+    return toErrorResponse(error);
+  }
+}
