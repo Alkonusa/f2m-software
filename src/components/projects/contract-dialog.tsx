@@ -25,12 +25,14 @@ export function ContractDialog({
   projectId,
   contract,
   defaultYear,
+  onSaved,
 }: {
   open: boolean;
   onClose: () => void;
   projectId: string;
   contract?: ContractRow;
   defaultYear: number;
+  onSaved?: (message: string) => void;
 }) {
   const router = useRouter();
   const [type, setType] = useState(contract?.type ?? 'ADDENDUM');
@@ -80,6 +82,11 @@ export function ContractDialog({
         }),
       });
 
+      onSaved?.(
+        contract
+          ? `Kontrak "${name.trim()}" berhasil diperbarui.`
+          : `Kontrak "${name.trim()}" berhasil ditambahkan.`,
+      );
       onClose();
       router.refresh();
     } catch (caught) {

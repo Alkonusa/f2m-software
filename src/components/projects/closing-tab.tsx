@@ -1,6 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
+import { Eye, Save } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 
 import { Alert, EmptyState } from '@/components/ui/alert';
@@ -198,7 +199,12 @@ export function ClosingTab({
                   Snapshot bersifat beku (immutable) dan menyimpan hasil validasi CQ = 0 pada saat
                   pembuatan.
                 </Alert>
-                <Button type="submit" loading={creating} className="w-full">
+                <Button
+                  type="submit"
+                  loading={creating}
+                  className="w-full"
+                  leadingIcon={<Save aria-hidden className="size-4" />}
+                >
                   Bekukan Periode
                 </Button>
               </form>
@@ -226,14 +232,14 @@ export function ClosingTab({
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[560px] border-collapse text-[11px]">
+                <table className="w-full min-w-[620px] border-collapse text-sm">
                   <thead>
-                    <tr className="border-b border-slate-200 bg-slate-50 text-left text-[10px] uppercase tracking-wide text-slate-500">
-                      <th className="px-3 py-2 font-semibold">Nama Snapshot</th>
-                      <th className="px-2 py-2 font-semibold">Periode</th>
-                      <th className="px-2 py-2 font-semibold">Dibuat</th>
-                      <th className="px-2 py-2 font-semibold">Validasi</th>
-                      <th className="px-3 py-2 text-right font-semibold">Aksi</th>
+                    <tr className="border-b border-slate-200 bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-700">
+                      <th className="px-3 py-2.5 font-semibold">Nama Snapshot</th>
+                      <th className="px-2 py-2.5 font-semibold">Periode</th>
+                      <th className="px-2 py-2.5 font-semibold">Dibuat</th>
+                      <th className="px-2 py-2.5 font-semibold">Validasi</th>
+                      <th className="px-3 py-2.5 text-right font-semibold">Aksi</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -241,30 +247,31 @@ export function ClosingTab({
                       const check = readValidation(snapshot.validation);
 
                       return (
-                        <tr key={snapshot.id} className="border-b border-slate-100 last:border-0">
-                          <td className="px-3 py-2 font-medium text-slate-800">
+                        <tr key={snapshot.id} className="border-b border-slate-100 last:border-0 odd:bg-white even:bg-slate-50/60 hover:bg-indigo-50/40">
+                          <td className="px-3 py-2.5 font-medium text-slate-900">
                             {snapshot.snapshotName}
                           </td>
-                          <td className="px-2 py-2 text-slate-600">
+                          <td className="px-2 py-2.5 text-slate-700">
                             {periodLabel(snapshot.periodYear, snapshot.periodMonth, 'long')}
                           </td>
-                          <td className="px-2 py-2 text-slate-500">
+                          <td className="px-2 py-2.5 text-slate-600">
                             {formatDateTime(snapshot.createdAt)}
                           </td>
-                          <td className="px-2 py-2">
+                          <td className="px-2 py-2.5">
                             <div className="flex flex-wrap gap-1">
-                              <Badge tone={check?.isBalancedCq ? 'success' : 'danger'}>
+                              <Badge tone={check?.isBalancedCq ? 'success' : 'danger'} dot>
                                 {check?.isBalancedCq ? 'CQ = 0' : 'CQ ≠ 0'}
                               </Badge>
                               {check?.hasDeficitAlert ? <Badge tone="warning">Defisit</Badge> : null}
                             </div>
                           </td>
-                          <td className="px-3 py-2 text-right">
+                          <td className="px-3 py-2.5 text-right">
                             <Button
                               size="sm"
                               variant="outline"
                               loading={loadingSnapshot === snapshot.id}
                               onClick={() => viewSnapshot(snapshot.id)}
+                              leadingIcon={<Eye aria-hidden className="size-4" />}
                             >
                               Lihat
                             </Button>
@@ -292,50 +299,50 @@ export function ClosingTab({
               <EmptyState title="Belum ada aktivitas" description="Setiap mutasi data akan tercatat di sini." />
             </div>
           ) : (
-            <div className="max-h-[520px] overflow-auto">
-              <table className="w-full min-w-[820px] border-collapse text-[11px]">
+            <div className="matrix-scroll max-h-[520px]">
+              <table className="w-full min-w-[900px] border-collapse text-sm">
                 <thead>
-                  <tr className="sticky top-0 border-b border-slate-200 bg-slate-50 text-left text-[10px] uppercase tracking-wide text-slate-500">
-                    <th className="px-3 py-2 font-semibold">Waktu</th>
-                    <th className="px-2 py-2 font-semibold">Aksi</th>
-                    <th className="px-2 py-2 font-semibold">Entitas</th>
-                    <th className="px-2 py-2 font-semibold">Pengguna</th>
-                    <th className="px-3 py-2 font-semibold">Perubahan</th>
+                  <tr className="sticky top-0 border-b border-slate-200 bg-slate-100 text-left text-xs uppercase tracking-wide text-slate-700">
+                    <th className="px-3 py-2.5 font-semibold">Waktu</th>
+                    <th className="px-2 py-2.5 font-semibold">Aksi</th>
+                    <th className="px-2 py-2.5 font-semibold">Entitas</th>
+                    <th className="px-2 py-2.5 font-semibold">Pengguna</th>
+                    <th className="px-3 py-2.5 font-semibold">Perubahan</th>
                   </tr>
                 </thead>
                 <tbody>
                   {activity.map((log) => (
-                    <tr key={log.id} className="border-b border-slate-100 align-top last:border-0">
-                      <td className="whitespace-nowrap px-3 py-2 text-slate-500">
+                    <tr key={log.id} className="border-b border-slate-100 align-top last:border-0 odd:bg-white even:bg-slate-50/60">
+                      <td className="whitespace-nowrap px-3 py-2.5 text-slate-700">
                         {formatDateTime(log.createdAt)}
                       </td>
-                      <td className="px-2 py-2">
+                      <td className="px-2 py-2.5">
                         <span
-                          className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ring-1 ring-inset ${
+                          className={`rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ring-inset ${
                             ACTION_CLASS[log.action] ?? ACTION_CLASS.UPDATE
                           }`}
                         >
                           {ACTION_LABELS[log.action] ?? log.action}
                         </span>
                       </td>
-                      <td className="px-2 py-2">
-                        <span className="block font-medium text-slate-700">
+                      <td className="px-2 py-2.5">
+                        <span className="block font-medium text-slate-800">
                           {ENTITY_LABELS[log.entityName] ?? log.entityName}
                         </span>
-                        <span className="block font-mono text-[10px] text-slate-400">
+                        <span className="block font-mono text-xs text-slate-500">
                           {log.entityId.slice(0, 12)}…
                         </span>
                       </td>
-                      <td className="px-2 py-2">
-                        <span className="block font-medium text-slate-700">{log.userName}</span>
-                        <span className="block text-[10px] text-slate-400">{log.userRole}</span>
+                      <td className="px-2 py-2.5">
+                        <span className="block font-medium text-slate-800">{log.userName}</span>
+                        <span className="block text-xs text-slate-600">{log.userRole}</span>
                       </td>
-                      <td className="px-3 py-2">
+                      <td className="px-3 py-2.5">
                         <details>
-                          <summary className="cursor-pointer text-[10px] font-medium text-indigo-600">
+                          <summary className="cursor-pointer text-xs font-semibold text-indigo-700 hover:underline">
                             Lihat nilai
                           </summary>
-                          <pre className="mt-1 max-h-48 max-w-md overflow-auto rounded bg-slate-50 p-2 text-[10px] leading-relaxed text-slate-600">
+                          <pre className="mt-1 max-h-48 max-w-md overflow-auto rounded bg-slate-50 p-2 text-xs leading-relaxed text-slate-700">
 {JSON.stringify({ sebelum: log.oldValue, sesudah: log.newValue }, null, 2)}
                           </pre>
                         </details>
@@ -369,19 +376,19 @@ export function ClosingTab({
           <div className="space-y-3">
             <div className="grid gap-2 sm:grid-cols-3">
               <div className="rounded-lg border border-slate-200 p-2.5">
-                <p className="text-[10px] uppercase tracking-wide text-slate-500">Total Cash In</p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">Total Cash In</p>
                 <p className="text-sm font-semibold tabular-nums text-emerald-700">
                   {formatCurrency(payload.totals?.totalCashIn)}
                 </p>
               </div>
               <div className="rounded-lg border border-slate-200 p-2.5">
-                <p className="text-[10px] uppercase tracking-wide text-slate-500">Total Cash Out</p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">Total Cash Out</p>
                 <p className="text-sm font-semibold tabular-nums text-rose-700">
                   {formatCurrency(payload.totals?.totalCashOut)}
                 </p>
               </div>
               <div className="rounded-lg border border-slate-200 p-2.5">
-                <p className="text-[10px] uppercase tracking-wide text-slate-500">Saldo Kas Akhir</p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">Saldo Kas Akhir</p>
                 <p className="text-sm font-semibold tabular-nums text-slate-900">
                   {formatCurrency(payload.totals?.closingCashBalance)}
                 </p>
@@ -414,10 +421,10 @@ export function ClosingTab({
             ) : null}
 
             <details className="rounded-lg border border-slate-200 p-2">
-              <summary className="cursor-pointer text-[11px] font-semibold text-slate-600">
+              <summary className="cursor-pointer text-xs font-semibold text-indigo-700 hover:underline">
                 Payload beku lengkap (JSON)
               </summary>
-              <pre className="mt-2 max-h-[360px] overflow-auto rounded bg-slate-950 p-3 text-[10px] leading-relaxed text-slate-100">
+              <pre className="mt-2 max-h-[360px] overflow-auto rounded bg-slate-950 p-3 text-xs leading-relaxed text-slate-100">
 {JSON.stringify(viewing?.payload, null, 2)}
               </pre>
             </details>

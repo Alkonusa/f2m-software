@@ -193,7 +193,7 @@ export function UserDialog({
           ) : null}
         </div>
 
-        <p className="rounded-lg bg-slate-50 px-3 py-2 text-[11px] leading-relaxed text-slate-500">
+        <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-600">
           {ROLE_DESCRIPTIONS[form.role]}
         </p>
 

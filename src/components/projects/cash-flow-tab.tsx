@@ -1,22 +1,22 @@
 'use client';
 
 import Decimal from 'decimal.js';
+import { ArrowLeftRight, Check, Save, TriangleAlert } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 
 import { Alert, EmptyState } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
+import { Badge, PoStatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { apiRequest, errorMessage } from '@/lib/api';
-import type { CashFlowContractDTO, CashFlowDTO, ProjectDetailDTO } from '@/lib/dto';
-import {
-  formatCurrency,
-  formatDate,
-  periodKey,
-  periodLabel,
-  trimNumericString,
-} from '@/lib/format';
+import type {
+  CashFlowContractDTO,
+  CashFlowDTO,
+  CashFlowItemDTO,
+  ProjectDetailDTO,
+} from '@/lib/dto';
+import { formatCurrency, formatDate, periodKey, periodLabel, trimNumericString } from '@/lib/format';
 import { type Role } from '@/lib/roles';
 import type { NotifyFn } from './project-workspace';
 
@@ -26,6 +26,19 @@ interface MonthColumn {
   month: number;
   label: string;
 }
+
+const DIVISION_STYLES: Record<string, { bar: string; tile: string }> = {
+  A: { bar: 'border-l-sky-500', tile: 'bg-sky-100 text-sky-900 ring-sky-300' },
+  B: { bar: 'border-l-emerald-500', tile: 'bg-emerald-100 text-emerald-900 ring-emerald-300' },
+  C: { bar: 'border-l-amber-500', tile: 'bg-amber-100 text-amber-900 ring-amber-300' },
+  D: { bar: 'border-l-violet-500', tile: 'bg-violet-100 text-violet-900 ring-violet-300' },
+  E: { bar: 'border-l-rose-500', tile: 'bg-rose-100 text-rose-900 ring-rose-300' },
+};
+
+const DIVISION_FALLBACK = {
+  bar: 'border-l-slate-400',
+  tile: 'bg-slate-100 text-slate-800 ring-slate-300',
+};
 
 function buildMonthColumns(cashFlow: CashFlowDTO): MonthColumn[] {
   return cashFlow.months.map((month) => ({
@@ -57,6 +70,50 @@ export function CashFlowTab({
 
   const monthRows = cashFlow.months;
   const items = cashFlow.items;
+
+  const monthMeta = useMemo(
+    () =>
+      new Map(
+        cashFlow.months.map((month) => [periodKey(month.periodYear, month.periodMonth), month]),
+      ),
+    [cashFlow.months],
+  );
+
+  const splitCountByBudget = useMemo(() => {
+    const map = new Map<string, number>();
+
+    for (const item of items) {
+      map.set(item.budgetItemId, (map.get(item.budgetItemId) ?? 0) + 1);
+    }
+
+    return map;
+  }, [items]);
+
+  const divisionGroups = useMemo(() => {
+    const order = new Map(project.divisions.map((division, index) => [division.code, index]));
+    const groups = new Map<
+      string,
+      { code: string; name: string; items: CashFlowItemDTO[] }
+    >();
+
+    for (const item of items) {
+      const existing = groups.get(item.divisionCode);
+
+      if (existing) {
+        existing.items.push(item);
+      } else {
+        groups.set(item.divisionCode, {
+          code: item.divisionCode,
+          name: item.divisionName,
+          items: [item],
+        });
+      }
+    }
+
+    return Array.from(groups.values()).sort(
+      (left, right) => (order.get(left.code) ?? 99) - (order.get(right.code) ?? 99),
+    );
+  }, [items, project.divisions]);
 
   const cashInByContract = useMemo(() => {
     const map = new Map<string, Map<string, CashFlowContractDTO['months'][number]>>();
@@ -185,35 +242,87 @@ export function CashFlowTab({
     }
   };
 
-  const cellClass =
-    'border-b border-slate-100 px-2 py-1.5 text-right tabular-nums whitespace-nowrap';
+  const cellClass = 'border-b border-slate-200 px-2.5 py-2 text-right text-sm tabular-nums whitespace-nowrap';
+  const headCellClass =
+    'matrix-head sticky top-0 z-20 min-w-[112px] border-b border-r border-slate-200 bg-slate-100 px-2.5 py-2 text-right text-xs font-bold text-slate-700';
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11px] text-slate-600 shadow-sm">
-        <Badge tone={cashFlow.reconciliation.isBalanced ? 'success' : 'danger'}>
-          {cashFlow.reconciliation.isBalanced
-            ? 'Rekonsiliasi CQ = 0'
-            : `CQ ≠ 0 · ${cashFlow.reconciliation.unbalancedCount} item`}
-        </Badge>
-        <Badge tone={cashFlow.progress.isComplete ? 'success' : 'warning'}>
-          {cashFlow.progress.isComplete ? 'Progres 100% lengkap' : 'Progres belum lengkap'}
-        </Badge>
-        {cashFlow.firstDeficitPeriod ? (
-          <Badge tone="warning">
-            Defisit pertama: {periodLabel(cashFlow.firstDeficitPeriod.periodYear, cashFlow.firstDeficitPeriod.periodMonth, 'long')}
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+        <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2.5">
+          <Badge tone={cashFlow.reconciliation.isBalanced ? 'success' : 'danger'} dot>
+            {cashFlow.reconciliation.isBalanced
+              ? 'Rekonsiliasi CQ = 0'
+              : `CQ ≠ 0 · ${cashFlow.reconciliation.unbalancedCount} item`}
           </Badge>
-        ) : (
-          <Badge tone="success">Tidak ada defisit</Badge>
-        )}
-        <span className="mx-1 h-3 w-px bg-slate-200" />
-        <span>
-          Cash In {formatCurrency(cashFlow.totals.totalCashIn)} • Cash Out{' '}
-          {formatCurrency(cashFlow.totals.totalCashOut)} • Saldo{' '}
-          {formatCurrency(cashFlow.totals.closingCashBalance)}
-        </span>
-        {canManageFinance ? <Badge tone="violet">Kolom progres & lunas dapat diedit</Badge> : null}
+          <Badge tone={cashFlow.progress.isComplete ? 'success' : 'warning'} dot>
+            {cashFlow.progress.isComplete ? 'Progres 100% lengkap' : 'Progres belum lengkap'}
+          </Badge>
+          {cashFlow.firstDeficitPeriod ? (
+            <Badge tone="danger">
+              <TriangleAlert aria-hidden className="size-3.5" />
+              Defisit pertama:{' '}
+              {periodLabel(
+                cashFlow.firstDeficitPeriod.periodYear,
+                cashFlow.firstDeficitPeriod.periodMonth,
+                'long',
+              )}
+            </Badge>
+          ) : (
+            <Badge tone="success" dot>
+              Tidak ada defisit
+            </Badge>
+          )}
+          {canManageFinance ? <Badge tone="violet">Kolom progres & lunas dapat diedit</Badge> : null}
+        </div>
+        <dl className="grid gap-3 px-3 py-3 sm:grid-cols-3">
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2">
+            <dt className="text-xs font-semibold uppercase tracking-wide text-emerald-800">
+              Total Cash In
+            </dt>
+            <dd className="num mt-0.5 text-lg font-semibold text-emerald-900">
+              {formatCurrency(cashFlow.totals.totalCashIn)}
+            </dd>
+          </div>
+          <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2">
+            <dt className="text-xs font-semibold uppercase tracking-wide text-rose-800">
+              Total Cash Out
+            </dt>
+            <dd className="num mt-0.5 text-lg font-semibold text-rose-900">
+              {formatCurrency(cashFlow.totals.totalCashOut)}
+            </dd>
+          </div>
+          <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+            <dt className="text-xs font-semibold uppercase tracking-wide text-slate-700">
+              Saldo Kas Akhir
+            </dt>
+            <dd
+              className={`num mt-0.5 text-lg font-semibold ${
+                Number(cashFlow.totals.closingCashBalance) < 0
+                  ? 'text-rose-700'
+                  : 'text-slate-900'
+              }`}
+            >
+              {formatCurrency(cashFlow.totals.closingCashBalance)}
+            </dd>
+          </div>
+        </dl>
       </div>
+
+      {cashFlow.hasDeficitAlert && cashFlow.firstDeficitPeriod ? (
+        <Alert tone="danger" title="Peringatan defisit kas">
+          Saldo kas kumulatif mulai negatif pada{' '}
+          <strong>
+            {periodLabel(
+              cashFlow.firstDeficitPeriod.periodYear,
+              cashFlow.firstDeficitPeriod.periodMonth,
+              'long',
+            )}
+          </strong>
+          . Periksa jadwal Cash Out dan percepat penerimaan termin atau DP pada bulan-bulan
+          sebelumnya.
+        </Alert>
+      ) : null}
 
       {cashFlow.warnings.length > 0 ? (
         <Alert tone="warning" title="Peringatan arus kas">
@@ -228,47 +337,92 @@ export function CashFlowTab({
       <Card>
         <CardHeader
           title="Matriks Cash Flow Bulanan"
-          description="Cash In dari termin kontrak, Cash Out dari jadwal pembayaran PO. Geser horizontal untuk melihat seluruh periode."
+          description="Cash In dari termin kontrak, Cash Out dari jadwal pembayaran PO. Baris dan kolom defisit ditandai merah."
           action={<Badge tone="neutral">{columns.length} bulan</Badge>}
         />
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="inline-flex items-center gap-1.5">
+              <span aria-hidden className="size-2.5 rounded-full bg-emerald-500" /> Cash In
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span aria-hidden className="size-2.5 rounded-full bg-rose-500" /> Cash Out
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span aria-hidden className="size-2.5 rounded-full bg-indigo-600" /> Saldo kumulatif
+            </span>
+            <span className="inline-flex items-center gap-1 rounded border border-rose-300 bg-rose-100 px-1.5 py-0.5 font-semibold text-rose-800">
+              <TriangleAlert aria-hidden className="size-3" /> Defisit
+            </span>
+          </div>
+          <span className="inline-flex items-center gap-1.5 font-medium text-slate-600">
+            <ArrowLeftRight aria-hidden className="size-3.5" />
+            Geser tabel ke kiri/kanan untuk melihat seluruh bulan
+          </span>
+        </div>
         <CardBody className="p-0">
-          <div className="max-h-[620px] overflow-auto">
-            <table className="border-collapse text-[11px]">
+          <div className="matrix-scroll max-h-[660px]">
+            <table className="w-full min-w-[1180px] border-collapse text-sm">
+              <caption className="sr-only">
+                Matriks cash flow bulanan per kontrak dan per item PO
+              </caption>
               <thead>
                 <tr>
-                  <th className="sticky left-0 top-0 z-30 min-w-[220px] border-b border-r border-slate-200 bg-slate-50 px-3 py-2 text-left text-[10px] font-semibold uppercase tracking-wide text-slate-600">
-                    Komponen
+                  <th
+                    scope="col"
+                    className="matrix-head sticky left-0 top-0 z-30 min-w-[300px] border-b border-r border-slate-300 bg-slate-100 px-3 py-2 text-left text-xs font-bold uppercase tracking-wide text-slate-700"
+                  >
+                    Komponen / Periode
                   </th>
-                  {columns.map((column) => (
-                    <th
-                      key={column.key}
-                      className="sticky top-0 z-20 min-w-[92px] border-b border-slate-200 bg-slate-50 px-2 py-2 text-right text-[10px] font-semibold text-slate-600"
-                    >
-                      {column.label}
-                    </th>
-                  ))}
+                  {columns.map((column) => {
+                    const meta = monthMeta.get(column.key);
+                    const deficit = meta?.isCumulativeDeficit ?? false;
+
+                    return (
+                      <th
+                        key={column.key}
+                        scope="col"
+                        className={`${headCellClass} ${
+                          deficit ? 'bg-rose-100 text-rose-900' : ''
+                        }`}
+                      >
+                        <span className="block">{column.label}</span>
+                        {deficit ? (
+                          <span className="mt-0.5 inline-flex items-center gap-0.5 text-[10px] font-bold uppercase">
+                            <TriangleAlert aria-hidden className="size-3" />
+                            Defisit
+                          </span>
+                        ) : (
+                          <span className="block text-[10px] font-medium text-slate-500">
+                            {column.year}
+                          </span>
+                        )}
+                      </th>
+                    );
+                  })}
                 </tr>
               </thead>
               <tbody>
-                <tr className="bg-white">
-                  <td
-                    colSpan={columns.length + 1}
-                    className="sticky left-0 border-b border-slate-200 bg-white px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700"
-                  >
+                <tr>
+                  <td className="sticky-col border-b border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold uppercase tracking-wide text-emerald-900">
                     Cash In — Penerimaan Termin Kontrak
                   </td>
+                  <td
+                    colSpan={columns.length}
+                    className="border-b border-emerald-200 bg-emerald-50/80"
+                  />
                 </tr>
 
                 {cashFlow.contracts.map((contract) => {
                   const source = cashInByContract.get(contract.contractId);
 
                   return (
-                    <tr key={contract.contractId} className="hover:bg-emerald-50/40">
-                      <td className="sticky left-0 z-10 border-b border-r border-slate-100 bg-white px-3 py-1.5">
-                        <span className="block font-medium text-slate-700">
+                    <tr key={contract.contractId} className="bg-white hover:bg-emerald-50/50">
+                      <td className="sticky-col border-b border-slate-200 bg-white px-3 py-2.5">
+                        <span className="block text-sm font-semibold text-slate-900">
                           {contract.contractName}
                         </span>
-                        <span className="block text-[10px] text-slate-400">
+                        <span className="mt-0.5 block text-xs text-slate-600">
                           {contract.contractType} • DP {Number(contract.dpPercentage)}% • Retensi{' '}
                           {Number(contract.retentionPercentage)}%
                         </span>
@@ -276,15 +430,16 @@ export function CashFlowTab({
                       {columns.map((column) => {
                         const month = source?.get(column.key);
                         const value = month?.totalCashIn ?? '0';
+                        const hasValue = Number(value) > 0;
 
                         return (
                           <td
                             key={column.key}
                             className={`${cellClass} ${
-                              Number(value) > 0 ? 'text-emerald-700' : 'text-slate-300'
+                              hasValue ? 'font-medium text-emerald-700' : 'text-slate-300'
                             }`}
                           >
-                            {Number(value) > 0 ? formatCurrency(value) : '—'}
+                            {hasValue ? formatCurrency(value) : '—'}
                           </td>
                         );
                       })}
@@ -292,58 +447,98 @@ export function CashFlowTab({
                   );
                 })}
 
-                <tr className="bg-emerald-50/60 font-semibold text-emerald-800">
-                  <td className="sticky left-0 z-10 border-b border-r border-slate-200 bg-emerald-50 px-3 py-1.5">
+                <tr className="bg-emerald-100/80 font-semibold text-emerald-900">
+                  <td className="sticky-col border-b border-emerald-200 bg-emerald-100 px-3 py-2">
                     Total Cash In
                   </td>
                   {monthRows.map((month) => (
-                    <td
-                      key={periodKey(month.periodYear, month.periodMonth)}
-                      className={cellClass}
-                    >
+                    <td key={periodKey(month.periodYear, month.periodMonth)} className={cellClass}>
                       {formatCurrency(month.totalCashIn)}
                     </td>
                   ))}
                 </tr>
 
-                <tr className="bg-white">
-                  <td
-                    colSpan={columns.length + 1}
-                    className="sticky left-0 border-b border-slate-200 bg-white px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-rose-700"
-                  >
-                    Cash Out — Jadwal Pembayaran PO
+                <tr>
+                  <td className="sticky-col border-y border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold uppercase tracking-wide text-rose-900">
+                    Cash Out — Jadwal Pembayaran PO per Divisi
                   </td>
+                  <td colSpan={columns.length} className="border-y border-rose-200 bg-rose-50/80" />
                 </tr>
 
-                {items.map((item) => {
-                  const source = cashOutByItem.get(item.purchaseOrderItemId);
+                {divisionGroups.map((group) => {
+                  const style = DIVISION_STYLES[group.code] ?? DIVISION_FALLBACK;
+                  const totalPo = group.items.reduce(
+                    (sum, item) => sum.plus(new Decimal(item.poValue)),
+                    new Decimal(0),
+                  );
 
                   return (
-                    <tr key={item.purchaseOrderItemId} className="hover:bg-rose-50/30">
-                      <td className="sticky left-0 z-10 border-b border-r border-slate-100 bg-white px-3 py-1.5">
-                        <span className="block font-medium text-slate-700">
-                          {item.itemCode} · {item.poNumber ?? 'PO tanpa nomor'}
-                        </span>
-                        <span className="block text-[10px] text-slate-400">
-                          {item.divisionCode} • {item.isForecast ? 'FORECAST' : 'PO RESMI'} •{' '}
-                          {formatCurrency(item.poValue)}
-                        </span>
-                      </td>
-                      {columns.map((column) => {
-                        const value = source?.get(column.key);
+                    <FragmentRow key={group.code}>
+                      <tr>
+                        <td
+                          className={`sticky-col border-y border-slate-300 border-l-4 bg-slate-100 px-3 py-1.5 ${style.bar}`}
+                        >
+                          <span className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={`grid size-6 place-items-center rounded-md text-xs font-bold ring-1 ${style.tile}`}
+                            >
+                              {group.code}
+                            </span>
+                            <span className="text-sm font-bold text-slate-900">
+                              Divisi {group.code} — {group.name}
+                            </span>
+                            <span className="text-xs font-medium text-slate-600">
+                              ({group.items.length} PO)
+                            </span>
+                          </span>
+                        </td>
+                        <td colSpan={columns.length} className="border-y border-slate-300 bg-slate-100">
+                          <span className="flex items-center justify-end px-3 text-xs font-semibold text-slate-600">
+                            Total komitmen divisi: {formatCurrency(totalPo.toFixed(2))}
+                          </span>
+                        </td>
+                      </tr>
+
+                      {group.items.map((item) => {
+                        const source = cashOutByItem.get(item.purchaseOrderItemId);
+                        const split = (splitCountByBudget.get(item.budgetItemId) ?? 0) > 1;
 
                         return (
-                          <td
-                            key={column.key}
-                            className={`${cellClass} ${
-                              value && value.gt(0) ? 'text-rose-700' : 'text-slate-300'
-                            }`}
+                          <tr
+                            key={item.purchaseOrderItemId}
+                            className="bg-white hover:bg-rose-50/40"
                           >
-                            {value && value.gt(0) ? formatCurrency(value.toFixed(2)) : '—'}
-                          </td>
+                            <td className="sticky-col border-b border-slate-200 bg-white px-3 py-2.5">
+                              <span className="block text-sm font-semibold text-slate-900">
+                                {item.itemCode} · {item.poNumber ?? 'PO tanpa nomor'}
+                              </span>
+                              <span className="mt-1 flex flex-wrap items-center gap-1">
+                                <PoStatusBadge isForecast={item.isForecast} split={split} />
+                                <span className="text-xs font-medium text-slate-600">
+                                  {formatCurrency(item.poValue)}
+                                </span>
+                              </span>
+                            </td>
+                            {columns.map((column) => {
+                              const value = source?.get(column.key);
+
+                              return (
+                                <td
+                                  key={column.key}
+                                  className={`${cellClass} ${
+                                    value && value.gt(0)
+                                      ? 'font-medium text-rose-700'
+                                      : 'text-slate-300'
+                                  }`}
+                                >
+                                  {value && value.gt(0) ? formatCurrency(value.toFixed(2)) : '—'}
+                                </td>
+                              );
+                            })}
+                          </tr>
                         );
                       })}
-                    </tr>
+                    </FragmentRow>
                   );
                 })}
 
@@ -351,36 +546,36 @@ export function CashFlowTab({
                   <tr>
                     <td
                       colSpan={columns.length + 1}
-                      className="sticky left-0 px-3 py-4 text-center text-[11px] text-slate-400"
+                      className="px-3 py-5 text-center text-sm text-slate-500"
                     >
-                      Belum ada jadwal pembayaran PO.
+                      Belum ada jadwal pembayaran PO. Tambahkan item PO pada tab Schedule MOS
+                      &amp; Pengadaan.
                     </td>
                   </tr>
                 ) : null}
 
-                <tr className="bg-rose-50/60 font-semibold text-rose-800">
-                  <td className="sticky left-0 z-10 border-b border-r border-slate-200 bg-rose-50 px-3 py-1.5">
+                <tr className="bg-rose-100/80 font-semibold text-rose-900">
+                  <td className="sticky-col border-b border-rose-200 bg-rose-100 px-3 py-2">
                     Total Cash Out
                   </td>
                   {monthRows.map((month) => (
-                    <td
-                      key={periodKey(month.periodYear, month.periodMonth)}
-                      className={cellClass}
-                    >
+                    <td key={periodKey(month.periodYear, month.periodMonth)} className={cellClass}>
                       {formatCurrency(month.totalCashOut)}
                     </td>
                   ))}
                 </tr>
 
-                <tr className="bg-slate-100/80 font-semibold text-slate-800">
-                  <td className="sticky left-0 z-10 border-r border-slate-200 bg-slate-100 px-3 py-1.5">
+                <tr className="bg-slate-100 font-semibold text-slate-900">
+                  <td className="sticky-col border-b border-slate-300 bg-slate-100 px-3 py-2">
                     Nett Cash Flow
                   </td>
                   {monthRows.map((month) => (
                     <td
                       key={periodKey(month.periodYear, month.periodMonth)}
                       className={`${cellClass} ${
-                        month.hasNegativeNett ? 'text-rose-600' : 'text-slate-800'
+                        month.hasNegativeNett
+                          ? 'bg-rose-50 font-bold text-rose-700'
+                          : 'text-slate-900'
                       }`}
                     >
                       {formatCurrency(month.nettCashFlow)}
@@ -388,18 +583,35 @@ export function CashFlowTab({
                   ))}
                 </tr>
 
-                <tr className="bg-indigo-50/70 font-semibold text-indigo-900">
-                  <td className="sticky bottom-0 left-0 z-10 border-r border-slate-200 bg-indigo-50 px-3 py-1.5">
-                    Cumulative Cash Balance
+                <tr className="font-semibold text-indigo-950">
+                  <td className="sticky-col border-b border-indigo-200 bg-indigo-100 px-3 py-2.5">
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      Cumulative Cash Balance
+                      {cashFlow.hasDeficitAlert ? (
+                        <span className="inline-flex items-center gap-0.5 rounded bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">
+                          <TriangleAlert aria-hidden className="size-3" />
+                          Defisit
+                        </span>
+                      ) : null}
+                    </span>
                   </td>
                   {monthRows.map((month) => (
                     <td
                       key={periodKey(month.periodYear, month.periodMonth)}
                       className={`${cellClass} ${
-                        month.isCumulativeDeficit ? 'bg-rose-100/70 text-rose-700' : ''
+                        month.isCumulativeDeficit
+                          ? 'deficit-cell'
+                          : 'bg-indigo-50 text-indigo-950'
                       }`}
                     >
-                      {formatCurrency(month.cumulativeCashBalance)}
+                      {month.isCumulativeDeficit ? (
+                        <span className="inline-flex items-center gap-1">
+                          <TriangleAlert aria-hidden className="size-3.5" />
+                          {formatCurrency(month.cumulativeCashBalance)}
+                        </span>
+                      ) : (
+                        formatCurrency(month.cumulativeCashBalance)
+                      )}
                     </td>
                   ))}
                 </tr>
@@ -420,16 +632,16 @@ export function CashFlowTab({
               <EmptyState title="Belum ada kontrak" description="Tambahkan kontrak pada tab Master." />
             ) : (
               cashFlow.contracts.map((contract) => (
-                <div key={contract.contractId} className="rounded-lg border border-slate-200">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-emerald-50/40 px-3 py-2">
+                <div key={contract.contractId} className="overflow-hidden rounded-lg border border-slate-200">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-emerald-50 px-3 py-2.5">
                     <div>
-                      <p className="text-xs font-semibold text-slate-800">
-                        {contract.contractName}{' '}
+                      <p className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-slate-900">
+                        {contract.contractName}
                         <Badge tone={contract.contractType === 'UTAMA' ? 'indigo' : 'info'}>
                           {contract.contractType}
                         </Badge>
                       </p>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="mt-0.5 text-xs text-slate-700">
                         Nilai {formatCurrency(contract.contractValue)} • DP awal{' '}
                         {formatCurrency(contract.dpInitialTotal)}
                         {contract.dpPaymentPeriod
@@ -438,82 +650,82 @@ export function CashFlowTab({
                       </p>
                     </div>
                     <div className="text-right">
-                      <p className="text-[10px] uppercase tracking-wide text-slate-500">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
                         Total Cash In
                       </p>
-                      <p className="text-sm font-semibold tabular-nums text-emerald-700">
+                      <p className="num text-lg font-semibold text-emerald-800">
                         {formatCurrency(contract.totalCashIn)}
                       </p>
                     </div>
                   </div>
 
                   <div className="overflow-x-auto">
-                    <table className="w-full min-w-[560px] border-collapse text-[11px]">
+                    <table className="w-full min-w-[620px] border-collapse text-sm">
                       <thead>
-                        <tr className="border-b border-slate-200 text-left text-[10px] uppercase tracking-wide text-slate-500">
-                          <th className="px-3 py-1.5 font-semibold">Periode</th>
-                          <th className="px-2 py-1.5 text-right font-semibold">Kumulatif</th>
-                          <th className="px-2 py-1.5 text-right font-semibold">Delta</th>
-                          <th className="px-2 py-1.5 text-right font-semibold">Bruto</th>
-                          <th className="px-2 py-1.5 text-right font-semibold">Pot. DP</th>
-                          <th className="px-2 py-1.5 text-right font-semibold">Retensi</th>
-                          <th className="px-2 py-1.5 text-right font-semibold">Netto</th>
-                          <th className="px-3 py-1.5 text-right font-semibold">Cash In</th>
+                        <tr className="border-b border-slate-200 bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-600">
+                          <th className="px-3 py-2 font-semibold">Periode</th>
+                          <th className="px-2 py-2 text-right font-semibold">Kumulatif</th>
+                          <th className="px-2 py-2 text-right font-semibold">Delta</th>
+                          <th className="px-2 py-2 text-right font-semibold">Bruto</th>
+                          <th className="px-2 py-2 text-right font-semibold">Pot. DP</th>
+                          <th className="px-2 py-2 text-right font-semibold">Retensi</th>
+                          <th className="px-2 py-2 text-right font-semibold">Netto</th>
+                          <th className="px-3 py-2 text-right font-semibold">Cash In</th>
                         </tr>
                       </thead>
                       <tbody>
                         {contract.months.map((month) => (
                           <tr
                             key={periodKey(month.periodYear, month.periodMonth)}
-                            className="border-b border-slate-100 last:border-0"
+                            className="border-b border-slate-100 last:border-0 odd:bg-white even:bg-slate-50/60"
                           >
-                            <td className="px-3 py-1.5 text-slate-700">
+                            <td className="px-3 py-2 text-slate-800">
                               {periodLabel(month.periodYear, month.periodMonth, 'long')}
                             </td>
-                            <td className="px-2 py-1.5 text-right tabular-nums text-slate-600">
+                            <td className="px-2 py-2 text-right tabular-nums text-slate-700">
                               {month.cumulativeProgress === null
                                 ? '—'
                                 : `${percentNumber(month.cumulativeProgress)}%`}
                             </td>
-                            <td className="px-2 py-1.5 text-right tabular-nums text-slate-600">
+                            <td className="px-2 py-2 text-right tabular-nums text-slate-700">
                               {percentNumber(month.deltaProgress)}%
                             </td>
-                            <td className="px-2 py-1.5 text-right tabular-nums text-slate-600">
+                            <td className="px-2 py-2 text-right tabular-nums text-slate-700">
                               {formatCurrency(month.grossProgressAmount)}
                             </td>
-                            <td className="px-2 py-1.5 text-right tabular-nums text-slate-500">
+                            <td className="px-2 py-2 text-right tabular-nums text-slate-600">
                               {formatCurrency(month.dpRecoveryAmount)}
                             </td>
-                            <td className="px-2 py-1.5 text-right tabular-nums text-slate-500">
+                            <td className="px-2 py-2 text-right tabular-nums text-slate-600">
                               {formatCurrency(month.retentionAmount)}
                             </td>
-                            <td className="px-2 py-1.5 text-right tabular-nums text-slate-700">
+                            <td className="px-2 py-2 text-right tabular-nums text-slate-800">
                               {formatCurrency(month.netProgressAmount)}
                             </td>
-                            <td className="px-3 py-1.5 text-right font-semibold tabular-nums text-emerald-700">
+                            <td className="px-3 py-2 text-right font-semibold tabular-nums text-emerald-800">
                               {formatCurrency(month.totalCashIn)}
                             </td>
                           </tr>
                         ))}
                       </tbody>
                       <tfoot>
-                        <tr className="bg-slate-50 text-[10px] font-semibold text-slate-700">
-                          <td className="px-3 py-1.5" colSpan={3}>
+                        <tr className="bg-slate-100 text-xs font-semibold text-slate-800">
+                          <td className="px-3 py-2" colSpan={3}>
                             Total
                           </td>
-                          <td className="px-2 py-1.5 text-right tabular-nums">
+                          <td className="px-2 py-2 text-right tabular-nums">
                             {formatCurrency(contract.totalGrossProgress)}
                           </td>
-                          <td className="px-2 py-1.5 text-right tabular-nums">
+                          <td className="px-2 py-2 text-right tabular-nums">
                             {formatCurrency(contract.totalDpRecovery)}
                           </td>
-                          <td className="px-2 py-1.5 text-right tabular-nums">
+                          <td className="px-2 py-2 text-right tabular-nums">
                             {formatCurrency(contract.totalRetention)}
                           </td>
-                          <td className="px-2 py-1.5 text-right tabular-nums">
+                          <td className="px-2 py-2 text-right tabular-nums">
                             {formatCurrency(contract.totalNetProgress)}
                           </td>
-                          <td className="px-3 py-1.5 text-right tabular-nums">
+                          <td className="px-3 py-2 text-right tabular-nums">
                             {formatCurrency(contract.totalCashIn)}
                           </td>
                         </tr>
@@ -531,20 +743,23 @@ export function CashFlowTab({
             title="Rencana Progres Kumulatif"
             description={
               canManageFinance
-                ? 'Isi persentase kumulatif per bulan, lalu simpan. Nilai kosong menghapus rencana bulan tersebut.'
+                ? 'Isi persentase kumulatif (0–100) per bulan, lalu tekan Simpan Progres. Nilai kosong menghapus rencana bulan tersebut.'
                 : 'Hanya ADMIN/KEUANGAN yang dapat mengubah rencana progres.'
             }
           />
           <CardBody className="space-y-4">
             {cashFlow.contracts.length === 0 ? (
-              <EmptyState title="Belum ada kontrak" description="Tambahkan kontrak untuk mengisi progres." />
+              <EmptyState
+                title="Belum ada kontrak"
+                description="Tambahkan kontrak untuk mengisi progres."
+              />
             ) : (
               cashFlow.contracts.map((contract) => (
-                <div key={contract.contractId} className="rounded-lg border border-slate-200">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50 px-3 py-2">
+                <div key={contract.contractId} className="overflow-hidden rounded-lg border border-slate-200">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2.5">
                     <div>
-                      <p className="text-xs font-semibold text-slate-800">{contract.contractName}</p>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-sm font-semibold text-slate-900">{contract.contractName}</p>
+                      <p className="text-xs text-slate-600">
                         {contract.monthCount} bulan tercatat • progres akhir{' '}
                         {contract.months.length > 0
                           ? `${percentNumber(
@@ -561,22 +776,23 @@ export function CashFlowTab({
                         size="sm"
                         loading={savingContract === contract.contractId}
                         onClick={() => saveProgress(contract)}
+                        leadingIcon={<Save aria-hidden className="size-4" />}
                       >
                         Simpan Progres
                       </Button>
                     ) : null}
                   </div>
                   <div className="overflow-x-auto p-2">
-                    <table className="border-collapse text-[11px]">
+                    <table className="border-collapse text-sm">
                       <thead>
                         <tr>
-                          <th className="sticky left-0 z-10 bg-white px-2 py-1 text-left text-[10px] font-semibold text-slate-500">
+                          <th className="sticky left-0 z-10 bg-white px-2 py-1.5 text-left text-xs font-semibold text-slate-600">
                             Bulan
                           </th>
                           {columns.map((column) => (
                             <th
                               key={column.key}
-                              className="min-w-[78px] px-1 py-1 text-center text-[10px] font-semibold text-slate-500"
+                              className="min-w-[86px] px-1 py-1.5 text-center text-xs font-semibold text-slate-600"
                             >
                               {column.label}
                             </th>
@@ -585,7 +801,7 @@ export function CashFlowTab({
                       </thead>
                       <tbody>
                         <tr>
-                          <td className="sticky left-0 z-10 bg-white px-2 py-1 text-[10px] text-slate-500">
+                          <td className="sticky left-0 z-10 bg-white px-2 py-1 text-xs font-medium text-slate-700">
                             Kumulatif %
                           </td>
                           {columns.map((column) => (
@@ -595,12 +811,17 @@ export function CashFlowTab({
                                 min={0}
                                 max={100}
                                 step="0.01"
+                                aria-label={`Progres kumulatif ${contract.contractName} ${column.label}`}
                                 value={progress[contract.contractId]?.[column.key] ?? ''}
                                 onChange={(event) =>
-                                  setProgressValue(contract.contractId, column.key, event.target.value)
+                                  setProgressValue(
+                                    contract.contractId,
+                                    column.key,
+                                    event.target.value,
+                                  )
                                 }
                                 disabled={!canManageFinance}
-                                className="h-7 w-[72px] rounded border border-slate-300 px-1.5 text-right text-[11px] tabular-nums text-slate-800 outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-100 disabled:bg-slate-50 disabled:text-slate-500"
+                                className="h-9 w-[80px] rounded-md border border-slate-300 bg-white px-2 text-right text-sm tabular-nums text-slate-900 shadow-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 disabled:bg-slate-100 disabled:text-slate-600"
                                 placeholder="—"
                               />
                             </td>
@@ -625,91 +846,105 @@ export function CashFlowTab({
               : 'Verifikasi status pembayaran hanya dapat dilakukan ADMIN/KEUANGAN.'
           }
           action={
-            <Badge tone={cashFlow.reconciliation.isBalanced ? 'success' : 'danger'}>
+            <Badge tone={cashFlow.reconciliation.isBalanced ? 'success' : 'danger'} dot>
               {cashFlow.reconciliation.isBalanced ? 'CQ = 0' : 'CQ ≠ 0'}
             </Badge>
           }
         />
-        <CardBody className="space-y-3">
+        <CardBody className="space-y-4">
           {items.length === 0 ? (
             <EmptyState
               title="Belum ada jadwal pembayaran"
               description="Buat item PO dengan target MOS agar jadwal DP dan pelunasan terbentuk."
             />
           ) : (
-            items.map((item) => (
-              <div key={item.purchaseOrderItemId} className="rounded-lg border border-slate-200">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50 px-3 py-2">
-                  <div className="min-w-0">
-                    <p className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-slate-800">
-                      <span className="font-mono text-[10px] text-slate-500">{item.itemCode}</span>
-                      {item.poNumber ?? 'PO tanpa nomor'}
-                      <Badge tone={item.isForecast ? 'info' : 'success'}>
-                        {item.isForecast ? 'FORECAST' : 'PO RESMI'}
-                      </Badge>
-                    </p>
-                    <p className="text-[11px] text-slate-500">
-                      {item.divisionCode} • {item.description} • PO{' '}
-                      {formatCurrency(item.poValue)} • DP {formatCurrency(item.dpAmount)} • Pelunasan{' '}
-                      {formatCurrency(item.settlementAmount)}
+            items.map((item) => {
+              const split = (splitCountByBudget.get(item.budgetItemId) ?? 0) > 1;
+
+              return (
+                <div key={item.purchaseOrderItemId} className="overflow-hidden rounded-lg border border-slate-200">
+                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 bg-slate-50 px-3 py-2.5">
+                    <div className="min-w-0">
+                      <p className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-slate-900">
+                        <span className="font-mono text-xs font-medium text-slate-600">
+                          {item.itemCode}
+                        </span>
+                        {item.poNumber ?? 'PO tanpa nomor'}
+                        <PoStatusBadge isForecast={item.isForecast} split={split} />
+                      </p>
+                      <p className="mt-0.5 text-xs leading-relaxed text-slate-700">
+                        Divisi {item.divisionCode} • {item.description} • PO{' '}
+                        {formatCurrency(item.poValue)} • DP {formatCurrency(item.dpAmount)} •
+                        Pelunasan {formatCurrency(item.settlementAmount)}
+                      </p>
+                    </div>
+                    <p className="rounded-md bg-white px-2 py-1 text-xs font-medium text-slate-700 ring-1 ring-slate-200">
+                      Target MOS <strong>{formatDate(item.mosTargetDate)}</strong>
                     </p>
                   </div>
-                  <p className="text-[11px] text-slate-500">
-                    Target MOS {formatDate(item.mosTargetDate)}
-                  </p>
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[620px] border-collapse text-[11px]">
-                    <thead>
-                      <tr className="border-b border-slate-200 text-left text-[10px] uppercase tracking-wide text-slate-500">
-                        <th className="px-3 py-1.5 font-semibold">Termin</th>
-                        <th className="px-2 py-1.5 font-semibold">Periode</th>
-                        <th className="px-2 py-1.5 font-semibold">Jatuh Tempo</th>
-                        <th className="px-2 py-1.5 text-right font-semibold">Nominal</th>
-                        <th className="px-3 py-1.5 text-right font-semibold">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {item.periods.map((period) => (
-                        <tr key={period.scheduleId} className="border-b border-slate-100 last:border-0">
-                          <td className="px-3 py-1.5">
-                            <Badge tone={period.paymentType === 'DP' ? 'info' : 'violet'}>
-                              {period.paymentType}
-                            </Badge>
-                          </td>
-                          <td className="px-2 py-1.5 text-slate-600">
-                            {periodLabel(period.periodYear, period.periodMonth, 'long')}
-                          </td>
-                          <td className="px-2 py-1.5 text-slate-600">{formatDate(period.dueDate)}</td>
-                          <td className="px-2 py-1.5 text-right font-medium tabular-nums text-slate-800">
-                            {formatCurrency(period.amount)}
-                          </td>
-                          <td className="px-3 py-1.5 text-right">
-                            {canManageFinance ? (
-                              <Button
-                                size="sm"
-                                variant={period.isPaid ? 'success' : 'outline'}
-                                loading={pendingSchedule === period.scheduleId}
-                                onClick={() => togglePaid(period.scheduleId, !period.isPaid)}
-                              >
-                                {period.isPaid ? 'Lunas ✓' : 'Tandai Lunas'}
-                              </Button>
-                            ) : (
-                              <Badge tone={period.isPaid ? 'success' : 'warning'}>
-                                {period.isPaid ? 'Lunas' : 'Belum dibayar'}
-                              </Badge>
-                            )}
-                          </td>
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[680px] border-collapse text-sm">
+                      <thead>
+                        <tr className="border-b border-slate-200 bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-600">
+                          <th className="px-3 py-2 font-semibold">Termin</th>
+                          <th className="px-2 py-2 font-semibold">Periode</th>
+                          <th className="px-2 py-2 font-semibold">Jatuh Tempo</th>
+                          <th className="px-2 py-2 text-right font-semibold">Nominal</th>
+                          <th className="px-3 py-2 text-right font-semibold">Status</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody>
+                        {item.periods.map((period) => (
+                          <tr
+                            key={period.scheduleId}
+                            className="border-b border-slate-100 last:border-0 odd:bg-white even:bg-slate-50/60"
+                          >
+                            <td className="px-3 py-2">
+                              <Badge tone={period.paymentType === 'DP' ? 'info' : 'violet'}>
+                                {period.paymentType}
+                              </Badge>
+                            </td>
+                            <td className="px-2 py-2 text-slate-800">
+                              {periodLabel(period.periodYear, period.periodMonth, 'long')}
+                            </td>
+                            <td className="px-2 py-2 text-slate-800">{formatDate(period.dueDate)}</td>
+                            <td className="px-2 py-2 text-right font-semibold tabular-nums text-slate-900">
+                              {formatCurrency(period.amount)}
+                            </td>
+                            <td className="px-3 py-2 text-right">
+                              {canManageFinance ? (
+                                <Button
+                                  size="sm"
+                                  variant={period.isPaid ? 'success' : 'outline'}
+                                  loading={pendingSchedule === period.scheduleId}
+                                  aria-pressed={period.isPaid}
+                                  onClick={() => togglePaid(period.scheduleId, !period.isPaid)}
+                                  leadingIcon={<Check aria-hidden className="size-4" />}
+                                >
+                                  {period.isPaid ? 'Lunas' : 'Tandai Lunas'}
+                                </Button>
+                              ) : (
+                                <Badge tone={period.isPaid ? 'success' : 'warning'} dot>
+                                  {period.isPaid ? 'Lunas' : 'Belum dibayar'}
+                                </Badge>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
-              </div>
-            ))
+              );
+            })
           )}
         </CardBody>
       </Card>
     </div>
   );
+}
+
+/** Fragmen tipis agar baris divisi dan PO-nya tetap berurutan tanpa wrapper DOM. */
+function FragmentRow({ children }: { children: ReactNode }) {
+  return <>{children}</>;
 }

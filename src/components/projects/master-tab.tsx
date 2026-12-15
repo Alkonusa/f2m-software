@@ -1,6 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
+import { Pencil, Plus, RotateCcw, Save, UserPlus, X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 
 import { Alert } from '@/components/ui/alert';
@@ -282,7 +283,7 @@ export function MasterTab({
               </div>
 
               <div>
-                <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-600">
                   Lead-Time Backward Scheduling (hari)
                 </p>
                 <div className="grid gap-3 sm:grid-cols-4">
@@ -331,10 +332,19 @@ export function MasterTab({
 
               {isAdmin ? (
                 <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
-                  <Button variant="outline" onClick={resetForm} disabled={saving}>
+                  <Button
+                    variant="outline"
+                    onClick={resetForm}
+                    disabled={saving}
+                    leadingIcon={<RotateCcw aria-hidden className="size-4" />}
+                  >
                     Reset
                   </Button>
-                  <Button type="submit" loading={saving}>
+                  <Button
+                    type="submit"
+                    loading={saving}
+                    leadingIcon={<Save aria-hidden className="size-4" />}
+                  >
                     Simpan Perubahan
                   </Button>
                 </div>
@@ -349,15 +359,15 @@ export function MasterTab({
             description="Cash In dihitung dari selisih progres kumulatif, dipotong DP & retensi proporsional."
           />
           <CardBody className="space-y-3">
-            <div className="grid grid-cols-2 gap-3 text-xs">
-              <div className="rounded-lg bg-slate-50 p-2.5">
-                <p className="text-[10px] uppercase tracking-wide text-slate-500">Nilai Kontrak</p>
+            <div className="grid grid-cols-2 gap-3 text-sm">
+              <div className="rounded-lg bg-slate-50 p-3">
+                <p className="text-xs uppercase tracking-wide text-slate-600">Nilai Kontrak</p>
                 <p className="mt-1 font-semibold tabular-nums text-slate-900">
                   {formatCurrency(project.contractValue)}
                 </p>
               </div>
-              <div className="rounded-lg bg-slate-50 p-2.5">
-                <p className="text-[10px] uppercase tracking-wide text-slate-500">Periode Cash Flow</p>
+              <div className="rounded-lg bg-slate-50 p-3">
+                <p className="text-xs uppercase tracking-wide text-slate-600">Periode Cash Flow</p>
                 <p className="mt-1 font-semibold text-slate-900">
                   {periodLabel(project.cashFlow.startYear, project.cashFlow.startMonth, 'long')} –{' '}
                   {periodLabel(project.cashFlow.endYear, project.cashFlow.endMonth, 'long')}
@@ -366,14 +376,19 @@ export function MasterTab({
             </div>
 
             <div className="divide-y divide-slate-100 rounded-lg border border-slate-200">
+              {project.contracts.length === 0 ? (
+                <p className="px-3 py-6 text-center text-sm text-slate-600">
+                  Belum ada kontrak. Tambahkan kontrak utama terlebih dahulu.
+                </p>
+              ) : null}
               {project.contracts.map((contract) => (
                 <div key={contract.id} className="p-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="truncate text-xs font-semibold text-slate-800">
+                      <p className="truncate text-sm font-semibold text-slate-900">
                         {contract.name}
                       </p>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-xs text-slate-600">
                         {contract.type} • {formatCurrency(contract.contractValue)}
                       </p>
                     </div>
@@ -381,7 +396,7 @@ export function MasterTab({
                       {contract.type}
                     </Badge>
                   </div>
-                  <div className="mt-2 grid grid-cols-2 gap-1 text-[11px] text-slate-600">
+                  <div className="mt-2 grid grid-cols-2 gap-1 text-xs text-slate-700">
                     <span>DP {Number(contract.dpPercentage)}%</span>
                     <span>Retensi {Number(contract.retentionPercentage)}%</span>
                     <span>
@@ -394,18 +409,21 @@ export function MasterTab({
                     <span>Tanggal: {formatDate(contract.signedDate)}</span>
                   </div>
                   {isAdmin ? (
-                    <div className="mt-2 flex gap-1.5">
+                    <div className="mt-2 flex flex-wrap gap-1.5">
                       <Button
                         variant="outline"
                         size="sm"
                         onClick={() => setContractDialog({ open: true, id: contract.id })}
+                        leadingIcon={<Pencil aria-hidden className="size-4" />}
                       >
                         Ubah
                       </Button>
                       <Button
                         variant="ghost"
                         size="sm"
+                        className="text-rose-700 hover:bg-rose-50"
                         onClick={() => deleteContract(contract.id, contract.name)}
+                        leadingIcon={<X aria-hidden className="size-4" />}
                       >
                         Hapus
                       </Button>
@@ -421,8 +439,9 @@ export function MasterTab({
                 size="sm"
                 className="w-full"
                 onClick={() => setContractDialog({ open: true })}
+                leadingIcon={<Plus aria-hidden className="size-4" />}
               >
-                + Tambah Kontrak / Addendum
+                Tambah Kontrak / Addendum
               </Button>
             ) : null}
           </CardBody>
@@ -435,29 +454,33 @@ export function MasterTab({
           description="Role efektif anggota menentukan kolom yang boleh diubah pada proyek ini."
           action={
             isAdmin && users ? (
-              <Button size="sm" onClick={() => setMemberDialogOpen(true)}>
-                + Tambah Anggota
+              <Button
+                size="sm"
+                onClick={() => setMemberDialogOpen(true)}
+                leadingIcon={<UserPlus aria-hidden className="size-4" />}
+              >
+                Tambah Anggota
               </Button>
             ) : null
           }
         />
         <CardBody>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] border-collapse text-xs">
+            <table className="w-full min-w-[720px] border-collapse text-sm">
               <thead>
-                <tr className="border-b border-slate-200 text-left text-[11px] uppercase tracking-wide text-slate-500">
-                  <th className="px-2 py-2 font-semibold">Nama</th>
-                  <th className="px-2 py-2 font-semibold">Username</th>
-                  <th className="px-2 py-2 font-semibold">Role Global</th>
-                  <th className="px-2 py-2 font-semibold">Role Proyek</th>
-                  <th className="px-2 py-2 font-semibold">Efektif</th>
-                  {isAdmin ? <th className="px-2 py-2 text-right font-semibold">Aksi</th> : null}
+                <tr className="border-b border-slate-200 bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-700">
+                  <th className="px-2 py-2.5 font-semibold">Nama</th>
+                  <th className="px-2 py-2.5 font-semibold">Username</th>
+                  <th className="px-2 py-2.5 font-semibold">Role Global</th>
+                  <th className="px-2 py-2.5 font-semibold">Role Proyek</th>
+                  <th className="px-2 py-2.5 font-semibold">Efektif</th>
+                  {isAdmin ? <th className="px-2 py-2.5 text-right font-semibold">Aksi</th> : null}
                 </tr>
               </thead>
               <tbody>
                 {project.members.length === 0 ? (
                   <tr>
-                    <td colSpan={isAdmin ? 6 : 5} className="px-2 py-6 text-center text-slate-500">
+                    <td colSpan={isAdmin ? 6 : 5} className="px-2 py-6 text-center text-sm text-slate-600">
                       Belum ada anggota khusus. ADMIN dan DIREKSI tetap dapat mengakses proyek.
                     </td>
                   </tr>
@@ -466,25 +489,26 @@ export function MasterTab({
                     const effective = member.projectRole ?? member.role;
 
                     return (
-                      <tr key={member.id} className="border-b border-slate-100 last:border-0">
-                        <td className="px-2 py-2 font-medium text-slate-800">{member.name}</td>
-                        <td className="px-2 py-2 font-mono text-slate-600">{member.username}</td>
-                        <td className="px-2 py-2">
+                      <tr key={member.id} className="border-b border-slate-100 last:border-0 odd:bg-white even:bg-slate-50/60">
+                        <td className="px-2 py-2.5 font-medium text-slate-900">{member.name}</td>
+                        <td className="px-2 py-2.5 font-mono text-slate-700">{member.username}</td>
+                        <td className="px-2 py-2.5">
                           <Badge tone="neutral">{member.role}</Badge>
                         </td>
-                        <td className="px-2 py-2 text-slate-600">
+                        <td className="px-2 py-2.5 text-slate-700">
                           {member.projectRole ? roleLabel(member.projectRole) : '—'}
                         </td>
-                        <td className="px-2 py-2">
+                        <td className="px-2 py-2.5">
                           <Badge tone={effective === 'DIREKSI' ? 'warning' : 'success'}>
                             {roleLabel(effective)}
                           </Badge>
                         </td>
                         {isAdmin ? (
-                          <td className="px-2 py-2 text-right">
+                          <td className="px-2 py-2.5 text-right">
                             <Button
                               variant="ghost"
                               size="sm"
+                              className="text-rose-700 hover:bg-rose-50"
                               onClick={() => removeMember(member.id, member.name)}
                             >
                               Keluarkan
@@ -515,6 +539,7 @@ export function MasterTab({
             projectId={project.id}
             contract={project.contracts.find((contract) => contract.id === contractDialog.id)}
             defaultYear={project.cashFlow.startYear}
+            onSaved={(message) => notify('success', message)}
           />
           {users ? (
             <MemberDialog
@@ -523,6 +548,7 @@ export function MasterTab({
               projectId={project.id}
               users={users}
               existingUserIds={existingUserIds}
+              onSaved={(message) => notify('success', message)}
             />
           ) : null}
         </>

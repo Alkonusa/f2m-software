@@ -1,10 +1,21 @@
 'use client';
 
+import {
+  ArrowLeft,
+  ClipboardList,
+  Download,
+  FileSpreadsheet,
+  TrendingUp,
+  TriangleAlert,
+  Wallet,
+} from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
-import { Alert } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
+import { Badge, ProjectStatusBadge } from '@/components/ui/badge';
+import { HelperBanner } from '@/components/ui/helper-banner';
+import { KpiCard } from '@/components/ui/kpi-card';
+import { Toast } from '@/components/ui/toast';
 import type { AuthUser } from '@/server/auth';
 import type {
   ActivityLogDTO,
@@ -15,12 +26,7 @@ import type {
   ProjectDetailDTO,
 } from '@/lib/dto';
 import { formatCurrency } from '@/lib/format';
-import {
-  PROJECT_STATUS_CLASS,
-  PROJECT_STATUS_LABELS,
-  roleLabel,
-  type Role,
-} from '@/lib/roles';
+import { roleLabel, type Role } from '@/lib/roles';
 import { CashFlowTab } from './cash-flow-tab';
 import { ClosingTab } from './closing-tab';
 import { MasterTab } from './master-tab';
@@ -34,12 +40,78 @@ export interface NotifyFn {
 
 type TabKey = 'master' | 'procurement' | 'cashflow' | 'closing';
 
-const TABS: Array<{ key: TabKey; label: string; caption: string }> = [
-  { key: 'master', label: 'Master Kontrak & Lead-Time', caption: 'Kontrak, lead-time, anggota' },
-  { key: 'procurement', label: 'Schedule MOS & Pengadaan', caption: 'Divisi A–E, Split PO, milestone' },
-  { key: 'cashflow', label: 'Matriks Cash Flow & Progres', caption: 'Cash in, cash out, likuiditas' },
-  { key: 'closing', label: 'Tutup Periode & Audit', caption: 'Snapshot periode, riwayat' },
+const TABS: Array<{ key: TabKey; step: number; label: string; caption: string }> = [
+  {
+    key: 'master',
+    step: 1,
+    label: 'Master Kontrak & Lead-Time',
+    caption: 'Kontrak, lead-time, anggota',
+  },
+  {
+    key: 'procurement',
+    step: 2,
+    label: 'Schedule MOS & Pengadaan',
+    caption: 'Divisi A–E, Split PO, milestone',
+  },
+  {
+    key: 'cashflow',
+    step: 3,
+    label: 'Matriks Cash Flow & Progres',
+    caption: 'Cash in, cash out, likuiditas',
+  },
+  {
+    key: 'closing',
+    step: 4,
+    label: 'Tutup Periode & Audit',
+    caption: 'Snapshot periode, riwayat',
+  },
 ];
+
+const TAB_HELPERS: Record<
+  TabKey,
+  { title: string; description: string; steps: string[] }
+> = {
+  master: {
+    title: 'Langkah 1 — Lengkapi master proyek',
+    description:
+      'Mulai dari identitas proyek, lead-time, kontrak, lalu tugaskan anggota. Semua tab lain mengikuti data di sini.',
+    steps: [
+      'Periksa nama, status, dan periode cash flow.',
+      'Sesuaikan lead-time bila kebijakan proyek berbeda.',
+      'Tambahkan kontrak/addendum lalu atur anggota proyek.',
+    ],
+  },
+  procurement: {
+    title: 'Langkah 2 — Susun Schedule MOS & pengadaan',
+    description:
+      'Satu item anggaran (PB) boleh dipecah menjadi beberapa PO. Nilai PB tetap dihitung satu kali agar tidak terjadi double-counting.',
+    steps: [
+      'Buat item anggaran pada Divisi A–E yang sesuai.',
+      'Tambahkan PO atau gunakan Split PO untuk beberapa supplier.',
+      'Isi target MOS agar 5 milestone dan jadwal bayar terbentuk.',
+    ],
+  },
+  cashflow: {
+    title: 'Langkah 3 — Isi progres & verifikasi pembayaran',
+    description:
+      'Cash In dihitung dari kenaikan progres kumulatif; Cash Out berasal dari jadwal DP dan pelunasan PO. Baris defisit ditandai merah.',
+    steps: [
+      'Isi persentase progres kumulatif setiap bulan.',
+      'Tekan Simpan Progres pada kontrak yang sudah diisi.',
+      'Tandai Lunas pada jadwal pembayaran yang sudah dibayar.',
+    ],
+  },
+  closing: {
+    title: 'Langkah 4 — Tutup periode & periksa audit',
+    description:
+      'Pastikan rekonsiliasi CQ = 0 sebelum membekukan laporan. Snapshot bersifat permanen dan menyimpan hasil validasi.',
+    steps: [
+      'Periksa badge CQ = 0 dan catatan peringatan.',
+      'Bekukan snapshot dengan nama periode yang jelas.',
+      'Gunakan riwayat audit untuk menelusuri setiap perubahan.',
+    ],
+  },
+};
 
 export function ProjectWorkspace({
   user,
@@ -72,35 +144,31 @@ export function ProjectWorkspace({
       return;
     }
 
-    const timer = setTimeout(() => setNotice(null), 6000);
+    const timer = setTimeout(() => setNotice(null), 7000);
 
     return () => clearTimeout(timer);
   }, [notice]);
 
   const closing = Number(cashFlow.totals.closingCashBalance);
+  const helper = TAB_HELPERS[tab];
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <Link
             href="/"
-            className="text-[11px] font-medium text-indigo-600 transition hover:text-indigo-700"
+            className="inline-flex items-center gap-1.5 rounded-md text-sm font-semibold text-indigo-700 transition hover:text-indigo-900 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500"
           >
-            ← Portfolio Eksekutif
+            <ArrowLeft aria-hidden className="size-4" />
+            Portfolio Eksekutif
           </Link>
-          <div className="mt-1 flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-semibold tracking-tight text-slate-900">{project.name}</h1>
-            <span
-              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ring-inset ${
-                PROJECT_STATUS_CLASS[project.status] ?? PROJECT_STATUS_CLASS.PERENCANAAN
-              }`}
-            >
-              {PROJECT_STATUS_LABELS[project.status] ?? project.status}
-            </span>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{project.name}</h1>
+            <ProjectStatusBadge status={project.status} />
           </div>
-          <p className="mt-0.5 text-xs text-slate-500">
-            <span className="font-mono">{project.code}</span>
+          <p className="mt-1 text-sm text-slate-600">
+            <span className="font-mono font-medium">{project.code}</span>
             {project.location ? ` • ${project.location}` : ''}
             {project.ownerName ? ` • ${project.ownerName}` : ''}
           </p>
@@ -111,102 +179,110 @@ export function ProjectWorkspace({
             href={`/api/projects/${project.id}/export`}
             download
             title="Unduh laporan Excel (.xlsx): Ringkasan & Kontrak, Schedule MOS & Pengadaan, Matriks Cash Flow"
-            className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-400"
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-800 shadow-sm transition hover:border-slate-400 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-500"
           >
+            <Download aria-hidden className="size-4" />
             Export Excel (.xlsx)
           </a>
           <Badge tone="neutral" title="Peran efektif Anda pada proyek ini">
             Peran: {roleLabel(effectiveRole)}
           </Badge>
-          <Badge tone={cashFlow.reconciliation.isBalanced ? 'success' : 'danger'}>
+          <Badge
+            tone={cashFlow.reconciliation.isBalanced ? 'success' : 'danger'}
+            dot
+            title="Rekonsiliasi total jadwal bayar terhadap nilai PO"
+          >
             {cashFlow.reconciliation.isBalanced
               ? 'CQ = 0'
               : `CQ ≠ 0 (${cashFlow.reconciliation.unbalancedCount})`}
           </Badge>
-          {cashFlow.hasDeficitAlert ? <Badge tone="warning">Defisit</Badge> : null}
+          {cashFlow.hasDeficitAlert ? (
+            <Badge tone="danger">
+              <TriangleAlert aria-hidden className="size-3.5" />
+              Defisit kas
+            </Badge>
+          ) : null}
         </div>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-          <p className="text-[10px] font-medium uppercase tracking-wide text-slate-500">
-            Nilai Kontrak
-          </p>
-          <p className="mt-1 text-sm font-semibold tabular-nums text-slate-900">
-            {formatCurrency(project.contractValue)}
-          </p>
-          <p className="text-[11px] text-slate-500">
-            {project.contractCount} kontrak • {project.divisionCount} divisi
-          </p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-          <p className="text-[10px] font-medium uppercase tracking-wide text-slate-500">
-            Anggaran PB / PO
-          </p>
-          <p className="mt-1 text-sm font-semibold tabular-nums text-slate-900">
-            {formatCurrency(cashFlow.procurement.totalPbBudgetValue)}
-          </p>
-          <p className="text-[11px] text-slate-500">
-            PO {formatCurrency(cashFlow.procurement.totalPoValue)} • {cashFlow.procurement.poCount}{' '}
-            item
-          </p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-          <p className="text-[10px] font-medium uppercase tracking-wide text-slate-500">
-            Total Cash In
-          </p>
-          <p className="mt-1 text-sm font-semibold tabular-nums text-emerald-700">
-            {formatCurrency(cashFlow.totals.totalCashIn)}
-          </p>
-          <p className="text-[11px] text-slate-500">
-            Progres {cashFlow.progress.isComplete ? '100%' : 'belum selesai'}
-          </p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-          <p className="text-[10px] font-medium uppercase tracking-wide text-slate-500">
-            Saldo Kas Akhir
-          </p>
-          <p
-            className={`mt-1 text-sm font-semibold tabular-nums ${
-              closing < 0 ? 'text-rose-600' : 'text-slate-900'
-            }`}
-          >
-            {formatCurrency(cashFlow.totals.closingCashBalance)}
-          </p>
-          <p className="text-[11px] text-slate-500">
-            Cash Out {formatCurrency(cashFlow.totals.totalCashOut)}
-          </p>
-        </div>
+        <KpiCard
+          label="Nilai Kontrak"
+          value={formatCurrency(project.contractValue)}
+          hint={`${project.contractCount} kontrak • ${project.divisionCount} divisi`}
+          icon={<FileSpreadsheet className="size-4" />}
+        />
+        <KpiCard
+          label="Anggaran PB / PO"
+          value={formatCurrency(cashFlow.procurement.totalPbBudgetValue)}
+          hint={`PO ${formatCurrency(cashFlow.procurement.totalPoValue)} • ${cashFlow.procurement.poCount} item`}
+          tone="info"
+          icon={<ClipboardList className="size-4" />}
+        />
+        <KpiCard
+          label="Total Cash In"
+          value={formatCurrency(cashFlow.totals.totalCashIn)}
+          hint={`Progres ${cashFlow.progress.isComplete ? '100% lengkap' : 'belum lengkap'}`}
+          tone="positive"
+          icon={<TrendingUp className="size-4" />}
+        />
+        <KpiCard
+          label="Saldo Kas Akhir"
+          value={formatCurrency(cashFlow.totals.closingCashBalance)}
+          hint={`Cash Out ${formatCurrency(cashFlow.totals.totalCashOut)}`}
+          tone={closing < 0 ? 'negative' : 'positive'}
+          icon={<Wallet className="size-4" />}
+        />
       </div>
 
-      {notice ? (
-        <Alert
-          tone={notice.tone === 'success' ? 'success' : notice.tone === 'danger' ? 'danger' : 'info'}
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+        <div
+          role="tablist"
+          aria-label="Tab workspace proyek"
+          className="flex gap-1.5 overflow-x-auto border-b border-slate-200 bg-slate-50/70 px-2 pt-2"
         >
-          {notice.message}
-        </Alert>
-      ) : null}
+          {TABS.map((item) => {
+            const active = tab === item.key;
 
-      <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex gap-1 overflow-x-auto border-b border-slate-200 px-2 pt-2">
-          {TABS.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              onClick={() => setTab(item.key)}
-              className={`shrink-0 rounded-t-lg px-3.5 py-2 text-left transition ${
-                tab === item.key
-                  ? 'border-b-2 border-indigo-600 bg-indigo-50/60 text-indigo-700'
-                  : 'border-b-2 border-transparent text-slate-600 hover:bg-slate-50'
-              }`}
-            >
-              <span className="block text-xs font-semibold">{item.label}</span>
-              <span className="block text-[10px] text-slate-500">{item.caption}</span>
-            </button>
-          ))}
+            return (
+              <button
+                key={item.key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setTab(item.key)}
+                className={`flex shrink-0 cursor-pointer items-start gap-2 rounded-t-lg border-b-2 px-3 py-2 text-left transition ${
+                  active
+                    ? 'border-indigo-600 bg-white text-indigo-900 shadow-[0_-1px_0_0_#e2e8f0,1px_0_0_0_#e2e8f0,-1px_0_0_0_#e2e8f0]'
+                    : 'border-transparent text-slate-700 hover:bg-white/80 hover:text-slate-900'
+                }`}
+              >
+                <span
+                  aria-hidden
+                  className={`mt-0.5 grid size-6 shrink-0 place-items-center rounded-full text-[11px] font-bold ring-1 ${
+                    active
+                      ? 'bg-indigo-600 text-white ring-indigo-600'
+                      : 'bg-white text-slate-600 ring-slate-300'
+                  }`}
+                >
+                  {item.step}
+                </span>
+                <span>
+                  <span className="block text-sm font-semibold">{item.label}</span>
+                  <span className="block text-xs text-slate-600">{item.caption}</span>
+                </span>
+              </button>
+            );
+          })}
         </div>
 
-        <div className="p-4">
+        <div className="space-y-4 p-4">
+          <HelperBanner
+            title={helper.title}
+            description={helper.description}
+            steps={helper.steps}
+          />
+
           {tab === 'master' ? (
             <MasterTab
               project={project}
@@ -246,6 +322,14 @@ export function ProjectWorkspace({
           ) : null}
         </div>
       </div>
+
+      {notice ? (
+        <Toast
+          tone={notice.tone}
+          message={notice.message}
+          onClose={() => setNotice(null)}
+        />
+      ) : null}
     </div>
   );
 }

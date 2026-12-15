@@ -41,11 +41,13 @@ export function SplitPoDialog({
   onClose,
   projectId,
   budgetItem,
+  onSaved,
 }: {
   open: boolean;
   onClose: () => void;
   projectId: string;
   budgetItem: ProcurementBudgetItemDTO;
+  onSaved?: (message: string) => void;
 }) {
   const router = useRouter();
   const remaining = new Decimal(budgetItem.aggregate.variance);
@@ -99,6 +101,7 @@ export function SplitPoDialog({
         }),
       });
 
+      onSaved?.(`Split PO "${budgetItem.itemCode}" tersimpan (${rows.length} PO).`);
       onClose();
       router.refresh();
     } catch (caught) {
@@ -122,15 +125,15 @@ export function SplitPoDialog({
           </Alert>
         ) : null}
 
-        <div className="grid gap-2 rounded-lg bg-slate-50 px-3 py-2 text-[11px] text-slate-600 sm:grid-cols-4">
+        <div className="grid gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-700 sm:grid-cols-4">
           <p>
-            <span className="block text-[10px] uppercase tracking-wide text-slate-500">Pagu PB</span>
+            <span className="block text-xs font-semibold uppercase tracking-wide text-slate-600">Pagu PB</span>
             <span className="font-semibold text-slate-800">
               {formatCurrency(budgetItem.pbBudgetValue)}
             </span>
           </p>
           <p>
-            <span className="block text-[10px] uppercase tracking-wide text-slate-500">
+            <span className="block text-xs font-semibold uppercase tracking-wide text-slate-600">
               PO Terpakai
             </span>
             <span className="font-semibold text-slate-800">
@@ -138,13 +141,13 @@ export function SplitPoDialog({
             </span>
           </p>
           <p>
-            <span className="block text-[10px] uppercase tracking-wide text-slate-500">
+            <span className="block text-xs font-semibold uppercase tracking-wide text-slate-600">
               Sisa Anggaran
             </span>
             <span className="font-semibold text-slate-800">{formatCurrency(remaining.toFixed(2))}</span>
           </p>
           <p>
-            <span className="block text-[10px] uppercase tracking-wide text-slate-500">
+            <span className="block text-xs font-semibold uppercase tracking-wide text-slate-600">
               Nilai Split Ini
             </span>
             <span
@@ -159,7 +162,7 @@ export function SplitPoDialog({
           {rows.map((row, index) => (
             <div key={index} className="rounded-lg border border-slate-200 p-3">
               <div className="mb-2 flex items-center justify-between">
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
                   PO #{index + 1}
                 </p>
                 {rows.length > 1 ? (
@@ -236,7 +239,7 @@ export function SplitPoDialog({
                   />
                 </Field>
                 <div className="flex items-end">
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-xs text-slate-600">
                     Sisa setelah baris ini:{' '}
                     <span
                       className={

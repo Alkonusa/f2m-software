@@ -1,16 +1,27 @@
 'use client';
 
+import {
+  ArrowRight,
+  BadgeCheck,
+  Building2,
+  ClipboardList,
+  Plus,
+  TrendingUp,
+  TriangleAlert,
+  Wallet,
+} from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 
 import { Alert, EmptyState } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
+import { Badge, ProjectStatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
+import { HelperBanner } from '@/components/ui/helper-banner';
 import { KpiCard } from '@/components/ui/kpi-card';
 import type { PortfolioSummaryDTO } from '@/server/services';
 import { formatCurrency, periodLabel } from '@/lib/format';
-import { PROJECT_STATUS_CLASS, PROJECT_STATUS_LABELS, isReadOnlyRole } from '@/lib/roles';
+import { isReadOnlyRole } from '@/lib/roles';
 import { NewProjectDialog } from './new-project-dialog';
 import { PortfolioCashFlowChart } from './portfolio-cash-flow-chart';
 
@@ -32,10 +43,10 @@ export function PortfolioDashboard({
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-slate-900">
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
             Portfolio Executive Dashboard
           </h1>
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="mt-1 text-sm text-slate-600">
             Ringkasan gabungan {totals.projectCount} proyek
             {isReadOnlyRole(role) ? ' (akses baca / read-only)' : ''}
             {firstMonth && lastMonth
@@ -44,34 +55,50 @@ export function PortfolioDashboard({
           </p>
         </div>
         {isAdmin ? (
-          <Button onClick={() => setDialogOpen(true)} leadingIcon={<span aria-hidden>＋</span>}>
+          <Button onClick={() => setDialogOpen(true)} leadingIcon={<Plus aria-hidden className="size-4" />}>
             Tambah Proyek Baru
           </Button>
         ) : null}
       </div>
+
+      <HelperBanner
+        tone="neutral"
+        title="Mulai dari sini"
+        description="Angka pada kartu di bawah adalah gabungan seluruh proyek yang dapat Anda akses. Buka workspace proyek untuk melihat rincian kontrak, pengadaan, dan cash flow."
+        steps={[
+          'Periksa saldo kas akhir dan status rekonsiliasi.',
+          'Cari proyek pada tabel Daftar Proyek.',
+          'Tekan Buka Workspace untuk melihat rincian bulanan.',
+        ]}
+      />
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
         <KpiCard
           label="Total Nilai Kontrak"
           value={formatCurrency(totals.contractValue)}
           hint={`${totals.projectCount} proyek terdaftar`}
+          icon={<Building2 className="size-4" />}
         />
         <KpiCard
           label="Total Anggaran PB"
           value={formatCurrency(totals.totalPbBudgetValue)}
           hint="Pagu anggaran material seluruh proyek"
+          tone="info"
+          icon={<ClipboardList className="size-4" />}
         />
         <KpiCard
           label="Total Komitmen PO"
           value={formatCurrency(totals.totalPoValue)}
           hint="Termasuk PO forecast & Split PO"
           tone="info"
+          icon={<BadgeCheck className="size-4" />}
         />
         <KpiCard
           label="Saldo Kas Akhir"
           value={formatCurrency(totals.closingCashBalance)}
           hint={`Cash In ${formatCurrency(totals.totalCashIn)}`}
           tone={closingNegative ? 'negative' : 'positive'}
+          icon={<Wallet className="size-4" />}
         />
         <KpiCard
           label="Status Rekonsiliasi"
@@ -82,13 +109,17 @@ export function PortfolioDashboard({
               : `${totals.deficitProjectCount} proyek berpotensi defisit`
           }
           tone={totals.unbalancedProjectCount === 0 ? 'positive' : 'warning'}
+          icon={<TrendingUp className="size-4" />}
         />
       </div>
 
       {totals.deficitProjectCount > 0 ? (
         <Alert tone="warning" title="Perhatian likuiditas">
-          {totals.deficitProjectCount} proyek memiliki bulan dengan saldo kas kumulatif negatif.
-          Buka workspace proyek untuk melihat periode defisit pertama.
+          <span className="inline-flex items-start gap-1.5">
+            <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+            {totals.deficitProjectCount} proyek memiliki bulan dengan saldo kas kumulatif negatif.
+            Buka workspace proyek untuk melihat periode defisit pertama.
+          </span>
         </Alert>
       ) : null}
 
@@ -97,15 +128,15 @@ export function PortfolioDashboard({
           title="Proyeksi Arus Kas Portofolio"
           description="Gabungan Cash In dan Cash Out bulanan seluruh proyek yang dapat Anda akses."
           action={
-            <div className="flex items-center gap-3 text-[11px] text-slate-500">
-              <span className="flex items-center gap-1">
-                <span aria-hidden className="size-2 rounded-full bg-emerald-500" /> Cash In
+            <div className="flex flex-wrap items-center gap-3 text-xs font-medium text-slate-700">
+              <span className="flex items-center gap-1.5">
+                <span aria-hidden className="size-2.5 rounded-full bg-emerald-500" /> Cash In
               </span>
-              <span className="flex items-center gap-1">
-                <span aria-hidden className="size-2 rounded-full bg-rose-400" /> Cash Out
+              <span className="flex items-center gap-1.5">
+                <span aria-hidden className="size-2.5 rounded-full bg-rose-400" /> Cash Out
               </span>
-              <span className="flex items-center gap-1">
-                <span aria-hidden className="size-2 rounded-full bg-indigo-600" /> Saldo
+              <span className="flex items-center gap-1.5">
+                <span aria-hidden className="size-2.5 rounded-full bg-indigo-600" /> Saldo
               </span>
             </div>
           }
@@ -118,7 +149,7 @@ export function PortfolioDashboard({
       <Card>
         <CardHeader
           title="Daftar Proyek"
-          description="Klik proyek untuk membuka workspace detail (kontrak, pengadaan, cash flow, dan tutup periode)."
+          description="Klik Buka Workspace untuk melihat kontrak, pengadaan, cash flow, dan tutup periode."
           action={<Badge tone="neutral">{totals.projectCount} proyek</Badge>}
         />
         {portfolio.projects.length === 0 ? (
@@ -139,50 +170,44 @@ export function PortfolioDashboard({
           </CardBody>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1080px] border-collapse text-xs">
+            <table className="w-full min-w-[1180px] border-collapse text-sm">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-left text-[11px] uppercase tracking-wide text-slate-500">
-                  <th className="px-4 py-2.5 font-semibold">Proyek</th>
-                  <th className="px-3 py-2.5 text-right font-semibold">Nilai Kontrak</th>
-                  <th className="px-3 py-2.5 text-right font-semibold">Anggaran PB</th>
-                  <th className="px-3 py-2.5 text-right font-semibold">Komitmen PO</th>
-                  <th className="px-3 py-2.5 text-right font-semibold">Cash In</th>
-                  <th className="px-3 py-2.5 text-right font-semibold">Saldo Kas</th>
-                  <th className="px-3 py-2.5 font-semibold">Kesehatan</th>
-                  <th className="px-4 py-2.5 text-right font-semibold">Aksi</th>
+                <tr className="border-b border-slate-200 bg-slate-100 text-left text-xs uppercase tracking-wide text-slate-700">
+                  <th className="px-4 py-3 font-bold">Proyek</th>
+                  <th className="px-3 py-3 text-right font-bold">Nilai Kontrak</th>
+                  <th className="px-3 py-3 text-right font-bold">Anggaran PB</th>
+                  <th className="px-3 py-3 text-right font-bold">Komitmen PO</th>
+                  <th className="px-3 py-3 text-right font-bold">Cash In</th>
+                  <th className="px-3 py-3 text-right font-bold">Saldo Kas</th>
+                  <th className="px-3 py-3 font-bold">Kesehatan</th>
+                  <th className="px-4 py-3 text-right font-bold">Aksi</th>
                 </tr>
               </thead>
               <tbody>
                 {portfolio.projects.map((project) => (
                   <tr
                     key={project.projectId}
-                    className="border-b border-slate-100 transition last:border-0 hover:bg-slate-50/70"
+                    className="border-b border-slate-100 transition last:border-0 odd:bg-white even:bg-slate-50/60 hover:bg-indigo-50/40"
                   >
                     <td className="px-4 py-3">
                       <div className="flex flex-col gap-1">
-                        <span className="font-semibold text-slate-900">{project.name}</span>
-                        <span className="flex items-center gap-2 text-[11px] text-slate-500">
-                          <span className="font-mono">{project.code}</span>
-                          <span
-                            className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ring-1 ring-inset ${
-                              PROJECT_STATUS_CLASS[project.status] ?? PROJECT_STATUS_CLASS.PERENCANAAN
-                            }`}
-                          >
-                            {PROJECT_STATUS_LABELS[project.status] ?? project.status}
-                          </span>
+                        <span className="text-sm font-semibold text-slate-900">{project.name}</span>
+                        <span className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                          <span className="font-mono font-medium">{project.code}</span>
+                          <ProjectStatusBadge status={project.status} />
                           <span>
                             {project.budgetItemCount} item PB • {project.poCount} PO
                           </span>
                         </span>
                       </div>
                     </td>
-                    <td className="px-3 py-3 text-right tabular-nums text-slate-700">
+                    <td className="px-3 py-3 text-right tabular-nums text-slate-900">
                       {formatCurrency(project.contractValue)}
                     </td>
-                    <td className="px-3 py-3 text-right tabular-nums text-slate-600">
+                    <td className="px-3 py-3 text-right tabular-nums text-slate-700">
                       {formatCurrency(project.totalPbBudgetValue)}
                     </td>
-                    <td className="px-3 py-3 text-right tabular-nums text-slate-600">
+                    <td className="px-3 py-3 text-right tabular-nums text-slate-700">
                       {formatCurrency(project.totalPoValue)}
                     </td>
                     <td className="px-3 py-3 text-right tabular-nums text-emerald-700">
@@ -190,23 +215,32 @@ export function PortfolioDashboard({
                     </td>
                     <td
                       className={`px-3 py-3 text-right font-semibold tabular-nums ${
-                        Number(project.closingCashBalance) < 0 ? 'text-rose-600' : 'text-slate-900'
+                        Number(project.closingCashBalance) < 0 ? 'text-rose-700' : 'text-slate-900'
                       }`}
                     >
                       {formatCurrency(project.closingCashBalance)}
                     </td>
                     <td className="px-3 py-3">
                       <div className="flex flex-wrap gap-1">
-                        <Badge tone={project.isBalancedCq ? 'success' : 'danger'}>
+                        <Badge tone={project.isBalancedCq ? 'success' : 'danger'} dot>
                           {project.isBalancedCq ? 'CQ = 0' : 'CQ ≠ 0'}
                         </Badge>
-                        {project.hasDeficitAlert ? <Badge tone="warning">Defisit</Badge> : null}
+                        {project.hasDeficitAlert ? (
+                          <Badge tone="warning">
+                            <TriangleAlert aria-hidden className="size-3.5" />
+                            Defisit
+                          </Badge>
+                        ) : null}
                       </div>
                     </td>
                     <td className="px-4 py-3 text-right">
                       <Link href={`/projects/${project.projectId}`}>
-                        <Button variant="outline" size="sm">
-                          Buka
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          leadingIcon={<ArrowRight aria-hidden className="size-4" />}
+                        >
+                          Buka Workspace
                         </Button>
                       </Link>
                     </td>

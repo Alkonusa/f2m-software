@@ -6,18 +6,26 @@ type KpiTone = 'default' | 'positive' | 'negative' | 'warning' | 'info';
 
 const TONE_CLASS: Record<KpiTone, string> = {
   default: 'text-slate-900',
-  positive: 'text-emerald-600',
-  negative: 'text-rose-600',
-  warning: 'text-amber-600',
-  info: 'text-indigo-600',
+  positive: 'text-emerald-700',
+  negative: 'text-rose-700',
+  warning: 'text-amber-700',
+  info: 'text-indigo-700',
 };
 
 const ACCENT_CLASS: Record<KpiTone, string> = {
-  default: 'from-slate-400/70',
-  positive: 'from-emerald-400/80',
-  negative: 'from-rose-400/80',
-  warning: 'from-amber-400/80',
-  info: 'from-indigo-400/80',
+  default: 'from-slate-500/80',
+  positive: 'from-emerald-500/90',
+  negative: 'from-rose-500/90',
+  warning: 'from-amber-500/90',
+  info: 'from-indigo-500/90',
+};
+
+const ICON_CLASS: Record<KpiTone, string> = {
+  default: 'bg-slate-100 text-slate-600',
+  positive: 'bg-emerald-100 text-emerald-700',
+  negative: 'bg-rose-100 text-rose-700',
+  warning: 'bg-amber-100 text-amber-700',
+  info: 'bg-indigo-100 text-indigo-700',
 };
 
 export function KpiCard({
@@ -38,18 +46,25 @@ export function KpiCard({
       <div
         aria-hidden
         className={cn(
-          'pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r to-transparent',
+          'pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r to-transparent',
           ACCENT_CLASS[tone],
         )}
       />
       <div className="flex items-start justify-between gap-3">
-        <p className="text-[11px] font-medium uppercase tracking-wide text-slate-500">{label}</p>
-        {icon ? <span className="text-slate-400">{icon}</span> : null}
+        <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">{label}</p>
+        {icon ? (
+          <span
+            aria-hidden
+            className={cn('grid size-8 shrink-0 place-items-center rounded-lg', ICON_CLASS[tone])}
+          >
+            {icon}
+          </span>
+        ) : null}
       </div>
-      <p className={cn('mt-2 text-xl font-semibold tabular-nums tracking-tight', TONE_CLASS[tone])}>
+      <p className={cn('num mt-2 text-2xl font-semibold tracking-tight', TONE_CLASS[tone])}>
         {value}
       </p>
-      {hint ? <p className="mt-1 text-[11px] text-slate-500">{hint}</p> : null}
+      {hint ? <p className="mt-1 text-xs leading-relaxed text-slate-600">{hint}</p> : null}
     </div>
   );
 }

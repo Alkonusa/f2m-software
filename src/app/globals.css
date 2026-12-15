@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+@theme {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
 @layer base {
   html {
     color-scheme: light;
@@ -9,8 +14,14 @@
   body {
     background-color: var(--color-slate-50);
     color: var(--color-slate-900);
-    font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+    font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* Seluruh angka finansial memakai lebar digit seragam agar kolom rapi. */
+  table {
+    font-variant-numeric: tabular-nums;
   }
 
   ::selection {
@@ -22,9 +33,36 @@
     margin: 0;
     -webkit-appearance: none;
   }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@keyframes f2m-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 @layer utilities {
+  /* Bayangan tepi untuk area gulir (dipakai pada panel tabel). */
   .scroll-shadow {
     background:
       linear-gradient(to right, rgb(255 255 255 / 0.95), rgb(255 255 255 / 0)) left center,
@@ -32,5 +70,80 @@
     background-repeat: no-repeat;
     background-size: 24px 100%;
     background-attachment: local, local;
+  }
+
+  /*
+   * Area gulir matriks cash flow: kepulan bayangan hanya muncul saat konten
+   * benar-benar terpotong (teknik background-attachment: local + scroll).
+   */
+  .matrix-scroll {
+    overflow: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    background:
+      linear-gradient(to right, #ffffff 30%, rgb(255 255 255 / 0)) left center,
+      linear-gradient(to left, #ffffff 30%, rgb(255 255 255 / 0)) right center,
+      linear-gradient(to right, rgb(15 23 42 / 0.14), rgb(15 23 42 / 0)) left center,
+      linear-gradient(to left, rgb(15 23 42 / 0.14), rgb(15 23 42 / 0)) right center;
+    background-repeat: no-repeat;
+    background-size:
+      32px 100%,
+      32px 100%,
+      14px 100%,
+      14px 100%;
+    background-attachment: local, local, scroll, scroll;
+  }
+
+  .matrix-scroll::-webkit-scrollbar {
+    width: 11px;
+    height: 11px;
+  }
+
+  .matrix-scroll::-webkit-scrollbar-track {
+    background: var(--color-slate-100);
+  }
+
+  .matrix-scroll::-webkit-scrollbar-thumb {
+    border: 2px solid var(--color-slate-100);
+    border-radius: 9999px;
+    background: var(--color-slate-400);
+  }
+
+  .matrix-scroll::-webkit-scrollbar-thumb:hover {
+    background: var(--color-slate-500);
+  }
+
+  /* Kolom pertama yang tetap terlihat saat tabel digeser horizontal. */
+  .sticky-col {
+    position: sticky;
+    left: 0;
+    z-index: 10;
+    box-shadow:
+      inset -1px 0 0 var(--color-slate-200),
+      10px 0 14px -12px rgb(15 23 42 / 0.55);
+  }
+
+  /* Header tabel matriks: bayangan bawah lembut agar tetap terpisah. */
+  .matrix-head {
+    box-shadow:
+      0 1px 0 0 var(--color-slate-200),
+      0 8px 14px -12px rgb(15 23 42 / 0.45);
+  }
+
+  /* Sel saldo kas negatif — indikator defisit yang langsung terbaca. */
+  .deficit-cell {
+    background-color: var(--color-rose-100) !important;
+    color: var(--color-rose-800);
+    box-shadow: inset 0 0 0 1px var(--color-rose-300);
+    font-weight: 700;
+  }
+
+  .toast-enter {
+    animation: f2m-toast-in 180ms ease-out both;
+  }
+
+  .num {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
   }
 }

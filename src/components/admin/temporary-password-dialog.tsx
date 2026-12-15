@@ -52,7 +52,7 @@ export function TemporaryPasswordDialog({
         </Alert>
 
         <div>
-          <p className="text-[11px] font-medium uppercase tracking-wide text-slate-500">
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
             Password sementara
           </p>
           <div className="mt-1 flex flex-wrap items-center gap-2">
@@ -64,13 +64,13 @@ export function TemporaryPasswordDialog({
             </Button>
           </div>
           {copyState === 'failed' ? (
-            <p className="mt-1 text-[11px] font-medium text-rose-600">
+            <p className="mt-1 text-xs font-semibold text-rose-700">
               Penyalinan otomatis gagal — pilih dan salin teks secara manual.
             </p>
           ) : null}
         </div>
 
-        <p className="text-[11px] leading-relaxed text-slate-500">
+        <p className="text-xs leading-relaxed text-slate-600">
           Sampaikan password ini kepada pengguna melalui saluran yang aman. Minta pengguna segera
           login, lalu menggantinya melalui menu{' '}
           <span className="font-semibold">Ganti Password</span> di header.

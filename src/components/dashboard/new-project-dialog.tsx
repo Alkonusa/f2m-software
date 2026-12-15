@@ -155,7 +155,7 @@ export function NewProjectDialog({
         ) : null}
 
         <section className="space-y-3">
-          <h4 className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+          <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
             Identitas Proyek
           </h4>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -209,7 +209,7 @@ export function NewProjectDialog({
         </section>
 
         <section className="space-y-3">
-          <h4 className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+          <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
             Rentang Cash Flow &amp; Lead-Time
           </h4>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -287,7 +287,7 @@ export function NewProjectDialog({
         </section>
 
         <section className="space-y-3">
-          <h4 className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+          <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
             Kontrak Utama
           </h4>
           <div className="grid gap-3 sm:grid-cols-2">

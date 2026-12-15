@@ -17,6 +17,7 @@ export function BudgetItemDialog({
   divisions,
   budgetItem,
   defaultDivisionId,
+  onSaved,
 }: {
   open: boolean;
   onClose: () => void;
@@ -24,6 +25,7 @@ export function BudgetItemDialog({
   divisions: ProjectDetailDTO['divisions'];
   budgetItem?: ProcurementBudgetItemDTO;
   defaultDivisionId?: string;
+  onSaved?: (message: string) => void;
 }) {
   const router = useRouter();
   const [divisionId, setDivisionId] = useState(
@@ -70,6 +72,11 @@ export function BudgetItemDialog({
         });
       }
 
+      onSaved?.(
+        budgetItem
+          ? `Item anggaran "${itemCode.trim()}" berhasil diperbarui.`
+          : `Item anggaran "${itemCode.trim()}" berhasil ditambahkan.`,
+      );
       onClose();
       router.refresh();
     } catch (caught) {

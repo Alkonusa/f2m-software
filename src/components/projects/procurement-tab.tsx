@@ -1,12 +1,25 @@
 'use client';
 
+import {
+  BadgeCheck,
+  Banknote,
+  CalendarClock,
+  ClipboardList,
+  FileSpreadsheet,
+  Pencil,
+  Plus,
+  Split,
+  TriangleAlert,
+  X,
+} from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
 import { Alert, EmptyState } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
+import { Badge, PoStatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
+import { KpiCard } from '@/components/ui/kpi-card';
 import { apiRequest, errorMessage } from '@/lib/api';
 import type { ProcurementBudgetItemDTO, ProcurementMatrixDTO, ProjectDetailDTO } from '@/lib/dto';
 import { formatCurrency, formatDate } from '@/lib/format';
@@ -15,6 +28,19 @@ import type { NotifyFn } from './project-workspace';
 import { BudgetItemDialog } from './budget-item-dialog';
 import { PurchaseOrderDialog } from './purchase-order-dialog';
 import { SplitPoDialog } from './split-po-dialog';
+
+const DIVISION_STYLES: Record<string, { bar: string; tile: string }> = {
+  A: { bar: 'border-l-sky-500', tile: 'bg-sky-100 text-sky-900 ring-sky-300' },
+  B: { bar: 'border-l-emerald-500', tile: 'bg-emerald-100 text-emerald-900 ring-emerald-300' },
+  C: { bar: 'border-l-amber-500', tile: 'bg-amber-100 text-amber-900 ring-amber-300' },
+  D: { bar: 'border-l-violet-500', tile: 'bg-violet-100 text-violet-900 ring-violet-300' },
+  E: { bar: 'border-l-rose-500', tile: 'bg-rose-100 text-rose-900 ring-rose-300' },
+};
+
+const DIVISION_FALLBACK = {
+  bar: 'border-l-slate-400',
+  tile: 'bg-slate-100 text-slate-800 ring-slate-300',
+};
 
 export function ProcurementTab({
   project,
@@ -90,67 +116,68 @@ export function ProcurementTab({
     items: procurement.items.filter((item) => item.divisionId === division.id),
   }));
 
+  const forecastCount = countForecast(procurement);
+  const varianceNegative = Number(procurement.totals.totalVariance) < 0;
+
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-          <p className="text-[10px] font-medium uppercase tracking-wide text-slate-500">
-            Total Anggaran PB
-          </p>
-          <p className="mt-1 text-sm font-semibold tabular-nums text-slate-900">
-            {formatCurrency(procurement.totals.totalPbBudgetValue)}
-          </p>
-          <p className="text-[11px] text-slate-500">{procurement.totals.budgetItemCount} item anggaran</p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-          <p className="text-[10px] font-medium uppercase tracking-wide text-slate-500">
-            Total Komitmen PO
-          </p>
-          <p className="mt-1 text-sm font-semibold tabular-nums text-indigo-700">
-            {formatCurrency(procurement.totals.totalPoValue)}
-          </p>
-          <p className="text-[11px] text-slate-500">{procurement.totals.poCount} item PO (Split PO)</p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-          <p className="text-[10px] font-medium uppercase tracking-wide text-slate-500">
-            Selisih PB vs PO
-          </p>
-          <p
-            className={`mt-1 text-sm font-semibold tabular-nums ${
-              Number(procurement.totals.totalVariance) < 0 ? 'text-rose-600' : 'text-emerald-700'
-            }`}
-          >
-            {formatCurrency(procurement.totals.totalVariance)}
-          </p>
-          <p className="text-[11px] text-slate-500">
-            {procurement.totals.overBudgetItemCount} item melebihi pagu
-          </p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-          <p className="text-[10px] font-medium uppercase tracking-wide text-slate-500">
-            Status PO
-          </p>
-          <p className="mt-1 text-sm font-semibold text-slate-900">
-            {procurement.totals.poCount - countForecast(procurement)} resmi •{' '}
-            {countForecast(procurement)} forecast
-          </p>
-          <p className="text-[11px] text-slate-500">PO forecast tidak dihitung sebagai komitmen final</p>
-        </div>
+        <KpiCard
+          label="Total Anggaran PB"
+          value={formatCurrency(procurement.totals.totalPbBudgetValue)}
+          hint={`${procurement.totals.budgetItemCount} item anggaran`}
+          icon={<ClipboardList className="size-4" />}
+        />
+        <KpiCard
+          label="Total Komitmen PO"
+          value={formatCurrency(procurement.totals.totalPoValue)}
+          hint={`${procurement.totals.poCount} item PO termasuk Split PO`}
+          tone="info"
+          icon={<Banknote className="size-4" />}
+        />
+        <KpiCard
+          label="Selisih PB vs PO"
+          value={formatCurrency(procurement.totals.totalVariance)}
+          hint={`${procurement.totals.overBudgetItemCount} item melebihi pagu`}
+          tone={varianceNegative ? 'negative' : 'positive'}
+          icon={<FileSpreadsheet className="size-4" />}
+        />
+        <KpiCard
+          label="Status PO"
+          value={`${procurement.totals.poCount - forecastCount} resmi`}
+          hint={`${forecastCount} forecast • forecast belum menjadi komitmen final`}
+          tone="positive"
+          icon={<BadgeCheck className="size-4" />}
+        />
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11px] text-slate-600 shadow-sm">
-        <span className="font-semibold text-slate-700">Keterangan:</span>
-        <Badge tone="info">FORECAST</Badge>
-        <span>estimasi perencanaan</span>
-        <Badge tone="success">PO RESMI</Badge>
-        <span>PO bernomor final</span>
-        <Badge tone="neutral">Milestone</Badge>
-        <span>5 tanggal backward dari target MOS</span>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-700 shadow-sm">
+        <span className="font-semibold text-slate-900">Keterangan status:</span>
+        <span className="inline-flex items-center gap-1.5">
+          <Badge tone="info" dot>
+            FORECAST
+          </Badge>
+          estimasi perencanaan
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <Badge tone="success" dot>
+            PO RESMI
+          </Badge>
+          PO bernomor final
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <Badge tone="violet">SPLIT PO</Badge>
+          satu PB dipecah beberapa PO
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <Badge tone="neutral">Milestone</Badge>
+          5 tanggal backward dari target MOS
+        </span>
         {canEditMos ? (
-          <>
-            <span className="mx-1 h-3 w-px bg-slate-200" />
-            <span>Anda dapat mengubah tanggal target MOS.</span>
-          </>
+          <span className="inline-flex items-center gap-1.5 font-medium text-indigo-700">
+            <TriangleAlert aria-hidden className="size-3.5" />
+            Anda dapat mengubah tanggal target MOS.
+          </span>
         ) : null}
       </div>
 
@@ -176,7 +203,9 @@ export function ProcurementTab({
               }
               action={
                 canManage ? (
-                  <Button onClick={() => setBudgetDialog({ open: true })}>+ Item Anggaran</Button>
+                  <Button onClick={() => setBudgetDialog({ open: true })} leadingIcon={<Plus aria-hidden className="size-4" />}>
+                    Tambah Item Anggaran
+                  </Button>
                 ) : undefined
               }
             />
@@ -184,230 +213,292 @@ export function ProcurementTab({
         </Card>
       ) : null}
 
-      {grouped.map(({ division, items }) => (
-        <Card key={division.id}>
-          <CardHeader
-            title={`Divisi ${division.code} — ${division.name}`}
-            description={`${items.length} item anggaran • ${items.reduce((total, item) => total + item.purchaseOrders.length, 0)} PO`}
-            action={
-              canManage ? (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setBudgetDialog({ open: true, divisionId: division.id })}
-                >
-                  + Item
-                </Button>
-              ) : (
-                <Badge tone="neutral">Divisi {division.code}</Badge>
-              )
-            }
-          />
-          <CardBody className="space-y-3">
-            {items.length === 0 ? (
-              <p className="rounded-lg border border-dashed border-slate-200 px-3 py-4 text-center text-[11px] text-slate-400">
-                Belum ada item pada divisi ini.
-              </p>
-            ) : (
-              items.map((item) => (
-                <div key={item.id} className="rounded-lg border border-slate-200">
-                  <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-3 py-2">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-[11px] text-slate-500">{item.itemCode}</span>
-                        <span className="text-xs font-semibold text-slate-800">{item.description}</span>
-                        {item.aggregate.isOverBudget ? (
-                          <Badge tone="danger">Melebihi pagu</Badge>
-                        ) : item.aggregate.isFullyAllocated ? (
-                          <Badge tone="success">Terpakai penuh</Badge>
-                        ) : (
-                          <Badge tone="neutral">Sisa anggaran</Badge>
-                        )}
-                      </div>
-                      <p className="mt-0.5 text-[11px] text-slate-500">
-                        PB {formatCurrency(item.pbBudgetValue)} • PO{' '}
-                        {formatCurrency(item.aggregate.totalPoValue)} • Sisa{' '}
-                        <span
-                          className={
-                            Number(item.aggregate.variance) < 0
-                              ? 'font-semibold text-rose-600'
-                              : 'font-semibold text-slate-700'
-                          }
-                        >
-                          {formatCurrency(item.aggregate.variance)}
-                        </span>
-                        {item.specification ? ` • ${item.specification}` : ''}
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {canManage ? (
-                        <>
-                          <Button
-                            size="sm"
-                            onClick={() =>
-                              setPoDialog({ open: true, budgetItemId: item.id })
-                            }
-                          >
-                            + PO
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => setSplitDialog({ open: true, budgetItemId: item.id })}
-                          >
-                            Split PO
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() =>
-                              setBudgetDialog({ open: true, budgetItemId: item.id })
-                            }
-                          >
-                            Ubah
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => deleteBudgetItem(item)}
-                          >
-                            Hapus
-                          </Button>
-                        </>
-                      ) : null}
-                    </div>
-                  </div>
+      {grouped.map(({ division, items }) => {
+        const style = DIVISION_STYLES[division.code] ?? DIVISION_FALLBACK;
+        const poCount = items.reduce((total, item) => total + item.purchaseOrders.length, 0);
 
-                  {item.purchaseOrders.length === 0 ? (
-                    <p className="px-3 py-4 text-center text-[11px] text-slate-400">
-                      Belum ada PO. Nilai PB dihitung sekali meskipun dipecah menjadi beberapa PO.
-                    </p>
-                  ) : (
-                    <div className="overflow-x-auto">
-                      <table className="w-full min-w-[1180px] border-collapse text-[11px]">
-                        <thead>
-                          <tr className="border-b border-slate-200 text-left text-[10px] uppercase tracking-wide text-slate-500">
-                            <th className="px-3 py-2 font-semibold">Status / No. PO</th>
-                            <th className="px-2 py-2 font-semibold">Merk / Supplier</th>
-                            <th className="px-2 py-2 text-right font-semibold">Nilai PO</th>
-                            <th className="px-2 py-2 text-right font-semibold">DP / Pelunasan</th>
-                            <th className="px-2 py-2 font-semibold">Target MOS</th>
-                            <th className="px-2 py-2 font-semibold">Approval</th>
-                            <th className="px-2 py-2 font-semibold">Maks. PO</th>
-                            <th className="px-2 py-2 font-semibold">DP Due</th>
-                            <th className="px-2 py-2 font-semibold">Giro</th>
-                            <th className="px-2 py-2 font-semibold">Pelunasan</th>
-                            <th className="px-3 py-2 text-right font-semibold">Aksi</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {item.purchaseOrders.map((order) => (
-                            <tr key={order.id} className="border-b border-slate-100 last:border-0">
-                              <td className="px-3 py-2 align-top">
-                                <div className="flex flex-col gap-1">
-                                  <Badge tone={order.isForecast ? 'info' : 'success'}>
-                                    {order.isForecast ? 'FORECAST' : 'PO RESMI'}
-                                  </Badge>
-                                  <span className="font-mono text-[10px] text-slate-500">
-                                    {order.poNumber ?? 'tanpa nomor'}
-                                  </span>
-                                  {order.heldSchedules.held ? (
-                                    <Badge tone="warning">Jadwal ditahan</Badge>
-                                  ) : null}
-                                </div>
-                              </td>
-                              <td className="px-2 py-2 align-top text-slate-600">
-                                <span className="block">{order.brand ?? '—'}</span>
-                                <span className="block text-slate-400">{order.supplierName ?? '—'}</span>
-                              </td>
-                              <td className="px-2 py-2 text-right align-top font-semibold tabular-nums text-slate-800">
-                                {formatCurrency(order.poValue)}
-                              </td>
-                              <td className="px-2 py-2 text-right align-top tabular-nums text-slate-600">
-                                <span className="block">{formatCurrency(order.dpAmount)}</span>
-                                <span className="block text-slate-400">
-                                  {formatCurrency(order.settlementAmount)}
-                                </span>
-                              </td>
-                              <td className="px-2 py-2 align-top">
-                                <span className="block font-medium text-slate-700">
-                                  {formatDate(order.mosTargetDate)}
-                                </span>
-                                <span className="block text-[10px] text-slate-400">
-                                  {order.productionLeadDays} hari produksi • TOP{' '}
-                                  {order.settlementTermDays} hari
-                                </span>
-                              </td>
-                              <td className="px-2 py-2 align-top text-slate-600">
-                                {formatDate(order.milestones.maxApprovalDate)}
-                              </td>
-                              <td className="px-2 py-2 align-top text-slate-600">
-                                {formatDate(order.milestones.maxPoDate)}
-                              </td>
-                              <td className="px-2 py-2 align-top text-slate-600">
-                                {formatDate(order.milestones.dpDueDate)}
-                              </td>
-                              <td className="px-2 py-2 align-top text-slate-600">
-                                {formatDate(order.milestones.giroDate)}
-                              </td>
-                              <td className="px-2 py-2 align-top text-slate-600">
-                                {formatDate(order.milestones.settlementDueDate)}
-                              </td>
-                              <td className="px-3 py-2 align-top text-right">
-                                <div className="flex flex-col items-end gap-1">
-                                  {canManage || canEditMos ? (
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      onClick={() =>
-                                        setPoDialog({
-                                          open: true,
-                                          budgetItemId: item.id,
-                                          poId: order.id,
-                                        })
-                                      }
-                                    >
-                                      {canManage ? 'Ubah' : 'Atur MOS'}
-                                    </Button>
-                                  ) : null}
-                                  {canManage ? (
-                                    <Button
-                                      size="sm"
-                                      variant="ghost"
-                                      onClick={() =>
-                                        deletePo(order.id, order.poNumber ?? 'PO tanpa nomor')
-                                      }
-                                    >
-                                      Hapus
-                                    </Button>
-                                  ) : null}
-                                </div>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                        <tfoot>
-                          <tr className="bg-slate-50 text-[10px] font-semibold text-slate-600">
-                            <td className="px-3 py-1.5" colSpan={2}>
-                              Total PO item ini
-                            </td>
-                            <td className="px-2 py-1.5 text-right tabular-nums">
-                              {formatCurrency(item.aggregate.totalPoValue)}
-                            </td>
-                            <td className="px-2 py-1.5 text-right text-slate-400" colSpan={7}>
-                              Sisa terhadap PB: {formatCurrency(item.aggregate.variance)}
-                            </td>
-                          </tr>
-                        </tfoot>
-                      </table>
+        return (
+          <Card key={division.id} className={`overflow-hidden border-l-4 ${style.bar}`}>
+            <CardHeader
+              title={
+                <span className="flex flex-wrap items-center gap-2">
+                  <span
+                    aria-hidden
+                    className={`grid size-7 place-items-center rounded-md text-sm font-bold ring-1 ${style.tile}`}
+                  >
+                    {division.code}
+                  </span>
+                  Divisi {division.code} — {division.name}
+                </span>
+              }
+              description={`${items.length} item anggaran • ${poCount} PO`}
+              action={
+                canManage ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setBudgetDialog({ open: true, divisionId: division.id })}
+                    leadingIcon={<Plus aria-hidden className="size-4" />}
+                  >
+                    Tambah Item
+                  </Button>
+                ) : (
+                  <Badge tone="neutral">Divisi {division.code}</Badge>
+                )
+              }
+            />
+            <CardBody className="space-y-3">
+              {items.length === 0 ? (
+                <p className="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-4 text-center text-sm text-slate-500">
+                  Belum ada item pada divisi ini.
+                </p>
+              ) : (
+                items.map((item) => {
+                  const split = item.purchaseOrders.length > 1;
+
+                  return (
+                    <div key={item.id} className="overflow-hidden rounded-lg border border-slate-200">
+                      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 bg-slate-50 px-3 py-2.5">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="rounded bg-white px-1.5 py-0.5 font-mono text-xs font-semibold text-slate-700 ring-1 ring-slate-300">
+                              {item.itemCode}
+                            </span>
+                            <span className="text-sm font-semibold text-slate-900">
+                              {item.description}
+                            </span>
+                            {item.aggregate.isOverBudget ? (
+                              <Badge tone="danger">
+                                <TriangleAlert aria-hidden className="size-3.5" />
+                                Melebihi pagu
+                              </Badge>
+                            ) : item.aggregate.isFullyAllocated ? (
+                              <Badge tone="success" dot>
+                                Terpakai penuh
+                              </Badge>
+                            ) : (
+                              <Badge tone="neutral" dot>
+                                Sisa anggaran
+                              </Badge>
+                            )}
+                            {split ? (
+                              <Badge tone="violet">SPLIT PO · {item.purchaseOrders.length} PO</Badge>
+                            ) : null}
+                          </div>
+                          <p className="mt-1 text-sm text-slate-700">
+                            PB <strong>{formatCurrency(item.pbBudgetValue)}</strong> • PO{' '}
+                            <strong>{formatCurrency(item.aggregate.totalPoValue)}</strong> • Sisa{' '}
+                            <span
+                              className={
+                                Number(item.aggregate.variance) < 0
+                                  ? 'font-bold text-rose-700'
+                                  : 'font-bold text-slate-900'
+                              }
+                            >
+                              {formatCurrency(item.aggregate.variance)}
+                            </span>
+                          </p>
+                          {item.specification ? (
+                            <p className="mt-0.5 text-xs text-slate-600">{item.specification}</p>
+                          ) : null}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {canManage ? (
+                            <>
+                              <Button
+                                size="sm"
+                                onClick={() => setPoDialog({ open: true, budgetItemId: item.id })}
+                                leadingIcon={<Plus aria-hidden className="size-4" />}
+                              >
+                                Tambah PO
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => setSplitDialog({ open: true, budgetItemId: item.id })}
+                                leadingIcon={<Split aria-hidden className="size-4" />}
+                              >
+                                Split PO
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() =>
+                                  setBudgetDialog({ open: true, budgetItemId: item.id })
+                                }
+                                leadingIcon={<Pencil aria-hidden className="size-4" />}
+                              >
+                                Ubah
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="text-rose-700 hover:bg-rose-50"
+                                onClick={() => deleteBudgetItem(item)}
+                                leadingIcon={<X aria-hidden className="size-4" />}
+                              >
+                                Hapus
+                              </Button>
+                            </>
+                          ) : null}
+                        </div>
+                      </div>
+
+                      {item.purchaseOrders.length === 0 ? (
+                        <p className="bg-white px-3 py-5 text-center text-sm text-slate-500">
+                          Belum ada PO. Nilai PB dihitung sekali meskipun dipecah menjadi beberapa
+                          PO.
+                        </p>
+                      ) : (
+                        <div className="matrix-scroll max-h-[560px] rounded-lg border-t border-slate-200">
+                          <table className="w-full min-w-[1240px] border-collapse text-sm">
+                            <thead>
+                              <tr className="border-b border-slate-200 bg-slate-100 text-left text-xs uppercase tracking-wide text-slate-700">
+                                <th className="sticky top-0 z-10 bg-slate-100 px-3 py-2.5 font-bold">Status / No. PO</th>
+                                <th className="sticky top-0 z-10 bg-slate-100 px-2 py-2.5 font-bold">Merk / Supplier</th>
+                                <th className="sticky top-0 z-10 bg-slate-100 px-2 py-2.5 text-right font-bold">Nilai PO</th>
+                                <th className="sticky top-0 z-10 bg-slate-100 px-2 py-2.5 text-right font-bold">DP / Pelunasan</th>
+                                <th className="sticky top-0 z-10 bg-slate-100 px-2 py-2.5 font-bold">Target MOS</th>
+                                <th className="sticky top-0 z-10 bg-slate-100 px-2 py-2.5 font-bold">Approval</th>
+                                <th className="sticky top-0 z-10 bg-slate-100 px-2 py-2.5 font-bold">Maks. PO</th>
+                                <th className="sticky top-0 z-10 bg-slate-100 px-2 py-2.5 font-bold">DP Due</th>
+                                <th className="sticky top-0 z-10 bg-slate-100 px-2 py-2.5 font-bold">Giro</th>
+                                <th className="sticky top-0 z-10 bg-slate-100 px-2 py-2.5 font-bold">Pelunasan</th>
+                                <th className="sticky top-0 z-10 bg-slate-100 px-3 py-2.5 text-right font-bold">Aksi</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {item.purchaseOrders.map((order, index) => (
+                                <tr
+                                  key={order.id}
+                                  className="border-b border-slate-100 last:border-0 odd:bg-white even:bg-slate-50/60"
+                                >
+                                  <td className="px-3 py-2.5 align-top">
+                                    <div className="flex flex-col gap-1">
+                                      <PoStatusBadge isForecast={order.isForecast} split={split} />
+                                      <span className="font-mono text-xs font-medium text-slate-700">
+                                        {order.poNumber ?? 'tanpa nomor'}
+                                      </span>
+                                      {split ? (
+                                        <span className="text-xs text-slate-600">
+                                          PO {index + 1} dari {item.purchaseOrders.length}
+                                        </span>
+                                      ) : null}
+                                      {order.heldSchedules.held ? (
+                                        <Badge tone="warning">
+                                          <TriangleAlert aria-hidden className="size-3.5" />
+                                          Jadwal ditahan
+                                        </Badge>
+                                      ) : null}
+                                    </div>
+                                  </td>
+                                  <td className="px-2 py-2.5 align-top text-slate-800">
+                                    <span className="block font-medium">{order.brand ?? '—'}</span>
+                                    <span className="block text-xs text-slate-600">
+                                      {order.supplierName ?? '—'}
+                                    </span>
+                                  </td>
+                                  <td className="px-2 py-2.5 text-right align-top font-semibold tabular-nums text-slate-900">
+                                    {formatCurrency(order.poValue)}
+                                  </td>
+                                  <td className="px-2 py-2.5 text-right align-top tabular-nums text-slate-700">
+                                    <span className="block font-medium">
+                                      {formatCurrency(order.dpAmount)}
+                                    </span>
+                                    <span className="block text-xs text-slate-600">
+                                      {formatCurrency(order.settlementAmount)}
+                                    </span>
+                                  </td>
+                                  <td className="px-2 py-2.5 align-top">
+                                    <span className="block font-semibold text-slate-900">
+                                      {formatDate(order.mosTargetDate)}
+                                    </span>
+                                    <span className="block text-xs text-slate-600">
+                                      {order.productionLeadDays} hari produksi • TOP{' '}
+                                      {order.settlementTermDays} hari
+                                    </span>
+                                  </td>
+                                  <td className="px-2 py-2.5 align-top tabular-nums text-slate-700">
+                                    {formatDate(order.milestones.maxApprovalDate)}
+                                  </td>
+                                  <td className="px-2 py-2.5 align-top tabular-nums text-slate-700">
+                                    {formatDate(order.milestones.maxPoDate)}
+                                  </td>
+                                  <td className="px-2 py-2.5 align-top tabular-nums text-slate-700">
+                                    {formatDate(order.milestones.dpDueDate)}
+                                  </td>
+                                  <td className="px-2 py-2.5 align-top tabular-nums text-slate-700">
+                                    {formatDate(order.milestones.giroDate)}
+                                  </td>
+                                  <td className="px-2 py-2.5 align-top tabular-nums text-slate-700">
+                                    {formatDate(order.milestones.settlementDueDate)}
+                                  </td>
+                                  <td className="px-3 py-2.5 align-top text-right">
+                                    <div className="flex flex-col items-end gap-1">
+                                      {canManage || canEditMos ? (
+                                        <Button
+                                          size="sm"
+                                          variant="outline"
+                                          onClick={() =>
+                                            setPoDialog({
+                                              open: true,
+                                              budgetItemId: item.id,
+                                              poId: order.id,
+                                            })
+                                          }
+                                          leadingIcon={
+                                            canManage ? (
+                                              <Pencil aria-hidden className="size-4" />
+                                            ) : (
+                                              <CalendarClock aria-hidden className="size-4" />
+                                            )
+                                          }
+                                        >
+                                          {canManage ? 'Ubah PO' : 'Atur MOS'}
+                                        </Button>
+                                      ) : null}
+                                      {canManage ? (
+                                        <Button
+                                          size="sm"
+                                          variant="ghost"
+                                          className="text-rose-700 hover:bg-rose-50"
+                                          onClick={() =>
+                                            deletePo(order.id, order.poNumber ?? 'PO tanpa nomor')
+                                          }
+                                          leadingIcon={<X aria-hidden className="size-4" />}
+                                        >
+                                          Hapus
+                                        </Button>
+                                      ) : null}
+                                    </div>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                            <tfoot>
+                              <tr className="bg-slate-100 text-xs font-semibold text-slate-800">
+                                <td className="px-3 py-2" colSpan={2}>
+                                  Total PO item ini
+                                </td>
+                                <td className="px-2 py-2 text-right tabular-nums">
+                                  {formatCurrency(item.aggregate.totalPoValue)}
+                                </td>
+                                <td className="px-2 py-2 text-right text-slate-600" colSpan={8}>
+                                  Sisa terhadap PB: {formatCurrency(item.aggregate.variance)}
+                                </td>
+                              </tr>
+                            </tfoot>
+                          </table>
+                        </div>
+                      )}
                     </div>
-                  )}
-                </div>
-              ))
-            )}
-          </CardBody>
-        </Card>
-      ))}
+                  );
+                })
+              )}
+            </CardBody>
+          </Card>
+        );
+      })}
 
       {canManage ? (
         <>
@@ -419,6 +510,7 @@ export function ProcurementTab({
             divisions={project.divisions}
             budgetItem={editingBudgetItem}
             defaultDivisionId={budgetDialog.divisionId}
+            onSaved={(message) => notify('success', message)}
           />
           {activeBudgetItem ? (
             <PurchaseOrderDialog
@@ -430,6 +522,7 @@ export function ProcurementTab({
               purchaseOrder={editingPo}
               canEditDetails
               canEditMos={canEditMos}
+              onSaved={(message) => notify('success', message)}
             />
           ) : null}
           {splitBudgetItem ? (
@@ -439,6 +532,7 @@ export function ProcurementTab({
               onClose={() => setSplitDialog({ open: false })}
               projectId={project.id}
               budgetItem={splitBudgetItem}
+              onSaved={(message) => notify('success', message)}
             />
           ) : null}
         </>
@@ -453,6 +547,7 @@ export function ProcurementTab({
             purchaseOrder={editingPo}
             canEditDetails={false}
             canEditMos
+            onSaved={(message) => notify('success', message)}
           />
         ) : null
       ) : null}

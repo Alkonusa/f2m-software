@@ -19,12 +19,14 @@ export function MemberDialog({
   projectId,
   users,
   existingUserIds,
+  onSaved,
 }: {
   open: boolean;
   onClose: () => void;
   projectId: string;
   users: AssignableUserDTO[];
   existingUserIds: string[];
+  onSaved?: (message: string) => void;
 }) {
   const router = useRouter();
   const candidates = users.filter((user) => !existingUserIds.includes(user.id));
@@ -47,6 +49,7 @@ export function MemberDialog({
         }),
       });
 
+      onSaved?.('Anggota proyek berhasil ditambahkan.');
       onClose();
       router.refresh();
     } catch (caught) {

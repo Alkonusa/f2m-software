@@ -1,7 +1,9 @@
 'use client';
 
-import { useEffect, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
+
+import { X } from 'lucide-react';
 
 import { cn } from '@/lib/cn';
 import { Button } from './button';
@@ -31,18 +33,24 @@ export function Modal({
 }: {
   open: boolean;
   onClose: () => void;
-  title: ReactNode;
-  description?: ReactNode;
-  children: ReactNode;
-  footer?: ReactNode;
+  title: React.ReactNode;
+  description?: React.ReactNode;
+  children: React.ReactNode;
+  footer?: React.ReactNode;
   size?: 'sm' | 'md' | 'lg' | 'xl';
 }) {
   const isClient = useIsClient();
+  const titleId = useId();
+  const descriptionId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const previousFocus = useRef<Element | null>(null);
 
   useEffect(() => {
     if (!open) {
       return;
     }
+
+    previousFocus.current = document.activeElement;
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -54,9 +62,16 @@ export function Modal({
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
+    const frame = window.requestAnimationFrame(() => dialogRef.current?.focus());
+
     return () => {
       document.removeEventListener('keydown', onKeyDown);
       document.body.style.overflow = previousOverflow;
+      window.cancelAnimationFrame(frame);
+
+      if (previousFocus.current instanceof HTMLElement) {
+        previousFocus.current.focus();
+      }
     };
   }, [open, onClose]);
 
@@ -64,36 +79,47 @@ export function Modal({
     return null;
   }
 
-  /**
-   * Dirender lewat portal ke `document.body`. Tanpa portal, modal di dalam
-   * header (`backdrop-blur`) terjebak pada containing block header sehingga
-   * tampil di belakang konten halaman.
-   */
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/40 p-4 backdrop-blur-sm sm:items-center">
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/55 p-4 backdrop-blur-sm sm:items-center">
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={description ? descriptionId : undefined}
+        tabIndex={-1}
         className={cn(
-          'my-auto w-full rounded-2xl border border-slate-200 bg-white shadow-2xl',
+          'my-auto w-full rounded-2xl border border-slate-200 bg-white shadow-2xl outline-none',
           size === 'sm' && 'max-w-md',
           size === 'md' && 'max-w-xl',
           size === 'lg' && 'max-w-3xl',
           size === 'xl' && 'max-w-5xl',
         )}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-slate-100 px-5 py-4">
-          <div>
-            <h3 className="text-base font-semibold text-slate-900">{title}</h3>
-            {description ? <p className="mt-0.5 text-xs text-slate-500">{description}</p> : null}
+        <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-5 py-4">
+          <div className="min-w-0">
+            <h3 id={titleId} className="text-lg font-semibold tracking-tight text-slate-900">
+              {title}
+            </h3>
+            {description ? (
+              <p id={descriptionId} className="mt-0.5 text-sm leading-relaxed text-slate-600">
+                {description}
+              </p>
+            ) : null}
           </div>
-          <Button variant="ghost" size="sm" onClick={onClose} aria-label="Tutup dialog">
-            ✕
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onClose}
+            aria-label="Tutup dialog"
+            leadingIcon={<X aria-hidden className="size-4" />}
+          >
+            Tutup
           </Button>
         </div>
         <div className="max-h-[70vh] overflow-y-auto px-5 py-4">{children}</div>
         {footer ? (
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 px-5 py-3.5">
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3.5">
             {footer}
           </div>
         ) : null}

@@ -1,17 +1,28 @@
 import type { ReactNode } from 'react';
 
 import { cn } from '@/lib/cn';
+import { PROJECT_STATUS_CLASS, PROJECT_STATUS_LABELS } from '@/lib/roles';
 
 type BadgeTone = 'neutral' | 'success' | 'warning' | 'danger' | 'info' | 'violet' | 'indigo';
 
 const TONE_CLASS: Record<BadgeTone, string> = {
-  neutral: 'bg-slate-100 text-slate-700 ring-slate-200',
-  success: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
-  warning: 'bg-amber-50 text-amber-700 ring-amber-200',
-  danger: 'bg-rose-50 text-rose-700 ring-rose-200',
-  info: 'bg-sky-50 text-sky-700 ring-sky-200',
-  violet: 'bg-violet-50 text-violet-700 ring-violet-200',
-  indigo: 'bg-indigo-50 text-indigo-700 ring-indigo-200',
+  neutral: 'bg-slate-100 text-slate-800 ring-slate-300',
+  success: 'bg-emerald-100 text-emerald-800 ring-emerald-300',
+  warning: 'bg-amber-100 text-amber-900 ring-amber-300',
+  danger: 'bg-rose-100 text-rose-800 ring-rose-300',
+  info: 'bg-sky-100 text-sky-800 ring-sky-300',
+  violet: 'bg-violet-100 text-violet-800 ring-violet-300',
+  indigo: 'bg-indigo-100 text-indigo-800 ring-indigo-300',
+};
+
+const DOT_CLASS: Record<BadgeTone, string> = {
+  neutral: 'bg-slate-500',
+  success: 'bg-emerald-600',
+  warning: 'bg-amber-600',
+  danger: 'bg-rose-600',
+  info: 'bg-sky-600',
+  violet: 'bg-violet-600',
+  indigo: 'bg-indigo-600',
 };
 
 export function Badge({
@@ -19,21 +30,24 @@ export function Badge({
   tone = 'neutral',
   className,
   title,
+  dot = false,
 }: {
   children: ReactNode;
   tone?: BadgeTone;
   className?: string;
   title?: string;
+  dot?: boolean;
 }) {
   return (
     <span
       title={title}
       className={cn(
-        'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset',
+        'inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold whitespace-nowrap ring-1 ring-inset',
         TONE_CLASS[tone],
         className,
       )}
     >
+      {dot ? <span aria-hidden className={cn('size-1.5 rounded-full', DOT_CLASS[tone])} /> : null}
       {children}
     </span>
   );
@@ -66,5 +80,50 @@ export function RoleBadge({
     <Badge tone={tone} className={className} title={title}>
       {role}
     </Badge>
+  );
+}
+
+/**
+ * Status pengadaan yang konsisten di Schedule MOS dan Matriks Cash Flow:
+ * FORECAST (estimasi), PO RESMI (bernomor), dan SPLIT PO (satu anggaran
+ * dipecah menjadi beberapa PO).
+ */
+export function PoStatusBadge({
+  isForecast,
+  split,
+  className,
+}: {
+  isForecast: boolean;
+  split?: boolean;
+  className?: string;
+}) {
+  return (
+    <span className={cn('inline-flex flex-wrap items-center gap-1', className)}>
+      <Badge tone={isForecast ? 'info' : 'success'} dot>
+        {isForecast ? 'FORECAST' : 'PO RESMI'}
+      </Badge>
+      {split ? <Badge tone="violet">SPLIT PO</Badge> : null}
+    </span>
+  );
+}
+
+/** Badge status proyek dengan warna dan label yang konsisten. */
+export function ProjectStatusBadge({
+  status,
+  className,
+}: {
+  status: string;
+  className?: string;
+}) {
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center rounded-md px-2 py-0.5 text-xs font-semibold whitespace-nowrap ring-1 ring-inset',
+        PROJECT_STATUS_CLASS[status] ?? PROJECT_STATUS_CLASS.PERENCANAAN,
+        className,
+      )}
+    >
+      {PROJECT_STATUS_LABELS[status] ?? status}
+    </span>
   );
 }
