@@ -33,4 +33,4 @@ export {
   formatDatabaseDate,
   milestoneToDatabaseDate,
   periodIndexFromParts,
-} from './dates';
+} from './validation/dates';

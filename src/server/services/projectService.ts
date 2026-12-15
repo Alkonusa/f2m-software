@@ -1,15 +1,19 @@
-import { Prisma, type ProjectStatus, type SystemRole } from '@prisma/client';
+import { Prisma, type ProjectStatus, type SystemRole } from "@prisma/client";
 
-import { db, withTransaction } from '../db';
-import { ConflictError, NotFoundError, ValidationError } from '../errors';
+import { db, withTransaction } from "../db";
+import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import {
   assertFieldPermissions,
   authorizeGlobalAccess,
   authorizeProjectAccess,
   logActivity,
-} from '../rbac';
-import { decimalToMoneyString, decimalToString, pickDefined } from '../serializers';
-import { formatDatabaseDate, toDatabaseDate } from '../dates';
+} from "../rbac";
+import {
+  decimalToMoneyString,
+  decimalToString,
+  pickDefined,
+} from "../serializers";
+import { formatDatabaseDate, toDatabaseDate } from "../validation/dates";
 import {
   contractUpsertSchema,
   leadTimeUpdateSchema,
@@ -20,15 +24,15 @@ import {
   type ProjectCreateInput,
   type ProjectMemberInput,
   type ProjectUpdateInput,
-} from '../validation';
-import { sumMoney } from '../../core/engine';
+} from "../validation";
+import { sumMoney } from "../../core/engine";
 
 export const STANDARD_DIVISIONS = [
-  { code: 'A', name: 'PEKERJAAN PERSIAPAN', sortOrder: 1 },
-  { code: 'B', name: 'PEKERJAAN SIPIL & STRUKTUR', sortOrder: 2 },
-  { code: 'C', name: 'PEKERJAAN ARSITEKTUR', sortOrder: 3 },
-  { code: 'D', name: 'PEKERJAAN MEP', sortOrder: 4 },
-  { code: 'E', name: 'PEKERJAAN LUAR & PENUNJANG', sortOrder: 5 },
+  { code: "A", name: "PEKERJAAN HVAC", sortOrder: 1 },
+  { code: "B", name: "PEKERJAAN MEKANIKAL", sortOrder: 2 },
+  { code: "C", name: "PEKERJAAN ELEKTRIKAL", sortOrder: 3 },
+  { code: "D", name: "PEKERJAAN ELEKTRONIK", sortOrder: 4 },
+  { code: "E", name: "PEKERJAAN LAIN-LAIN", sortOrder: 5 },
 ] as const;
 
 export interface ProjectSummaryDTO {
@@ -71,7 +75,13 @@ export interface ProjectDetailDTO extends ProjectSummaryDTO {
     sortOrder: number;
     progressPlanCount: number;
   }>;
-  divisions: Array<{ id: string; code: string; name: string; sortOrder: number; itemCount: number }>;
+  divisions: Array<{
+    id: string;
+    code: string;
+    name: string;
+    sortOrder: number;
+    itemCount: number;
+  }>;
   members: Array<{
     id: string;
     userId: string;
@@ -137,17 +147,19 @@ function toSummaryDto(project: {
 }
 
 /** Daftar proyek sesuai hak akses (ADMIN/DIREKSI: semua; role lain: keanggotaan). */
-export async function listProjects(userId: string): Promise<ProjectSummaryDTO[]> {
+export async function listProjects(
+  userId: string,
+): Promise<ProjectSummaryDTO[]> {
   const user = await authorizeGlobalAccess(userId, []);
 
   const where: Prisma.ProjectWhereInput =
-    user.role === 'ADMIN' || user.role === 'DIREKSI'
+    user.role === "ADMIN" || user.role === "DIREKSI"
       ? {}
       : { members: { some: { userId } } };
 
   const projects = await db.project.findMany({
     where,
-    orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
+    orderBy: [{ status: "asc" }, { createdAt: "desc" }],
     include: {
       contracts: { select: { contractValue: true } },
       _count: { select: { divisions: true, budgetItems: true } },
@@ -158,30 +170,43 @@ export async function listProjects(userId: string): Promise<ProjectSummaryDTO[]>
 }
 
 /** Detail proyek lengkap dengan kontrak, divisi, dan anggota. */
-export async function getProjectDetail(userId: string, projectId: string): Promise<ProjectDetailDTO> {
-  await authorizeProjectAccess(userId, projectId, undefined, { mode: 'read' });
+export async function getProjectDetail(
+  userId: string,
+  projectId: string,
+): Promise<ProjectDetailDTO> {
+  await authorizeProjectAccess(userId, projectId, undefined, { mode: "read" });
 
   const project = await db.project.findUnique({
     where: { id: projectId },
     include: {
       contracts: {
-        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
         include: { _count: { select: { progressPlans: true } } },
       },
       divisions: {
-        orderBy: { sortOrder: 'asc' },
+        orderBy: { sortOrder: "asc" },
         include: { _count: { select: { budgetItems: true } } },
       },
       members: {
-        orderBy: { createdAt: 'asc' },
-        include: { user: { select: { id: true, name: true, username: true, email: true, role: true } } },
+        orderBy: { createdAt: "asc" },
+        include: {
+          user: {
+            select: {
+              id: true,
+              name: true,
+              username: true,
+              email: true,
+              role: true,
+            },
+          },
+        },
       },
       _count: { select: { divisions: true, budgetItems: true } },
     },
   });
 
   if (!project) {
-    throw new NotFoundError('Proyek tidak ditemukan.');
+    throw new NotFoundError("Proyek tidak ditemukan.");
   }
 
   const purchaseOrderCount = await db.purchaseOrderItem.count({
@@ -246,10 +271,12 @@ export async function createProject(
   userId: string,
   input: ProjectCreateInput,
 ): Promise<ProjectDetailDTO> {
-  const user = await authorizeGlobalAccess(userId, ['ADMIN']);
+  const user = await authorizeGlobalAccess(userId, ["ADMIN"]);
   const parsed = projectCreateSchema.parse(input);
 
-  const existing = await db.project.findUnique({ where: { code: parsed.code } });
+  const existing = await db.project.findUnique({
+    where: { code: parsed.code },
+  });
 
   if (existing) {
     throw new ConflictError(`Kode proyek "${parsed.code}" sudah digunakan.`);
@@ -259,15 +286,15 @@ export async function createProject(
 
   assertFieldPermissions(
     user.role,
-    'Project',
+    "Project",
     { ...projectFields, ...(leadTimes ?? {}) },
-    'CREATE',
+    "CREATE",
   );
 
   for (const contract of contracts) {
     assertFieldPermissions(
       user.role,
-      'Contract',
+      "Contract",
       pickDefined({
         type: contract.type,
         name: contract.name,
@@ -279,7 +306,7 @@ export async function createProject(
         signedDate: contract.signedDate,
         sortOrder: contract.sortOrder,
       }),
-      'CREATE',
+      "CREATE",
     );
   }
 
@@ -290,7 +317,7 @@ export async function createProject(
         name: projectFields.name,
         location: projectFields.location ?? null,
         ownerName: projectFields.ownerName ?? null,
-        status: projectFields.status ?? 'PERENCANAAN',
+        status: projectFields.status ?? "PERENCANAAN",
         startDate: toDatabaseDate(projectFields.startDate ?? null),
         cashFlowStartYear: projectFields.cashFlowStartYear,
         cashFlowStartMonth: projectFields.cashFlowStartMonth,
@@ -306,8 +333,8 @@ export async function createProject(
     await logActivity(
       {
         userId,
-        action: 'CREATE',
-        entityName: 'Project',
+        action: "CREATE",
+        entityName: "Project",
         entityId: project.id,
         newValue: {
           code: project.code,
@@ -335,8 +362,8 @@ export async function createProject(
       await logActivity(
         {
           userId,
-          action: 'CREATE',
-          entityName: 'Division',
+          action: "CREATE",
+          entityName: "Division",
           entityId: created.id,
           newValue: { code: created.code, name: created.name },
         },
@@ -348,11 +375,11 @@ export async function createProject(
       const createdContract = await tx.contract.create({
         data: {
           projectId: project.id,
-          type: contract.type ?? 'UTAMA',
+          type: contract.type ?? "UTAMA",
           name: contract.name,
           contractValue: contract.contractValue,
-          dpPercentage: contract.dpPercentage ?? '20',
-          retentionPercentage: contract.retentionPercentage ?? '5',
+          dpPercentage: contract.dpPercentage ?? "20",
+          retentionPercentage: contract.retentionPercentage ?? "5",
           dpPaymentYear: contract.dpPaymentYear ?? null,
           dpPaymentMonth: contract.dpPaymentMonth ?? null,
           signedDate: toDatabaseDate(contract.signedDate ?? null),
@@ -363,8 +390,8 @@ export async function createProject(
       await logActivity(
         {
           userId,
-          action: 'CREATE',
-          entityName: 'Contract',
+          action: "CREATE",
+          entityName: "Contract",
           entityId: createdContract.id,
           newValue: {
             projectId: project.id,
@@ -389,8 +416,8 @@ export async function createProject(
       await logActivity(
         {
           userId,
-          action: 'CREATE',
-          entityName: 'ProjectMember',
+          action: "CREATE",
+          entityName: "ProjectMember",
           entityId: createdMember.id,
           newValue: {
             projectId: project.id,
@@ -414,19 +441,22 @@ export async function updateProject(
   projectId: string,
   input: ProjectUpdateInput,
 ): Promise<ProjectDetailDTO> {
-  const user = await authorizeGlobalAccess(userId, ['ADMIN']);
+  const user = await authorizeGlobalAccess(userId, ["ADMIN"]);
   const parsed = projectUpdateSchema.parse(input);
 
   const project = await db.project.findUnique({ where: { id: projectId } });
 
   if (!project) {
-    throw new NotFoundError('Proyek tidak ditemukan.');
+    throw new NotFoundError("Proyek tidak ditemukan.");
   }
 
   const { leadTimes, ...rest } = parsed;
-  const guardPayload = { ...pickDefined(rest), ...pickDefined(leadTimes ?? {}) };
+  const guardPayload = {
+    ...pickDefined(rest),
+    ...pickDefined(leadTimes ?? {}),
+  };
 
-  assertFieldPermissions(user.role, 'Project', guardPayload, 'UPDATE');
+  assertFieldPermissions(user.role, "Project", guardPayload, "UPDATE");
 
   const startYear = rest.cashFlowStartYear ?? project.cashFlowStartYear;
   const startMonth = rest.cashFlowStartMonth ?? project.cashFlowStartMonth;
@@ -434,28 +464,59 @@ export async function updateProject(
   const endMonth = rest.cashFlowEndMonth ?? project.cashFlowEndMonth;
 
   if (endYear * 12 + endMonth < startYear * 12 + startMonth) {
-    throw new ValidationError('Periode akhir cash flow tidak boleh mendahului periode awal.');
+    throw new ValidationError(
+      "Periode akhir cash flow tidak boleh mendahului periode awal.",
+    );
+  }
+
+  if (rest.code !== undefined && rest.code !== project.code) {
+    const duplicate = await db.project.findUnique({
+      where: { code: rest.code },
+      select: { id: true },
+    });
+
+    if (duplicate) {
+      throw new ConflictError(`Kode proyek "${rest.code}" sudah digunakan.`);
+    }
   }
 
   const data: Prisma.ProjectUpdateInput = {
+    ...(rest.code === undefined ? {} : { code: rest.code }),
     ...(rest.name === undefined ? {} : { name: rest.name }),
     ...(rest.location === undefined ? {} : { location: rest.location }),
     ...(rest.ownerName === undefined ? {} : { ownerName: rest.ownerName }),
     ...(rest.status === undefined ? {} : { status: rest.status }),
-    ...(rest.startDate === undefined ? {} : { startDate: toDatabaseDate(rest.startDate) }),
-    ...(rest.cashFlowStartYear === undefined ? {} : { cashFlowStartYear: rest.cashFlowStartYear }),
-    ...(rest.cashFlowStartMonth === undefined ? {} : { cashFlowStartMonth: rest.cashFlowStartMonth }),
-    ...(rest.cashFlowEndYear === undefined ? {} : { cashFlowEndYear: rest.cashFlowEndYear }),
-    ...(rest.cashFlowEndMonth === undefined ? {} : { cashFlowEndMonth: rest.cashFlowEndMonth }),
+    ...(rest.startDate === undefined
+      ? {}
+      : { startDate: toDatabaseDate(rest.startDate) }),
+    ...(rest.cashFlowStartYear === undefined
+      ? {}
+      : { cashFlowStartYear: rest.cashFlowStartYear }),
+    ...(rest.cashFlowStartMonth === undefined
+      ? {}
+      : { cashFlowStartMonth: rest.cashFlowStartMonth }),
+    ...(rest.cashFlowEndYear === undefined
+      ? {}
+      : { cashFlowEndYear: rest.cashFlowEndYear }),
+    ...(rest.cashFlowEndMonth === undefined
+      ? {}
+      : { cashFlowEndMonth: rest.cashFlowEndMonth }),
     ...(leadTimes?.approvalLeadDays === undefined
       ? {}
       : { approvalLeadDays: leadTimes.approvalLeadDays }),
-    ...(leadTimes?.poLeadDays === undefined ? {} : { poLeadDays: leadTimes.poLeadDays }),
-    ...(leadTimes?.dpLeadDays === undefined ? {} : { dpLeadDays: leadTimes.dpLeadDays }),
-    ...(leadTimes?.giroLeadDays === undefined ? {} : { giroLeadDays: leadTimes.giroLeadDays }),
+    ...(leadTimes?.poLeadDays === undefined
+      ? {}
+      : { poLeadDays: leadTimes.poLeadDays }),
+    ...(leadTimes?.dpLeadDays === undefined
+      ? {}
+      : { dpLeadDays: leadTimes.dpLeadDays }),
+    ...(leadTimes?.giroLeadDays === undefined
+      ? {}
+      : { giroLeadDays: leadTimes.giroLeadDays }),
   };
 
   const before = {
+    code: project.code,
     name: project.name,
     location: project.location,
     ownerName: project.ownerName,
@@ -477,11 +538,12 @@ export async function updateProject(
     await logActivity(
       {
         userId,
-        action: 'UPDATE',
-        entityName: 'Project',
+        action: "UPDATE",
+        entityName: "Project",
         entityId: projectId,
         oldValue: before,
         newValue: {
+          code: updated.code,
           name: updated.name,
           location: updated.location,
           ownerName: updated.ownerName,
@@ -510,16 +572,16 @@ export async function updateLeadTimeConfig(
   projectId: string,
   input: unknown,
 ): Promise<{ project: ProjectDetailDTO; needsRegeneration: true }> {
-  const user = await authorizeGlobalAccess(userId, ['ADMIN']);
+  const user = await authorizeGlobalAccess(userId, ["ADMIN"]);
   const parsed = leadTimeUpdateSchema.parse(input);
 
   const project = await db.project.findUnique({ where: { id: projectId } });
 
   if (!project) {
-    throw new NotFoundError('Proyek tidak ditemukan.');
+    throw new NotFoundError("Proyek tidak ditemukan.");
   }
 
-  assertFieldPermissions(user.role, 'Project', parsed, 'UPDATE');
+  assertFieldPermissions(user.role, "Project", parsed, "UPDATE");
 
   const before = {
     approvalLeadDays: project.approvalLeadDays,
@@ -529,13 +591,16 @@ export async function updateLeadTimeConfig(
   };
 
   await withTransaction(async (tx) => {
-    const updated = await tx.project.update({ where: { id: projectId }, data: parsed });
+    const updated = await tx.project.update({
+      where: { id: projectId },
+      data: parsed,
+    });
 
     await logActivity(
       {
         userId,
-        action: 'UPDATE',
-        entityName: 'Project',
+        action: "UPDATE",
+        entityName: "Project",
         entityId: projectId,
         oldValue: before,
         newValue: {
@@ -549,7 +614,10 @@ export async function updateLeadTimeConfig(
     );
   });
 
-  return { project: await getProjectDetail(userId, projectId), needsRegeneration: true };
+  return {
+    project: await getProjectDetail(userId, projectId),
+    needsRegeneration: true,
+  };
 }
 
 /** Membuat atau memperbarui kontrak utama/addendum beserta konfigurasi DP & retensi. */
@@ -558,18 +626,18 @@ export async function upsertContract(
   projectId: string,
   input: ContractUpsertInput,
 ): Promise<{ id: string; created: boolean }> {
-  const user = await authorizeGlobalAccess(userId, ['ADMIN']);
+  const user = await authorizeGlobalAccess(userId, ["ADMIN"]);
   const parsed = contractUpsertSchema.parse(input);
 
   const project = await db.project.findUnique({ where: { id: projectId } });
 
   if (!project) {
-    throw new NotFoundError('Proyek tidak ditemukan.');
+    throw new NotFoundError("Proyek tidak ditemukan.");
   }
 
   assertFieldPermissions(
     user.role,
-    'Contract',
+    "Contract",
     pickDefined({
       type: parsed.type,
       name: parsed.name,
@@ -581,18 +649,34 @@ export async function upsertContract(
       signedDate: parsed.signedDate,
       sortOrder: parsed.sortOrder,
     }),
-    parsed.id ? 'UPDATE' : 'CREATE',
+    parsed.id ? "UPDATE" : "CREATE",
   );
 
-  const type = parsed.type ?? 'UTAMA';
+  const existing = parsed.id
+    ? await db.contract.findFirst({ where: { id: parsed.id, projectId } })
+    : undefined;
 
-  if (type === 'UTAMA') {
+  if (parsed.id && !existing) {
+    throw new NotFoundError("Kontrak tidak ditemukan pada proyek ini.");
+  }
+
+  // Saat mengubah kontrak tanpa menyertakan `type`, tipe lama harus
+  // dipertahankan (ADDENDUM tidak boleh otomatis berubah menjadi UTAMA).
+  const type = parsed.type ?? existing?.type ?? "UTAMA";
+
+  if (type === "UTAMA") {
     const existingMain = await db.contract.findFirst({
-      where: { projectId, type: 'UTAMA', ...(parsed.id ? { NOT: { id: parsed.id } } : {}) },
+      where: {
+        projectId,
+        type: "UTAMA",
+        ...(parsed.id ? { NOT: { id: parsed.id } } : {}),
+      },
     });
 
     if (existingMain) {
-      throw new ConflictError('Proyek sudah memiliki kontrak utama. Gunakan tipe ADDENDUM.');
+      throw new ConflictError(
+        "Proyek sudah memiliki kontrak utama. Gunakan tipe ADDENDUM.",
+      );
     }
   }
 
@@ -606,28 +690,36 @@ export async function upsertContract(
   });
 
   if (duplicateName) {
-    throw new ConflictError(`Kontrak "${parsed.name}" sudah ada pada proyek ini.`);
+    throw new ConflictError(
+      `Kontrak "${parsed.name}" sudah ada pada proyek ini.`,
+    );
   }
 
-  if (parsed.id) {
-    const existing = await db.contract.findFirst({ where: { id: parsed.id, projectId } });
-
-    if (!existing) {
-      throw new NotFoundError('Kontrak tidak ditemukan pada proyek ini.');
-    }
-
+  if (parsed.id && existing) {
     await withTransaction(async (tx) => {
       const updated = await tx.contract.update({
-        where: { id: parsed.id as string },
+        where: { id: existing.id },
         data: {
           type,
           name: parsed.name,
           contractValue: parsed.contractValue,
-          dpPercentage: parsed.dpPercentage ?? '20',
-          retentionPercentage: parsed.retentionPercentage ?? '5',
-          dpPaymentYear: parsed.dpPaymentYear ?? null,
-          dpPaymentMonth: parsed.dpPaymentMonth ?? null,
-          signedDate: toDatabaseDate(parsed.signedDate ?? null),
+          // Field opsional yang tidak dikirim harus dipertahankan, bukan
+          // dikembalikan ke nilai default (mencegah reset DP/retensi diam-diam).
+          dpPercentage: parsed.dpPercentage ?? existing.dpPercentage.toString(),
+          retentionPercentage:
+            parsed.retentionPercentage ?? existing.retentionPercentage.toString(),
+          dpPaymentYear:
+            parsed.dpPaymentYear === undefined
+              ? existing.dpPaymentYear
+              : parsed.dpPaymentYear,
+          dpPaymentMonth:
+            parsed.dpPaymentMonth === undefined
+              ? existing.dpPaymentMonth
+              : parsed.dpPaymentMonth,
+          signedDate:
+            parsed.signedDate === undefined
+              ? existing.signedDate
+              : toDatabaseDate(parsed.signedDate),
           sortOrder: parsed.sortOrder ?? existing.sortOrder,
         },
       });
@@ -635,8 +727,8 @@ export async function upsertContract(
       await logActivity(
         {
           userId,
-          action: 'UPDATE',
-          entityName: 'Contract',
+          action: "UPDATE",
+          entityName: "Contract",
           entityId: updated.id,
           oldValue: {
             type: existing.type,
@@ -671,8 +763,8 @@ export async function upsertContract(
         type,
         name: parsed.name,
         contractValue: parsed.contractValue,
-        dpPercentage: parsed.dpPercentage ?? '20',
-        retentionPercentage: parsed.retentionPercentage ?? '5',
+        dpPercentage: parsed.dpPercentage ?? "20",
+        retentionPercentage: parsed.retentionPercentage ?? "5",
         dpPaymentYear: parsed.dpPaymentYear ?? null,
         dpPaymentMonth: parsed.dpPaymentMonth ?? null,
         signedDate: toDatabaseDate(parsed.signedDate ?? null),
@@ -683,8 +775,8 @@ export async function upsertContract(
     await logActivity(
       {
         userId,
-        action: 'CREATE',
-        entityName: 'Contract',
+        action: "CREATE",
+        entityName: "Contract",
         entityId: created.id,
         newValue: {
           projectId,
@@ -707,7 +799,7 @@ export async function deleteContract(
   projectId: string,
   contractId: string,
 ): Promise<void> {
-  const user = await authorizeGlobalAccess(userId, ['ADMIN']);
+  const user = await authorizeGlobalAccess(userId, ["ADMIN"]);
 
   const contract = await db.contract.findFirst({
     where: { id: contractId, projectId },
@@ -715,10 +807,10 @@ export async function deleteContract(
   });
 
   if (!contract) {
-    throw new NotFoundError('Kontrak tidak ditemukan pada proyek ini.');
+    throw new NotFoundError("Kontrak tidak ditemukan pada proyek ini.");
   }
 
-  assertFieldPermissions(user.role, 'Contract', {}, 'DELETE');
+  assertFieldPermissions(user.role, "Contract", {}, "DELETE");
 
   await withTransaction(async (tx) => {
     await tx.contract.delete({ where: { id: contractId } });
@@ -726,8 +818,8 @@ export async function deleteContract(
     await logActivity(
       {
         userId,
-        action: 'DELETE',
-        entityName: 'Contract',
+        action: "DELETE",
+        entityName: "Contract",
         entityId: contractId,
         oldValue: {
           projectId,
@@ -742,27 +834,36 @@ export async function deleteContract(
   });
 }
 
-export async function deleteProject(userId: string, projectId: string): Promise<void> {
-  const user = await authorizeGlobalAccess(userId, ['ADMIN']);
+export async function deleteProject(
+  userId: string,
+  projectId: string,
+): Promise<void> {
+  const user = await authorizeGlobalAccess(userId, ["ADMIN"]);
 
   const project = await db.project.findUnique({
     where: { id: projectId },
     include: {
       _count: {
-        select: { divisions: true, budgetItems: true, contracts: true, members: true, snapshots: true },
+        select: {
+          divisions: true,
+          budgetItems: true,
+          contracts: true,
+          members: true,
+          snapshots: true,
+        },
       },
     },
   });
 
   if (!project) {
-    throw new NotFoundError('Proyek tidak ditemukan.');
+    throw new NotFoundError("Proyek tidak ditemukan.");
   }
 
   const purchaseOrderCount = await db.purchaseOrderItem.count({
     where: { budgetItem: { projectId } },
   });
 
-  assertFieldPermissions(user.role, 'Project', {}, 'DELETE');
+  assertFieldPermissions(user.role, "Project", {}, "DELETE");
 
   await withTransaction(async (tx) => {
     await tx.project.delete({ where: { id: projectId } });
@@ -770,8 +871,8 @@ export async function deleteProject(userId: string, projectId: string): Promise<
     await logActivity(
       {
         userId,
-        action: 'DELETE',
-        entityName: 'Project',
+        action: "DELETE",
+        entityName: "Project",
         entityId: projectId,
         oldValue: {
           code: project.code,
@@ -795,7 +896,7 @@ export async function upsertProjectMember(
   projectId: string,
   input: ProjectMemberInput,
 ): Promise<{ id: string }> {
-  const user = await authorizeGlobalAccess(userId, ['ADMIN']);
+  const user = await authorizeGlobalAccess(userId, ["ADMIN"]);
   const parsed = projectMemberSchemaInput.parse(input);
 
   const [project, targetUser] = await Promise.all([
@@ -804,29 +905,37 @@ export async function upsertProjectMember(
   ]);
 
   if (!project) {
-    throw new NotFoundError('Proyek tidak ditemukan.');
+    throw new NotFoundError("Proyek tidak ditemukan.");
   }
 
   if (!targetUser) {
-    throw new NotFoundError('Pengguna tidak ditemukan.');
+    throw new NotFoundError("Pengguna tidak ditemukan.");
   }
 
-  assertFieldPermissions(user.role, 'ProjectMember', parsed, 'CREATE');
+  assertFieldPermissions(user.role, "ProjectMember", parsed, "CREATE");
 
   const member = await withTransaction(async (tx) => {
     const upserted = await tx.projectMember.upsert({
       where: { projectId_userId: { projectId, userId: parsed.userId } },
-      create: { projectId, userId: parsed.userId, projectRole: parsed.projectRole ?? null },
+      create: {
+        projectId,
+        userId: parsed.userId,
+        projectRole: parsed.projectRole ?? null,
+      },
       update: { projectRole: parsed.projectRole ?? null },
     });
 
     await logActivity(
       {
         userId,
-        action: 'CREATE',
-        entityName: 'ProjectMember',
+        action: "CREATE",
+        entityName: "ProjectMember",
         entityId: upserted.id,
-        newValue: { projectId, userId: parsed.userId, projectRole: upserted.projectRole },
+        newValue: {
+          projectId,
+          userId: parsed.userId,
+          projectRole: upserted.projectRole,
+        },
       },
       tx,
     );
@@ -842,15 +951,17 @@ export async function removeProjectMember(
   projectId: string,
   memberId: string,
 ): Promise<void> {
-  const user = await authorizeGlobalAccess(userId, ['ADMIN']);
+  const user = await authorizeGlobalAccess(userId, ["ADMIN"]);
 
-  const member = await db.projectMember.findFirst({ where: { id: memberId, projectId } });
+  const member = await db.projectMember.findFirst({
+    where: { id: memberId, projectId },
+  });
 
   if (!member) {
-    throw new NotFoundError('Keanggotaan proyek tidak ditemukan.');
+    throw new NotFoundError("Keanggotaan proyek tidak ditemukan.");
   }
 
-  assertFieldPermissions(user.role, 'ProjectMember', {}, 'DELETE');
+  assertFieldPermissions(user.role, "ProjectMember", {}, "DELETE");
 
   await withTransaction(async (tx) => {
     await tx.projectMember.delete({ where: { id: memberId } });
@@ -858,10 +969,14 @@ export async function removeProjectMember(
     await logActivity(
       {
         userId,
-        action: 'DELETE',
-        entityName: 'ProjectMember',
+        action: "DELETE",
+        entityName: "ProjectMember",
         entityId: memberId,
-        oldValue: { projectId, userId: member.userId, projectRole: member.projectRole },
+        oldValue: {
+          projectId,
+          userId: member.userId,
+          projectRole: member.projectRole,
+        },
       },
       tx,
     );
@@ -877,12 +992,14 @@ export interface AssignableUserDTO {
 }
 
 /** Daftar pengguna aktif untuk pemilihan anggota proyek (khusus ADMIN). */
-export async function listAssignableUsers(userId: string): Promise<AssignableUserDTO[]> {
-  await authorizeGlobalAccess(userId, ['ADMIN']);
+export async function listAssignableUsers(
+  userId: string,
+): Promise<AssignableUserDTO[]> {
+  await authorizeGlobalAccess(userId, ["ADMIN"]);
 
   const users = await db.user.findMany({
     where: { isActive: true },
-    orderBy: [{ role: 'asc' }, { name: 'asc' }],
+    orderBy: [{ role: "asc" }, { name: "asc" }],
     select: { id: true, name: true, username: true, email: true, role: true },
   });
 

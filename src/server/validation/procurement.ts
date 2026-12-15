@@ -60,12 +60,15 @@ export const purchaseOrderUpsertSchema = purchaseOrderBaseSchema
   .partial()
   .extend({
     id: idString.optional(),
-    budgetItemId: idString,
+    /** Wajib untuk PO baru; boleh dihilangkan saat mengubah PO lewat `id`. */
+    budgetItemId: idString.optional(),
     poValue: moneyString('Nilai PO').optional(),
   })
   .refine(
-    (value) => value.id !== undefined || value.poValue !== undefined,
-    'Nilai PO wajib diisi untuk PO baru.',
+    (value) =>
+      value.id !== undefined ||
+      (value.budgetItemId !== undefined && value.poValue !== undefined),
+    'Item anggaran dan Nilai PO wajib diisi untuk PO baru.',
   );
 
 export type PurchaseOrderUpsertInput = z.infer<typeof purchaseOrderUpsertSchema>;

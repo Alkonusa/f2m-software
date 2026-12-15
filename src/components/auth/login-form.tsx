@@ -1,37 +1,83 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState, type FormEvent } from 'react';
+import { useActionState, useState, type FormEvent } from 'react';
 
+import { demoLoginAction, type DemoLoginResult } from '@/app/login/actions';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/field';
+import type { DemoAccount } from '@/lib/demo-accounts';
 import { apiRequest, errorMessage } from '@/lib/api';
-import { ROLE_DESCRIPTIONS, ROLE_LABELS, type Role } from '@/lib/roles';
+import { ROLE_DESCRIPTIONS, ROLE_LABELS } from '@/lib/roles';
 
-export interface DemoAccount {
-  username: string;
-  role: Role;
-  name: string;
+export type { DemoAccount };
+
+const INITIAL_DEMO_LOGIN_STATE: DemoLoginResult = { error: null };
+
+/**
+ * Tombol masuk cepat berbasis `<form action>` Server Action: tetap berfungsi
+ * sebelum React selesai hidrasi dan saat JavaScript dinonaktifkan, tanpa
+ * pernah menaruh kredensial pada URL.
+ */
+function DemoAccountForm({
+  account,
+  nextPath,
+}: {
+  account: DemoAccount;
+  nextPath: string;
+}) {
+  const [state, formAction, pending] = useActionState(demoLoginAction, INITIAL_DEMO_LOGIN_STATE);
+
+  return (
+    <form action={formAction}>
+      <input type="hidden" name="role" value={account.role} />
+      <input type="hidden" name="next" value={nextPath} />
+      <button
+        type="submit"
+        disabled={pending}
+        aria-busy={pending}
+        className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-xs transition disabled:cursor-not-allowed disabled:opacity-60 ${
+          pending
+            ? 'border-indigo-300 bg-indigo-50'
+            : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
+        }`}
+      >
+        <span className="min-w-0">
+          <span className="block font-semibold text-slate-800">{ROLE_LABELS[account.role]}</span>
+          <span className="block truncate font-mono text-[11px] text-slate-500">
+            {account.username}
+          </span>
+        </span>
+        <span className="shrink-0 text-[10px] text-slate-500">
+          {pending
+            ? 'Memproses…'
+            : `${ROLE_DESCRIPTIONS[account.role].split(' ').slice(0, 4).join(' ')}…`}
+        </span>
+      </button>
+      {state.error ? (
+        <p className="mt-1 px-1 text-[10px] font-medium text-rose-600">{state.error}</p>
+      ) : null}
+    </form>
+  );
 }
-
-const DEMO_PASSWORD = 'f2m12345';
 
 export function LoginForm({
   demoAccounts,
   quickFillEnabled,
   nextPath,
+  initialError = null,
 }: {
-  demoAccounts: DemoAccount[];
+  demoAccounts: readonly DemoAccount[];
   quickFillEnabled: boolean;
   nextPath: string;
+  initialError?: string | null;
 }) {
   const router = useRouter();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [activeDemo, setActiveDemo] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(initialError);
   const [forgotOpen, setForgotOpen] = useState(false);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -53,16 +99,17 @@ export function LoginForm({
     }
   };
 
-  const fillDemo = (account: DemoAccount) => {
-    setUsername(account.username);
-    setPassword(DEMO_PASSWORD);
-    setError(null);
-    setActiveDemo(account.username);
-  };
-
   return (
     <div className="w-full">
-      <form onSubmit={submit} className="space-y-4">
+      <form
+        onSubmit={submit}
+        // Fallback tanpa JavaScript: kredensial dikirim lewat body POST, tidak
+        // pernah lewat query string, lalu route mengarahkan kembali ke aplikasi.
+        method="post"
+        action="/api/auth/login"
+        className="space-y-4"
+      >
+        <input type="hidden" name="next" value={nextPath} />
         <Field label="Username" htmlFor="username" required>
           <Input
             id="username"
@@ -122,7 +169,7 @@ export function LoginForm({
         <div className="mt-6 border-t border-slate-200 pt-4">
           <div className="mb-2 flex items-center justify-between">
             <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-              Quick Fill Akun Demo
+              Masuk Cepat Akun Demo
             </p>
             <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
               mode development
@@ -130,33 +177,12 @@ export function LoginForm({
           </div>
           <div className="grid gap-1.5">
             {demoAccounts.map((account) => (
-              <button
-                key={account.username}
-                type="button"
-                onClick={() => fillDemo(account)}
-                className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-xs transition ${
-                  activeDemo === account.username
-                    ? 'border-indigo-300 bg-indigo-50'
-                    : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
-                }`}
-              >
-                <span className="min-w-0">
-                  <span className="block font-semibold text-slate-800">
-                    {ROLE_LABELS[account.role]}
-                  </span>
-                  <span className="block truncate font-mono text-[11px] text-slate-500">
-                    {account.username}
-                  </span>
-                </span>
-                <span className="shrink-0 text-[10px] text-slate-500">
-                  {ROLE_DESCRIPTIONS[account.role].split(' ').slice(0, 4).join(' ')}…
-                </span>
-              </button>
+              <DemoAccountForm key={account.username} account={account} nextPath={nextPath} />
             ))}
           </div>
           <p className="mt-2 text-[11px] text-slate-500">
-            Klik salah satu role untuk mengisi username dan password otomatis (password:{' '}
-            <span className="font-mono">{DEMO_PASSWORD}</span>).
+            Klik salah satu role untuk langsung masuk sebagai akun demo. Kredensial tidak pernah
+            dikirim melalui URL.
           </p>
         </div>
       ) : null}

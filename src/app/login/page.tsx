@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 
-import { LoginForm, type DemoAccount } from '@/components/auth/login-form';
+import { LoginForm } from '@/components/auth/login-form';
+import { DEMO_ACCOUNTS } from '@/lib/demo-accounts';
+import { resolveSafeNextPath } from '@/lib/navigation';
 import { getCurrentUser } from '@/server/auth';
 
 export const metadata: Metadata = {
@@ -11,18 +13,19 @@ export const metadata: Metadata = {
 
 export const instant = false;
 
-const DEMO_ACCOUNTS: DemoAccount[] = [
-  { username: 'admin', role: 'ADMIN', name: 'Administrator Sistem' },
-  { username: 'direksi', role: 'DIREKSI', name: 'Direksi F2M' },
-  { username: 'lapangan', role: 'LAPANGAN', name: 'Petugas Lapangan' },
-  { username: 'purchasing', role: 'PURCHASING', name: 'Staf Purchasing' },
-  { username: 'keuangan', role: 'KEUANGAN', name: 'Staf Keuangan' },
-];
+interface LoginSearchParams {
+  next?: string | string[];
+  /** Penanda kegagalan login dari fallback form tanpa JavaScript. */
+  error?: string | string[];
+  /** Parameter lama/terlarang: kredensial tidak boleh pernah berada di URL. */
+  username?: string | string[];
+  password?: string | string[];
+}
 
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string }>;
+  searchParams: Promise<LoginSearchParams>;
 }) {
   const user = await getCurrentUser();
 
@@ -30,9 +33,20 @@ export default async function LoginPage({
     redirect('/');
   }
 
-  const { next } = await searchParams;
-  const nextPath = next && next.startsWith('/') && !next.startsWith('//') ? next : '/';
+  const params = await searchParams;
+  const nextPath = resolveSafeNextPath(params.next);
+
+  // Bersihkan URL yang (sengaja/tidak sengaja) memuat kredensial agar
+  // username/password tidak bertahan di address bar, riwayat, atau log proxy.
+  if (params.username !== undefined || params.password !== undefined) {
+    redirect(nextPath === '/' ? '/login' : `/login?next=${encodeURIComponent(nextPath)}`);
+  }
+
   const quickFillEnabled = process.env.NODE_ENV !== 'production';
+  const initialError =
+    params.error === undefined
+      ? null
+      : 'Username atau password salah. Periksa kembali isian Anda.';
 
   return (
     <div className="grid min-h-screen lg:grid-cols-[1.05fr_1fr]">
@@ -111,6 +125,7 @@ export default async function LoginPage({
                 demoAccounts={DEMO_ACCOUNTS}
                 quickFillEnabled={quickFillEnabled}
                 nextPath={nextPath}
+                initialError={initialError}
               />
             </div>
           </div>

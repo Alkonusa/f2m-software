@@ -23,6 +23,19 @@ export const passwordSchema = z
   .min(8, 'Password minimal 8 karakter.')
   .max(200, 'Password maksimal 200 karakter.');
 
+/**
+ * Payload login berbagi aturan username yang sama dengan pembuatan akun,
+ * sehingga tidak ada perbedaan batas panjang/normalisasi antara login dan
+ * pendaftaran pengguna.
+ */
+export const loginSchema = z.object({
+  username: usernameSchema,
+  password: z
+    .string()
+    .min(1, 'Password wajib diisi.')
+    .max(200, 'Password terlalu panjang.'),
+});
+
 export const userNameSchema = z
   .string()
   .trim()

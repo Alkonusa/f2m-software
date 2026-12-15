@@ -69,7 +69,8 @@ function validateContractValue(value: ContractValidationValue, ctx: z.Refinement
 export const contractInputSchema = contractBaseSchema.superRefine(validateContractValue);
 export type ContractInput = z.infer<typeof contractInputSchema>;
 
-export const contractUpsertSchema = contractBaseSchema.superRefine(validateContractValue);
+/** Skema upsert kontrak memakai aturan yang sama persis dengan kontrak saat create. */
+export const contractUpsertSchema = contractInputSchema;
 export type ContractUpsertInput = z.infer<typeof contractUpsertSchema>;
 
 const projectBaseSchema = z.object({
@@ -125,7 +126,7 @@ export type ProjectCreateInput = z.infer<typeof projectCreateSchema>;
 
 export const projectUpdateSchema = projectBaseSchema
   .partial()
-  .extend({ leadTimes: leadTimeSettingsSchema.partial().optional() })
+  .extend({ leadTimes: leadTimeUpdateSchema.optional() })
   .refine(isNonEmptyObject, 'Tidak ada perubahan proyek yang dikirim.');
 
 export type ProjectUpdateInput = z.infer<typeof projectUpdateSchema>;

@@ -1,14 +1,19 @@
-import Decimal from 'decimal.js';
+import Decimal from "decimal.js";
 
-import { db, withTransaction } from '../db';
-import { ConflictError, NotFoundError, ValidationError } from '../errors';
+import { db, withTransaction } from "../db";
+import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import {
   assertFieldPermissions,
   authorizeGlobalAccess,
   authorizeProjectAccess,
   logActivity,
-} from '../rbac';
-import { asJsonValue, decimalToMoneyString, decimalToPercentString, decimalToString } from '../serializers';
+} from "../rbac";
+import {
+  asJsonValue,
+  decimalToMoneyString,
+  decimalToPercentString,
+  decimalToString,
+} from "../serializers";
 import {
   createSnapshotSchema,
   saveProgressPlansSchema,
@@ -16,7 +21,7 @@ import {
   type CreateSnapshotInput,
   type SaveProgressPlansInput,
   type SetCashOutPaidInput,
-} from '../validation';
+} from "../validation";
 import {
   aggregateBudgetVsPo,
   calculateLiquidityMatrix,
@@ -28,8 +33,8 @@ import {
   sumMoney,
   type ContractCashInConfig,
   type Period,
-} from '../../core/engine';
-import { formatDatabaseDate } from '../dates';
+} from "../../core/engine";
+import { formatDatabaseDate } from "../validation/dates";
 
 export interface CashFlowMonthDTO {
   periodYear: number;
@@ -176,8 +181,14 @@ function resolvePeriodBoundaries(project: {
   cashFlowEndMonth: number;
 }): { start: Period; end: Period } {
   return {
-    start: { periodYear: project.cashFlowStartYear, periodMonth: project.cashFlowStartMonth },
-    end: { periodYear: project.cashFlowEndYear, periodMonth: project.cashFlowEndMonth },
+    start: {
+      periodYear: project.cashFlowStartYear,
+      periodMonth: project.cashFlowStartMonth,
+    },
+    end: {
+      periodYear: project.cashFlowEndYear,
+      periodMonth: project.cashFlowEndMonth,
+    },
   };
 }
 
@@ -187,49 +198,60 @@ function resolvePeriodBoundaries(project: {
  */
 export async function computeProjectCashFlow(
   projectId: string,
-  openingBalanceInput = '0',
+  openingBalanceInput = "0",
 ): Promise<CashFlowDTO> {
   const project = await db.project.findUnique({
     where: { id: projectId },
     include: {
       contracts: {
-        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
         include: {
-          progressPlans: { orderBy: [{ periodYear: 'asc' }, { periodMonth: 'asc' }] },
+          progressPlans: {
+            orderBy: [{ periodYear: "asc" }, { periodMonth: "asc" }],
+          },
         },
       },
     },
   });
 
   if (!project) {
-    throw new NotFoundError('Proyek tidak ditemukan.');
+    throw new NotFoundError("Proyek tidak ditemukan.");
   }
 
   const budgets = await db.materialBudgetItem.findMany({
     where: { projectId },
-    orderBy: [{ division: { sortOrder: 'asc' } }, { sortOrder: 'asc' }, { itemCode: 'asc' }],
+    orderBy: [
+      { division: { sortOrder: "asc" } },
+      { sortOrder: "asc" },
+      { itemCode: "asc" },
+    ],
     include: {
       division: true,
       purchaseOrders: { include: { cashOutSchedules: true } },
     },
   });
 
-  const contractConfigs: ContractCashInConfig[] = project.contracts.map((contract) => ({
-    contractId: contract.id,
-    contractName: contract.name,
-    contractValue: contract.contractValue.toString(),
-    dpPercentage: contract.dpPercentage.toString(),
-    retentionPercentage: contract.retentionPercentage.toString(),
-    dpPaymentPeriod:
-      contract.dpPaymentYear !== null && contract.dpPaymentMonth !== null
-        ? { periodYear: contract.dpPaymentYear, periodMonth: contract.dpPaymentMonth }
-        : null,
-    progressPlans: contract.progressPlans.map((plan) => ({
-      periodYear: plan.periodYear,
-      periodMonth: plan.periodMonth,
-      cumulativeProgress: plan.cumulativeProgress.toString(),
-    })),
-  }));
+  const contractConfigs: ContractCashInConfig[] = project.contracts.map(
+    (contract) => ({
+      contractId: contract.id,
+      contractName: contract.name,
+      contractValue: contract.contractValue.toString(),
+      dpPercentage: contract.dpPercentage.toString(),
+      retentionPercentage: contract.retentionPercentage.toString(),
+      dpPaymentPeriod:
+        contract.dpPaymentYear !== null && contract.dpPaymentMonth !== null
+          ? {
+              periodYear: contract.dpPaymentYear,
+              periodMonth: contract.dpPaymentMonth,
+            }
+          : null,
+      progressPlans: contract.progressPlans.map((plan) => ({
+        periodYear: plan.periodYear,
+        periodMonth: plan.periodMonth,
+        cumulativeProgress: plan.cumulativeProgress.toString(),
+      })),
+    }),
+  );
 
   let cashInResult: ReturnType<typeof calculatePortfolioCashIn>;
 
@@ -237,7 +259,9 @@ export async function computeProjectCashFlow(
     cashInResult = calculatePortfolioCashIn(contractConfigs);
   } catch (error) {
     if (error instanceof RangeError) {
-      throw new ValidationError(`Data progres rencana tidak valid: ${error.message}`);
+      throw new ValidationError(
+        `Data progres rencana tidak valid: ${error.message}`,
+      );
     }
 
     throw error;
@@ -256,8 +280,8 @@ export async function computeProjectCashFlow(
 
   const boundaries = resolvePeriodBoundaries(project);
   const boundaryRows = [
-    { ...boundaries.start, amount: '0.00' },
-    { ...boundaries.end, amount: '0.00' },
+    { ...boundaries.start, amount: "0.00" },
+    { ...boundaries.end, amount: "0.00" },
   ];
 
   const liquidity = calculateLiquidityMatrix({
@@ -307,11 +331,18 @@ export async function computeProjectCashFlow(
         budgetItemCount: accumulator.budgetItemCount + 1,
         poCount: accumulator.poCount + aggregate.poCount,
         actualPoCount: accumulator.actualPoCount + aggregate.actualPoCount,
-        forecastPoCount: accumulator.forecastPoCount + aggregate.forecastPoCount,
-        totalPbBudgetValue: accumulator.totalPbBudgetValue.plus(aggregate.pbBudgetValue),
+        forecastPoCount:
+          accumulator.forecastPoCount + aggregate.forecastPoCount,
+        totalPbBudgetValue: accumulator.totalPbBudgetValue.plus(
+          aggregate.pbBudgetValue,
+        ),
         totalPoValue: accumulator.totalPoValue.plus(aggregate.totalPoValue),
-        totalActualPoValue: accumulator.totalActualPoValue.plus(aggregate.actualPoValue),
-        totalForecastPoValue: accumulator.totalForecastPoValue.plus(aggregate.forecastPoValue),
+        totalActualPoValue: accumulator.totalActualPoValue.plus(
+          aggregate.actualPoValue,
+        ),
+        totalForecastPoValue: accumulator.totalForecastPoValue.plus(
+          aggregate.forecastPoValue,
+        ),
         totalVariance: accumulator.totalVariance.plus(aggregate.variance),
         overBudgetItemCount:
           accumulator.overBudgetItemCount + (aggregate.isOverBudget ? 1 : 0),
@@ -352,9 +383,10 @@ export async function computeProjectCashFlow(
   const incompleteContracts = cashInResult.contracts
     .filter((contract) => {
       const total = contract.months.reduce(
-        (max, month) => (month.cumulativeProgress !== null && month.cumulativeProgress.gt(max)
-          ? month.cumulativeProgress
-          : max),
+        (max, month) =>
+          month.cumulativeProgress !== null && month.cumulativeProgress.gt(max)
+            ? month.cumulativeProgress
+            : max,
         new Decimal(0),
       );
 
@@ -363,15 +395,21 @@ export async function computeProjectCashFlow(
     .map((contract) => contract.contractName ?? contract.contractId);
 
   if (incompleteContracts.length > 0) {
-    warnings.push(`Progres rencana belum mencapai 100%: ${incompleteContracts.join(', ')}.`);
+    warnings.push(
+      `Progres rencana belum mencapai 100%: ${incompleteContracts.join(", ")}.`,
+    );
   }
 
   if (liquidity.hasDeficitAlert) {
-    warnings.push('Terdapat bulan dengan saldo kas kumulatif negatif (potensi defisit).');
+    warnings.push(
+      "Terdapat bulan dengan saldo kas kumulatif negatif (potensi defisit).",
+    );
   }
 
   if (liquidity.months.length === 0) {
-    warnings.push('Belum ada data progres maupun pengadaan untuk membentuk matriks arus kas.');
+    warnings.push(
+      "Belum ada data progres maupun pengadaan untuk membentuk matriks arus kas.",
+    );
   }
 
   return {
@@ -410,12 +448,14 @@ export async function computeProjectCashFlow(
       closingCashBalance: decimalToMoneyString(liquidity.closingCashBalance),
     },
     contracts: cashInResult.contracts.map((contract) => {
-      const source = project.contracts.find((item) => item.id === contract.contractId);
+      const source = project.contracts.find(
+        (item) => item.id === contract.contractId,
+      );
 
       return {
         contractId: contract.contractId,
-        contractName: contract.contractName ?? '',
-        contractType: source?.type ?? 'UTAMA',
+        contractName: contract.contractName ?? "",
+        contractType: source?.type ?? "UTAMA",
         contractValue: decimalToMoneyString(contract.contractValue),
         dpPercentage: decimalToMoneyString(contract.dpPercentage),
         retentionPercentage: decimalToMoneyString(contract.retentionPercentage),
@@ -425,12 +465,19 @@ export async function computeProjectCashFlow(
         totalDpRecovery: decimalToMoneyString(contract.totalDpRecovery),
         totalRetention: decimalToMoneyString(contract.totalRetention),
         totalNetProgress: decimalToMoneyString(contract.totalNetProgress),
-        totalDpInitialScheduled: decimalToMoneyString(contract.totalDpInitialScheduled),
+        totalDpInitialScheduled: decimalToMoneyString(
+          contract.totalDpInitialScheduled,
+        ),
         pendingDpInitial: decimalToMoneyString(contract.pendingDpInitial),
         monthCount: contract.months.length,
         dpPaymentPeriod:
-          source !== undefined && source.dpPaymentYear !== null && source.dpPaymentMonth !== null
-            ? { periodYear: source.dpPaymentYear, periodMonth: source.dpPaymentMonth }
+          source !== undefined &&
+          source.dpPaymentYear !== null &&
+          source.dpPaymentMonth !== null
+            ? {
+                periodYear: source.dpPaymentYear,
+                periodMonth: source.dpPaymentMonth,
+              }
             : null,
         months: contract.months.map((month) => ({
           periodYear: month.periodYear,
@@ -496,23 +543,28 @@ export async function computeProjectCashFlow(
       totalPbBudgetValue: decimalToMoneyString(procurement.totalPbBudgetValue),
       totalPoValue: decimalToMoneyString(procurement.totalPoValue),
       totalActualPoValue: decimalToMoneyString(procurement.totalActualPoValue),
-      totalForecastPoValue: decimalToMoneyString(procurement.totalForecastPoValue),
+      totalForecastPoValue: decimalToMoneyString(
+        procurement.totalForecastPoValue,
+      ),
       totalVariance: decimalToMoneyString(procurement.totalVariance),
       overBudgetItemCount: procurement.overBudgetItemCount,
     },
     reconciliation: {
       isBalanced: reconciliationBatch.isBalanced,
       totalPoValue: decimalToMoneyString(reconciliationBatch.totalPoValue),
-      totalDistributed: decimalToMoneyString(reconciliationBatch.totalDistributed),
+      totalDistributed: decimalToMoneyString(
+        reconciliationBatch.totalDistributed,
+      ),
       totalVariance: decimalToMoneyString(reconciliationBatch.totalVariance),
       unbalancedCount: reconciliationBatch.unbalancedCount,
       items: reconciliationBatch.items.map((item) => {
         const source = reconciliationItems.find(
-          (candidate) => candidate.purchaseOrderItemId === item.purchaseOrderItemId,
+          (candidate) =>
+            candidate.purchaseOrderItemId === item.purchaseOrderItemId,
         );
 
         return {
-          purchaseOrderItemId: item.purchaseOrderItemId ?? '',
+          purchaseOrderItemId: item.purchaseOrderItemId ?? "",
           poNumber: source?.poNumber ?? null,
           poValue: decimalToMoneyString(item.poValue),
           distributedTotal: decimalToMoneyString(item.distributedTotal),
@@ -537,24 +589,30 @@ export async function computeProjectCashFlow(
 export async function getProjectCashFlow(
   userId: string,
   projectId: string,
-  openingBalance = '0',
+  openingBalance = "0",
 ): Promise<CashFlowDTO> {
-  await authorizeProjectAccess(userId, projectId, undefined, { mode: 'read' });
+  await authorizeProjectAccess(userId, projectId, undefined, { mode: "read" });
 
   return computeProjectCashFlow(projectId, openingBalance);
 }
 
 function assertPeriodWithinProject(
-  project: { cashFlowStartYear: number; cashFlowStartMonth: number; cashFlowEndYear: number; cashFlowEndMonth: number },
+  project: {
+    cashFlowStartYear: number;
+    cashFlowStartMonth: number;
+    cashFlowEndYear: number;
+    cashFlowEndMonth: number;
+  },
   plan: { periodYear: number; periodMonth: number },
 ): void {
-  const startIndex = project.cashFlowStartYear * 12 + project.cashFlowStartMonth;
+  const startIndex =
+    project.cashFlowStartYear * 12 + project.cashFlowStartMonth;
   const endIndex = project.cashFlowEndYear * 12 + project.cashFlowEndMonth;
   const index = plan.periodYear * 12 + plan.periodMonth;
 
   if (index < startIndex || index > endIndex) {
     throw new ValidationError(
-      `Periode ${plan.periodYear}-${String(plan.periodMonth).padStart(2, '0')} berada di luar rentang cash flow proyek (${project.cashFlowStartYear}-${String(project.cashFlowStartMonth).padStart(2, '0')} s.d. ${project.cashFlowEndYear}-${String(project.cashFlowEndMonth).padStart(2, '0')}).`,
+      `Periode ${plan.periodYear}-${String(plan.periodMonth).padStart(2, "0")} berada di luar rentang cash flow proyek (${project.cashFlowStartYear}-${String(project.cashFlowStartMonth).padStart(2, "0")} s.d. ${project.cashFlowEndYear}-${String(project.cashFlowEndMonth).padStart(2, "0")}).`,
     );
   }
 }
@@ -574,9 +632,14 @@ export async function saveMonthlyProgressPlans(
   projectId: string,
   input: SaveProgressPlansInput,
 ): Promise<SaveProgressPlansResult> {
-  const access = await authorizeProjectAccess(userId, projectId, ['ADMIN', 'KEUANGAN'], {
-    mode: 'write',
-  });
+  const access = await authorizeProjectAccess(
+    userId,
+    projectId,
+    ["ADMIN", "KEUANGAN"],
+    {
+      mode: "write",
+    },
+  );
   const parsed = saveProgressPlansSchema.parse(input);
 
   const contract = await db.contract.findFirst({
@@ -584,27 +647,32 @@ export async function saveMonthlyProgressPlans(
   });
 
   if (!contract) {
-    throw new NotFoundError('Kontrak tidak ditemukan pada proyek ini.');
+    throw new NotFoundError("Kontrak tidak ditemukan pada proyek ini.");
   }
 
   for (const plan of parsed.plans) {
     assertFieldPermissions(
       access.effectiveRole,
-      'MonthlyProgressPlan',
-      { periodYear: plan.periodYear, periodMonth: plan.periodMonth, cumulativeProgress: plan.cumulativeProgress },
-      'UPDATE',
+      "MonthlyProgressPlan",
+      {
+        periodYear: plan.periodYear,
+        periodMonth: plan.periodMonth,
+        cumulativeProgress: plan.cumulativeProgress,
+      },
+      "UPDATE",
     );
     assertPeriodWithinProject(access.project, plan);
   }
 
   const existingPlans = await db.monthlyProgressPlan.findMany({
     where: { contractId: parsed.contractId },
-    orderBy: [{ periodYear: 'asc' }, { periodMonth: 'asc' }],
+    orderBy: [{ periodYear: "asc" }, { periodMonth: "asc" }],
   });
 
   const payloadKeys = new Set(
     parsed.plans.map(
-      (plan) => `${plan.periodYear}-${String(plan.periodMonth).padStart(2, '0')}`,
+      (plan) =>
+        `${plan.periodYear}-${String(plan.periodMonth).padStart(2, "0")}`,
     ),
   );
 
@@ -614,7 +682,7 @@ export async function saveMonthlyProgressPlans(
   >();
 
   for (const existing of existingPlans) {
-    const key = `${existing.periodYear}-${String(existing.periodMonth).padStart(2, '0')}`;
+    const key = `${existing.periodYear}-${String(existing.periodMonth).padStart(2, "0")}`;
 
     if (parsed.replaceMissing === true && !payloadKeys.has(key)) {
       continue;
@@ -628,11 +696,14 @@ export async function saveMonthlyProgressPlans(
   }
 
   for (const plan of parsed.plans) {
-    mergedPlans.set(`${plan.periodYear}-${String(plan.periodMonth).padStart(2, '0')}`, {
-      periodYear: plan.periodYear,
-      periodMonth: plan.periodMonth,
-      cumulativeProgress: plan.cumulativeProgress,
-    });
+    mergedPlans.set(
+      `${plan.periodYear}-${String(plan.periodMonth).padStart(2, "0")}`,
+      {
+        periodYear: plan.periodYear,
+        periodMonth: plan.periodMonth,
+        cumulativeProgress: plan.cumulativeProgress,
+      },
+    );
   }
 
   const mergedList = [...mergedPlans.values()];
@@ -641,7 +712,9 @@ export async function saveMonthlyProgressPlans(
     calculateProgressDeltas(mergedList);
   } catch (error) {
     if (error instanceof RangeError) {
-      throw new ValidationError(`Rencana progres tidak valid: ${error.message}`);
+      throw new ValidationError(
+        `Rencana progres tidak valid: ${error.message}`,
+      );
     }
 
     throw error;
@@ -653,11 +726,12 @@ export async function saveMonthlyProgressPlans(
     if (parsed.replaceMissing === true) {
       const existingKeys = new Set(
         existingPlans.map(
-          (plan) => `${plan.periodYear}-${String(plan.periodMonth).padStart(2, '0')}`,
+          (plan) =>
+            `${plan.periodYear}-${String(plan.periodMonth).padStart(2, "0")}`,
         ),
       );
       const toDelete = existingPlans.filter((plan) => {
-        const key = `${plan.periodYear}-${String(plan.periodMonth).padStart(2, '0')}`;
+        const key = `${plan.periodYear}-${String(plan.periodMonth).padStart(2, "0")}`;
         return existingKeys.has(key) && !payloadKeys.has(key);
       });
 
@@ -691,8 +765,8 @@ export async function saveMonthlyProgressPlans(
     await logActivity(
       {
         userId,
-        action: 'UPDATE',
-        entityName: 'MonthlyProgressPlan',
+        action: "UPDATE",
+        entityName: "MonthlyProgressPlan",
         entityId: parsed.contractId,
         oldValue: {
           plans: existingPlans.map((plan) => ({
@@ -718,14 +792,18 @@ export async function saveMonthlyProgressPlans(
   });
 
   const sorted = [...parsed.plans].sort(
-    (a, b) => a.periodYear * 12 + a.periodMonth - (b.periodYear * 12 + b.periodMonth),
+    (a, b) =>
+      a.periodYear * 12 + a.periodMonth - (b.periodYear * 12 + b.periodMonth),
   );
 
   return {
     contractId: parsed.contractId,
     savedCount: parsed.plans.length,
     deletedCount,
-    firstPeriod: { periodYear: sorted[0].periodYear, periodMonth: sorted[0].periodMonth },
+    firstPeriod: {
+      periodYear: sorted[0].periodYear,
+      periodMonth: sorted[0].periodMonth,
+    },
     lastPeriod: {
       periodYear: sorted[sorted.length - 1].periodYear,
       periodMonth: sorted[sorted.length - 1].periodMonth,
@@ -751,23 +829,30 @@ export async function setCashOutSchedulePaid(
   const schedule = await db.cashOutSchedule.findUnique({
     where: { id: scheduleId },
     include: {
-      purchaseOrderItem: { include: { budgetItem: { select: { projectId: true } } } },
+      purchaseOrderItem: {
+        include: { budgetItem: { select: { projectId: true } } },
+      },
     },
   });
 
   if (!schedule) {
-    throw new NotFoundError('Jadwal pembayaran tidak ditemukan.');
+    throw new NotFoundError("Jadwal pembayaran tidak ditemukan.");
   }
 
   const access = await authorizeProjectAccess(
     userId,
     schedule.purchaseOrderItem.budgetItem.projectId,
-    ['ADMIN', 'KEUANGAN'],
-    { mode: 'write' },
+    ["ADMIN", "KEUANGAN"],
+    { mode: "write" },
   );
   const parsed = setCashOutPaidSchema.parse(input);
 
-  assertFieldPermissions(access.effectiveRole, 'CashOutSchedule', parsed, 'UPDATE');
+  assertFieldPermissions(
+    access.effectiveRole,
+    "CashOutSchedule",
+    parsed,
+    "UPDATE",
+  );
 
   await withTransaction(async (tx) => {
     const updated = await tx.cashOutSchedule.update({
@@ -781,11 +866,17 @@ export async function setCashOutSchedulePaid(
     await logActivity(
       {
         userId,
-        action: 'UPDATE',
-        entityName: 'CashOutSchedule',
+        action: "UPDATE",
+        entityName: "CashOutSchedule",
         entityId: scheduleId,
-        oldValue: { isPaid: schedule.isPaid, paidAt: schedule.paidAt?.toISOString() ?? null },
-        newValue: { isPaid: updated.isPaid, paidAt: updated.paidAt?.toISOString() ?? null },
+        oldValue: {
+          isPaid: schedule.isPaid,
+          paidAt: schedule.paidAt?.toISOString() ?? null,
+        },
+        newValue: {
+          isPaid: updated.isPaid,
+          paidAt: updated.paidAt?.toISOString() ?? null,
+        },
       },
       tx,
     );
@@ -796,7 +887,9 @@ export async function setCashOutSchedulePaid(
     paymentType: schedule.paymentType,
     amount: decimalToMoneyString(schedule.amount),
     isPaid: parsed.isPaid,
-    paidAt: (parsed.isPaid ? (schedule.paidAt ?? new Date()) : null)?.toISOString() ?? null,
+    paidAt:
+      (parsed.isPaid ? (schedule.paidAt ?? new Date()) : null)?.toISOString() ??
+      null,
   };
 }
 
@@ -822,7 +915,7 @@ export interface PeriodSnapshotSummaryDTO {
 }
 
 function readValidation(payload: unknown): unknown {
-  if (typeof payload !== 'object' || payload === null) {
+  if (typeof payload !== "object" || payload === null) {
     return null;
   }
 
@@ -835,19 +928,33 @@ export async function createPeriodSnapshot(
   projectId: string,
   input: CreateSnapshotInput,
 ): Promise<PeriodSnapshotDTO> {
-  const access = await authorizeProjectAccess(userId, projectId, ['ADMIN', 'KEUANGAN'], {
-    mode: 'write',
-  });
+  const access = await authorizeProjectAccess(
+    userId,
+    projectId,
+    ["ADMIN", "KEUANGAN"],
+    {
+      mode: "write",
+    },
+  );
   const parsed = createSnapshotSchema.parse(input);
 
-  assertFieldPermissions(access.effectiveRole, 'PeriodSnapshot', parsed, 'CREATE');
+  assertFieldPermissions(
+    access.effectiveRole,
+    "PeriodSnapshot",
+    parsed,
+    "CREATE",
+  );
 
   const duplicate = await db.periodSnapshot.findUnique({
-    where: { projectId_snapshotName: { projectId, snapshotName: parsed.snapshotName } },
+    where: {
+      projectId_snapshotName: { projectId, snapshotName: parsed.snapshotName },
+    },
   });
 
   if (duplicate) {
-    throw new ConflictError(`Snapshot dengan nama "${parsed.snapshotName}" sudah ada.`);
+    throw new ConflictError(
+      `Snapshot dengan nama "${parsed.snapshotName}" sudah ada.`,
+    );
   }
 
   const cashFlow = await computeProjectCashFlow(projectId);
@@ -896,8 +1003,8 @@ export async function createPeriodSnapshot(
     await logActivity(
       {
         userId,
-        action: 'CREATE',
-        entityName: 'PeriodSnapshot',
+        action: "CREATE",
+        entityName: "PeriodSnapshot",
         entityId: created.id,
         newValue: {
           projectId,
@@ -933,11 +1040,15 @@ export async function listPeriodSnapshots(
   userId: string,
   projectId: string,
 ): Promise<PeriodSnapshotSummaryDTO[]> {
-  await authorizeProjectAccess(userId, projectId, undefined, { mode: 'read' });
+  await authorizeProjectAccess(userId, projectId, undefined, { mode: "read" });
 
   const snapshots = await db.periodSnapshot.findMany({
     where: { projectId },
-    orderBy: [{ periodYear: 'desc' }, { periodMonth: 'desc' }, { createdAt: 'desc' }],
+    orderBy: [
+      { periodYear: "desc" },
+      { periodMonth: "desc" },
+      { createdAt: "desc" },
+    ],
     select: {
       id: true,
       snapshotName: true,
@@ -965,14 +1076,14 @@ export async function getPeriodSnapshot(
   projectId: string,
   snapshotId: string,
 ): Promise<PeriodSnapshotDTO> {
-  await authorizeProjectAccess(userId, projectId, undefined, { mode: 'read' });
+  await authorizeProjectAccess(userId, projectId, undefined, { mode: "read" });
 
   const snapshot = await db.periodSnapshot.findFirst({
     where: { id: snapshotId, projectId },
   });
 
   if (!snapshot) {
-    throw new NotFoundError('Snapshot periode tidak ditemukan.');
+    throw new NotFoundError("Snapshot periode tidak ditemukan.");
   }
 
   return {
@@ -1035,13 +1146,15 @@ export interface PortfolioSummaryDTO {
  * Ringkasan portofolio lintas proyek untuk Dashboard eksekutif.
  * ADMIN/DIREKSI melihat seluruh proyek; role lain hanya proyek yang ditugaskan.
  */
-export async function getPortfolioSummary(userId: string): Promise<PortfolioSummaryDTO> {
+export async function getPortfolioSummary(
+  userId: string,
+): Promise<PortfolioSummaryDTO> {
   const user = await authorizeGlobalAccess(userId, []);
-  const isGlobal = user.role === 'ADMIN' || user.role === 'DIREKSI';
+  const isGlobal = user.role === "ADMIN" || user.role === "DIREKSI";
 
   const projects = await db.project.findMany({
     where: isGlobal ? {} : { members: { some: { userId } } },
-    orderBy: [{ status: 'asc' }, { name: 'asc' }],
+    orderBy: [{ status: "asc" }, { name: "asc" }],
     include: { contracts: { select: { contractValue: true } } },
   });
 
@@ -1055,7 +1168,12 @@ export async function getPortfolioSummary(userId: string): Promise<PortfolioSumm
 
   const monthMap = new Map<
     number,
-    { periodYear: number; periodMonth: number; cashIn: Decimal; cashOut: Decimal }
+    {
+      periodYear: number;
+      periodMonth: number;
+      cashIn: Decimal;
+      cashOut: Decimal;
+    }
   >();
 
   for (const project of projects) {
@@ -1140,8 +1258,12 @@ export async function getPortfolioSummary(userId: string): Promise<PortfolioSumm
       totalCashIn: decimalToMoneyString(totalCashIn),
       totalCashOut: decimalToMoneyString(totalCashOut),
       closingCashBalance: decimalToMoneyString(totalClosing),
-      deficitProjectCount: summaries.filter((summary) => summary.hasDeficitAlert).length,
-      unbalancedProjectCount: summaries.filter((summary) => !summary.isBalancedCq).length,
+      deficitProjectCount: summaries.filter(
+        (summary) => summary.hasDeficitAlert,
+      ).length,
+      unbalancedProjectCount: summaries.filter(
+        (summary) => !summary.isBalancedCq,
+      ).length,
     },
     generatedAt: new Date().toISOString(),
   };

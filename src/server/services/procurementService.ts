@@ -1,15 +1,29 @@
-import { Prisma } from '@prisma/client';
-import Decimal from 'decimal.js';
+import { Prisma } from "@prisma/client";
+import Decimal from "decimal.js";
 
-import { db, withTransaction, type DbClient } from '../db';
-import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors';
+import { db, withTransaction, type DbClient } from "../db";
+import {
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  ValidationError,
+} from "../errors";
 import {
   assertFieldPermissions,
   authorizeProjectAccess,
   logActivity,
-} from '../rbac';
-import { decimalToMoneyString, decimalToString, omitKeys, pickDefined } from '../serializers';
-import { formatDatabaseDate, milestoneToDatabaseDate, toDatabaseDate } from '../dates';
+} from "../rbac";
+import {
+  decimalToMoneyString,
+  decimalToString,
+  omitKeys,
+  pickDefined,
+} from "../serializers";
+import {
+  formatDatabaseDate,
+  milestoneToDatabaseDate,
+  toDatabaseDate,
+} from "../validation/dates";
 import {
   budgetItemCreateSchema,
   budgetItemUpdateSchema,
@@ -20,7 +34,7 @@ import {
   type BudgetItemUpdateInput,
   type PurchaseOrderUpsertInput,
   type SplitPurchaseOrderInput,
-} from '../validation';
+} from "../validation";
 import {
   aggregateBudgetVsPo,
   distributeCashOut,
@@ -29,7 +43,7 @@ import {
   splitPurchaseOrder,
   type LeadTimeSettings,
   type MilestoneResult,
-} from '../../core/engine';
+} from "../../core/engine";
 
 export interface HeldSchedulesInfo {
   held: boolean;
@@ -151,7 +165,7 @@ function resolveLeadTimes(project: ProjectLeadTimesSource): LeadTimeSettings {
 
 interface DistributionPlan {
   milestones: MilestoneResult;
-  rows: ReturnType<typeof rebalanceCashOutRows>['rows'];
+  rows: ReturnType<typeof rebalanceCashOutRows>["rows"];
   held: boolean;
   reason: string | null;
   unassignedAmount: Decimal;
@@ -183,7 +197,10 @@ function buildDistributionPlan(input: {
     leadTimes: input.leadTimes,
   });
 
-  const rebalanced = rebalanceCashOutRows(distribution.rows, distribution.split.poValue);
+  const rebalanced = rebalanceCashOutRows(
+    distribution.rows,
+    distribution.split.poValue,
+  );
 
   const reconciliation = reconcileCashOut({
     poValue: distribution.split.poValue,
@@ -210,7 +227,7 @@ function buildDistributionPlan(input: {
     held: pendingRows.length > 0,
     reason:
       pendingRows.length > 0
-        ? 'mosTargetDate belum diisi sehingga jadwal pembayaran belum dapat ditempatkan pada periode.'
+        ? "mosTargetDate belum diisi sehingga jadwal pembayaran belum dapat ditempatkan pada periode."
         : null,
     unassignedAmount,
     dpAmount: distribution.split.dpAmount,
@@ -238,7 +255,9 @@ function assertPaidSchedulesPreserved(
   }
 
   for (const paid of paidSchedules) {
-    const nextRow = plan.rows.find((row) => row.paymentType === paid.paymentType);
+    const nextRow = plan.rows.find(
+      (row) => row.paymentType === paid.paymentType,
+    );
 
     if (!nextRow) {
       throw new ConflictError(
@@ -302,7 +321,10 @@ type PurchaseOrderWithSchedules = Prisma.PurchaseOrderItemGetPayload<{
 }>;
 
 type BudgetItemWithOrders = Prisma.MaterialBudgetItemGetPayload<{
-  include: { division: true; purchaseOrders: { include: { cashOutSchedules: true } } };
+  include: {
+    division: true;
+    purchaseOrders: { include: { cashOutSchedules: true } };
+  };
 }>;
 
 function buildPurchaseOrderDto(
@@ -331,12 +353,14 @@ function buildPurchaseOrderDto(
   });
 
   const schedules = [...po.cashOutSchedules].sort((a, b) =>
-    a.paymentType === b.paymentType ? 0 : a.paymentType === 'DP' ? -1 : 1,
+    a.paymentType === b.paymentType ? 0 : a.paymentType === "DP" ? -1 : 1,
   );
 
   const reconciliation = reconcileCashOut({
     poValue: po.poValue.toString(),
-    schedules: schedules.map((schedule) => ({ amount: schedule.amount.toString() })),
+    schedules: schedules.map((schedule) => ({
+      amount: schedule.amount.toString(),
+    })),
   });
 
   return {
@@ -374,10 +398,13 @@ function buildPurchaseOrderDto(
       held: po.mosTargetDate === null,
       reason:
         po.mosTargetDate === null
-          ? 'mosTargetDate belum diisi sehingga jadwal pembayaran belum ditempatkan.'
+          ? "mosTargetDate belum diisi sehingga jadwal pembayaran belum ditempatkan."
           : null,
       unassignedAmount: decimalToMoneyString(
-        schedules.reduce((total, schedule) => total.plus(schedule.amount.toString()), new Decimal(0)),
+        schedules.reduce(
+          (total, schedule) => total.plus(schedule.amount.toString()),
+          new Decimal(0),
+        ),
       ),
     },
     budget: {
@@ -415,16 +442,19 @@ async function loadPurchaseOrder(
   });
 
   if (!po) {
-    throw new NotFoundError('Item PO tidak ditemukan pada proyek ini.');
+    throw new NotFoundError("Item PO tidak ditemukan pada proyek ini.");
   }
 
   const budget = await client.materialBudgetItem.findUnique({
     where: { id: po.budgetItemId },
-    include: { division: true, purchaseOrders: { include: { cashOutSchedules: true } } },
+    include: {
+      division: true,
+      purchaseOrders: { include: { cashOutSchedules: true } },
+    },
   });
 
   if (!budget) {
-    throw new NotFoundError('Item anggaran dari PO tersebut tidak ditemukan.');
+    throw new NotFoundError("Item anggaran dari PO tersebut tidak ditemukan.");
   }
 
   return { po, budget };
@@ -445,13 +475,27 @@ async function upsertPurchaseOrderInTransaction(
 ): Promise<{ purchaseOrderItemId: string; created: boolean }> {
   const { userId, project, input, options } = params;
 
+  if (input.budgetItemId === undefined && input.id === undefined) {
+    throw new ValidationError(
+      "Item anggaran wajib diisi untuk pembuatan PO baru.",
+    );
+  }
+
+  const budgetWhere: Prisma.MaterialBudgetItemWhereInput =
+    input.budgetItemId !== undefined
+      ? { id: input.budgetItemId, projectId: project.id }
+      : { projectId: project.id, purchaseOrders: { some: { id: input.id } } };
+
   const budget = await tx.materialBudgetItem.findFirst({
-    where: { id: input.budgetItemId, projectId: project.id },
-    include: { division: true, purchaseOrders: { include: { cashOutSchedules: true } } },
+    where: budgetWhere,
+    include: {
+      division: true,
+      purchaseOrders: { include: { cashOutSchedules: true } },
+    },
   });
 
   if (!budget) {
-    throw new NotFoundError('Item anggaran tidak ditemukan pada proyek ini.');
+    throw new NotFoundError("Item anggaran tidak ditemukan pada proyek ini.");
   }
 
   const existing = input.id
@@ -459,31 +503,41 @@ async function upsertPurchaseOrderInTransaction(
     : undefined;
 
   if (input.id && !existing) {
-    throw new NotFoundError('Item PO tidak ditemukan pada item anggaran tersebut.');
+    throw new NotFoundError(
+      "Item PO tidak ditemukan pada item anggaran tersebut.",
+    );
   }
 
   if (!existing && !options.allowCreate) {
-    throw new ForbiddenError('Anda tidak diizinkan membuat item PO baru.');
+    throw new ForbiddenError("Anda tidak diizinkan membuat item PO baru.");
   }
 
   const merged = {
     poValue: input.poValue ?? existing?.poValue.toString(),
-    dpPercentage: input.dpPercentage ?? existing?.dpPercentage.toString() ?? '20',
-    settlementTermDays: input.settlementTermDays ?? existing?.settlementTermDays ?? 30,
-    productionLeadDays: input.productionLeadDays ?? existing?.productionLeadDays ?? 0,
+    dpPercentage:
+      input.dpPercentage ?? existing?.dpPercentage.toString() ?? "20",
+    settlementTermDays:
+      input.settlementTermDays ?? existing?.settlementTermDays ?? 30,
+    productionLeadDays:
+      input.productionLeadDays ?? existing?.productionLeadDays ?? 0,
     mosTargetDate:
       input.mosTargetDate === undefined
         ? (existing?.mosTargetDate ?? null)
         : toDatabaseDate(input.mosTargetDate),
     isForecast: input.isForecast ?? existing?.isForecast ?? true,
-    poNumber: input.poNumber === undefined ? (existing?.poNumber ?? null) : input.poNumber,
+    poNumber:
+      input.poNumber === undefined
+        ? (existing?.poNumber ?? null)
+        : input.poNumber,
     brand: input.brand === undefined ? (existing?.brand ?? null) : input.brand,
     supplierName:
-      input.supplierName === undefined ? (existing?.supplierName ?? null) : input.supplierName,
+      input.supplierName === undefined
+        ? (existing?.supplierName ?? null)
+        : input.supplierName,
   };
 
   if (merged.poValue === undefined) {
-    throw new ValidationError('Nilai PO wajib diisi untuk PO baru.');
+    throw new ValidationError("Nilai PO wajib diisi untuk PO baru.");
   }
 
   const plan = buildDistributionPlan({
@@ -502,7 +556,9 @@ async function upsertPurchaseOrderInTransaction(
     maxPoDate: milestoneToDatabaseDate(plan.milestones.maxPoDate),
     dpDueDate: milestoneToDatabaseDate(plan.milestones.dpDueDate),
     giroDate: milestoneToDatabaseDate(plan.milestones.giroDate),
-    settlementDueDate: milestoneToDatabaseDate(plan.milestones.settlementDueDate),
+    settlementDueDate: milestoneToDatabaseDate(
+      plan.milestones.settlementDueDate,
+    ),
   };
 
   const poData = {
@@ -533,13 +589,18 @@ async function upsertPurchaseOrderInTransaction(
     purchaseOrderItemId = created.id;
   }
 
-  await replaceSchedules(tx, purchaseOrderItemId, plan, existing?.cashOutSchedules ?? []);
+  await replaceSchedules(
+    tx,
+    purchaseOrderItemId,
+    plan,
+    existing?.cashOutSchedules ?? [],
+  );
 
   await logActivity(
     {
       userId,
-      action: existing ? 'UPDATE' : 'CREATE',
-      entityName: 'PurchaseOrderItem',
+      action: existing ? "UPDATE" : "CREATE",
+      entityName: "PurchaseOrderItem",
       entityId: purchaseOrderItemId,
       oldValue: existing
         ? {
@@ -579,7 +640,7 @@ async function upsertPurchaseOrderInTransaction(
 
 export interface UpsertPurchaseOrderResult {
   purchaseOrder: PurchaseOrderDTO;
-  budget: ProcurementBudgetItemDTO['aggregate'];
+  budget: ProcurementBudgetItemDTO["aggregate"];
   heldSchedules: HeldSchedulesInfo;
   warnings: string[];
 }
@@ -595,16 +656,16 @@ export async function upsertPurchaseOrderItem(
   const access = await authorizeProjectAccess(
     userId,
     projectId,
-    ['ADMIN', 'PURCHASING', 'LAPANGAN'],
-    { mode: 'write' },
+    ["ADMIN", "PURCHASING", "LAPANGAN"],
+    { mode: "write" },
   );
   const parsed = purchaseOrderUpsertSchema.parse(input);
 
   assertFieldPermissions(
     access.effectiveRole,
-    'PurchaseOrderItem',
-    omitKeys(pickDefined(parsed), ['id', 'budgetItemId']),
-    parsed.id ? 'UPDATE' : 'CREATE',
+    "PurchaseOrderItem",
+    omitKeys(pickDefined(parsed), ["id", "budgetItemId"]),
+    parsed.id ? "UPDATE" : "CREATE",
   );
 
   const purchaseOrderItemId = await withTransaction(async (tx) =>
@@ -616,18 +677,22 @@ export async function upsertPurchaseOrderItem(
     }),
   );
 
-  const { po, budget } = await loadPurchaseOrder(db, purchaseOrderItemId.purchaseOrderItemId, projectId);
+  const { po, budget } = await loadPurchaseOrder(
+    db,
+    purchaseOrderItemId.purchaseOrderItemId,
+    projectId,
+  );
   const dto = buildPurchaseOrderDto(po, budget);
   const warnings: string[] = [];
 
   if (dto.budget.isOverBudget) {
     warnings.push(
-      `Nilai PO melebihi anggaran PB sebesar Rp ${dto.budget.variance.replace('-', '')}.`,
+      `Nilai PO melebihi anggaran PB sebesar Rp ${dto.budget.variance.replace("-", "")}.`,
     );
   }
 
   if (dto.heldSchedules.held) {
-    warnings.push('Jadwal pembayaran ditahan sampai tanggal MOS diisi.');
+    warnings.push("Jadwal pembayaran ditahan sampai tanggal MOS diisi.");
   }
 
   return {
@@ -638,7 +703,9 @@ export async function upsertPurchaseOrderItem(
   };
 }
 
-function budgetItemAggregate(budget: BudgetItemWithOrders): ProcurementBudgetItemDTO['aggregate'] {
+function budgetItemAggregate(
+  budget: BudgetItemWithOrders,
+): ProcurementBudgetItemDTO["aggregate"] {
   const aggregate = aggregateBudgetVsPo({
     pbBudgetValue: budget.pbBudgetValue.toString(),
     purchaseOrders: budget.purchaseOrders.map((order) => ({
@@ -654,7 +721,9 @@ function budgetItemAggregate(budget: BudgetItemWithOrders): ProcurementBudgetIte
     forecastPoValue: decimalToMoneyString(aggregate.forecastPoValue),
     variance: decimalToMoneyString(aggregate.variance),
     variancePercentage:
-      aggregate.variancePercentage === null ? null : aggregate.variancePercentage.toFixed(4),
+      aggregate.variancePercentage === null
+        ? null
+        : aggregate.variancePercentage.toFixed(4),
     isOverBudget: aggregate.isOverBudget,
     isFullyAllocated: aggregate.isFullyAllocated,
     poCount: aggregate.poCount,
@@ -668,18 +737,26 @@ export async function upsertSplitPurchaseOrder(
   userId: string,
   projectId: string,
   input: SplitPurchaseOrderInput,
-): Promise<{ purchaseOrders: PurchaseOrderDTO[]; budget: ProcurementBudgetItemDTO['aggregate'] }> {
-  const access = await authorizeProjectAccess(userId, projectId, ['ADMIN', 'PURCHASING'], {
-    mode: 'write',
-  });
+): Promise<{
+  purchaseOrders: PurchaseOrderDTO[];
+  budget: ProcurementBudgetItemDTO["aggregate"];
+}> {
+  const access = await authorizeProjectAccess(
+    userId,
+    projectId,
+    ["ADMIN", "PURCHASING"],
+    {
+      mode: "write",
+    },
+  );
   const parsed = splitPurchaseOrderSchema.parse(input);
 
   for (const order of parsed.purchaseOrders) {
     assertFieldPermissions(
       access.effectiveRole,
-      'PurchaseOrderItem',
-      omitKeys(pickDefined(order), ['budgetItemId']),
-      'CREATE',
+      "PurchaseOrderItem",
+      omitKeys(pickDefined(order), ["budgetItemId"]),
+      "CREATE",
     );
   }
 
@@ -696,15 +773,20 @@ export async function upsertSplitPurchaseOrder(
 
   const budget = await db.materialBudgetItem.findFirst({
     where: { id: parsed.budgetItemId, projectId },
-    include: { division: true, purchaseOrders: { include: { cashOutSchedules: true } } },
+    include: {
+      division: true,
+      purchaseOrders: { include: { cashOutSchedules: true } },
+    },
   });
 
   if (!budget) {
-    throw new NotFoundError('Item anggaran tidak ditemukan pada proyek ini.');
+    throw new NotFoundError("Item anggaran tidak ditemukan pada proyek ini.");
   }
 
   return {
-    purchaseOrders: budget.purchaseOrders.map((po) => buildPurchaseOrderDto(po, budget)),
+    purchaseOrders: budget.purchaseOrders.map((po) =>
+      buildPurchaseOrderDto(po, budget),
+    ),
     budget: budgetItemAggregate(budget),
   };
 }
@@ -714,11 +796,21 @@ export async function deletePurchaseOrderItem(
   projectId: string,
   purchaseOrderItemId: string,
 ): Promise<void> {
-  const access = await authorizeProjectAccess(userId, projectId, ['ADMIN', 'PURCHASING'], {
-    mode: 'write',
-  });
+  const access = await authorizeProjectAccess(
+    userId,
+    projectId,
+    ["ADMIN", "PURCHASING"],
+    {
+      mode: "write",
+    },
+  );
 
-  assertFieldPermissions(access.effectiveRole, 'PurchaseOrderItem', {}, 'DELETE');
+  assertFieldPermissions(
+    access.effectiveRole,
+    "PurchaseOrderItem",
+    {},
+    "DELETE",
+  );
 
   const { po } = await loadPurchaseOrder(db, purchaseOrderItemId, projectId);
 
@@ -728,8 +820,8 @@ export async function deletePurchaseOrderItem(
     await logActivity(
       {
         userId,
-        action: 'DELETE',
-        entityName: 'PurchaseOrderItem',
+        action: "DELETE",
+        entityName: "PurchaseOrderItem",
         entityId: purchaseOrderItemId,
         oldValue: {
           budgetItemId: po.budgetItemId,
@@ -752,12 +844,19 @@ export async function listProcurementMatrix(
   userId: string,
   projectId: string,
 ): Promise<ProcurementMatrixDTO> {
-  await authorizeProjectAccess(userId, projectId, undefined, { mode: 'read' });
+  await authorizeProjectAccess(userId, projectId, undefined, { mode: "read" });
 
   const budgets = await db.materialBudgetItem.findMany({
     where: { projectId },
-    orderBy: [{ division: { sortOrder: 'asc' } }, { sortOrder: 'asc' }, { itemCode: 'asc' }],
-    include: { division: true, purchaseOrders: { include: { cashOutSchedules: true } } },
+    orderBy: [
+      { division: { sortOrder: "asc" } },
+      { sortOrder: "asc" },
+      { itemCode: "asc" },
+    ],
+    include: {
+      division: true,
+      purchaseOrders: { include: { cashOutSchedules: true } },
+    },
   });
 
   const items: ProcurementBudgetItemDTO[] = budgets.map((budget) => ({
@@ -769,9 +868,12 @@ export async function listProcurementMatrix(
     description: budget.description,
     specification: budget.specification,
     pbBudgetValue: decimalToMoneyString(budget.pbBudgetValue),
-    pnValue: budget.pnValue === null ? null : decimalToMoneyString(budget.pnValue),
+    pnValue:
+      budget.pnValue === null ? null : decimalToMoneyString(budget.pnValue),
     sortOrder: budget.sortOrder,
-    purchaseOrders: budget.purchaseOrders.map((po) => buildPurchaseOrderDto(po, budget)),
+    purchaseOrders: budget.purchaseOrders.map((po) =>
+      buildPurchaseOrderDto(po, budget),
+    ),
     aggregate: budgetItemAggregate(budget),
   }));
 
@@ -779,10 +881,16 @@ export async function listProcurementMatrix(
     (accumulator, item) => ({
       budgetItemCount: accumulator.budgetItemCount + 1,
       poCount: accumulator.poCount + item.aggregate.poCount,
-      totalPbBudgetValue: accumulator.totalPbBudgetValue.plus(item.pbBudgetValue),
+      totalPbBudgetValue: accumulator.totalPbBudgetValue.plus(
+        item.pbBudgetValue,
+      ),
       totalPoValue: accumulator.totalPoValue.plus(item.aggregate.totalPoValue),
-      totalActualPoValue: accumulator.totalActualPoValue.plus(item.aggregate.actualPoValue),
-      totalForecastPoValue: accumulator.totalForecastPoValue.plus(item.aggregate.forecastPoValue),
+      totalActualPoValue: accumulator.totalActualPoValue.plus(
+        item.aggregate.actualPoValue,
+      ),
+      totalForecastPoValue: accumulator.totalForecastPoValue.plus(
+        item.aggregate.forecastPoValue,
+      ),
       totalVariance: accumulator.totalVariance.plus(item.aggregate.variance),
       overBudgetItemCount:
         accumulator.overBudgetItemCount + (item.aggregate.isOverBudget ? 1 : 0),
@@ -833,16 +941,21 @@ export async function createBudgetItem(
   projectId: string,
   input: BudgetItemCreateInput,
 ): Promise<ProcurementBudgetItemDTO> {
-  const access = await authorizeProjectAccess(userId, projectId, ['ADMIN', 'PURCHASING'], {
-    mode: 'write',
-  });
+  const access = await authorizeProjectAccess(
+    userId,
+    projectId,
+    ["ADMIN", "PURCHASING"],
+    {
+      mode: "write",
+    },
+  );
   const parsed = budgetItemCreateSchema.parse(input);
 
   assertFieldPermissions(
     access.effectiveRole,
-    'MaterialBudgetItem',
+    "MaterialBudgetItem",
     pickDefined(parsed),
-    'CREATE',
+    "CREATE",
   );
 
   const division = await db.division.findFirst({
@@ -850,7 +963,7 @@ export async function createBudgetItem(
   });
 
   if (!division) {
-    throw new NotFoundError('Divisi tidak ditemukan pada proyek ini.');
+    throw new NotFoundError("Divisi tidak ditemukan pada proyek ini.");
   }
 
   const duplicate = await db.materialBudgetItem.findFirst({
@@ -858,7 +971,9 @@ export async function createBudgetItem(
   });
 
   if (duplicate) {
-    throw new ConflictError(`Kode item "${parsed.itemCode}" sudah digunakan pada proyek ini.`);
+    throw new ConflictError(
+      `Kode item "${parsed.itemCode}" sudah digunakan pada proyek ini.`,
+    );
   }
 
   const created = await withTransaction(async (tx) => {
@@ -878,8 +993,8 @@ export async function createBudgetItem(
     await logActivity(
       {
         userId,
-        action: 'CREATE',
-        entityName: 'MaterialBudgetItem',
+        action: "CREATE",
+        entityName: "MaterialBudgetItem",
         entityId: item.id,
         newValue: {
           projectId,
@@ -897,11 +1012,14 @@ export async function createBudgetItem(
 
   const budget = await db.materialBudgetItem.findUnique({
     where: { id: created.id },
-    include: { division: true, purchaseOrders: { include: { cashOutSchedules: true } } },
+    include: {
+      division: true,
+      purchaseOrders: { include: { cashOutSchedules: true } },
+    },
   });
 
   if (!budget) {
-    throw new NotFoundError('Item anggaran gagal dimuat setelah dibuat.');
+    throw new NotFoundError("Item anggaran gagal dimuat setelah dibuat.");
   }
 
   return {
@@ -913,7 +1031,8 @@ export async function createBudgetItem(
     description: budget.description,
     specification: budget.specification,
     pbBudgetValue: decimalToMoneyString(budget.pbBudgetValue),
-    pnValue: budget.pnValue === null ? null : decimalToMoneyString(budget.pnValue),
+    pnValue:
+      budget.pnValue === null ? null : decimalToMoneyString(budget.pnValue),
     sortOrder: budget.sortOrder,
     purchaseOrders: [],
     aggregate: budgetItemAggregate(budget),
@@ -926,16 +1045,21 @@ export async function updateBudgetItem(
   budgetItemId: string,
   input: BudgetItemUpdateInput,
 ): Promise<ProcurementBudgetItemDTO> {
-  const access = await authorizeProjectAccess(userId, projectId, ['ADMIN', 'PURCHASING'], {
-    mode: 'write',
-  });
+  const access = await authorizeProjectAccess(
+    userId,
+    projectId,
+    ["ADMIN", "PURCHASING"],
+    {
+      mode: "write",
+    },
+  );
   const parsed = budgetItemUpdateSchema.parse(input);
 
   assertFieldPermissions(
     access.effectiveRole,
-    'MaterialBudgetItem',
+    "MaterialBudgetItem",
     pickDefined(parsed),
-    'UPDATE',
+    "UPDATE",
   );
 
   const existing = await db.materialBudgetItem.findFirst({
@@ -943,7 +1067,7 @@ export async function updateBudgetItem(
   });
 
   if (!existing) {
-    throw new NotFoundError('Item anggaran tidak ditemukan pada proyek ini.');
+    throw new NotFoundError("Item anggaran tidak ditemukan pada proyek ini.");
   }
 
   if (parsed.divisionId !== undefined) {
@@ -952,17 +1076,23 @@ export async function updateBudgetItem(
     });
 
     if (!division) {
-      throw new NotFoundError('Divisi tidak ditemukan pada proyek ini.');
+      throw new NotFoundError("Divisi tidak ditemukan pada proyek ini.");
     }
   }
 
   if (parsed.itemCode !== undefined && parsed.itemCode !== existing.itemCode) {
     const duplicate = await db.materialBudgetItem.findFirst({
-      where: { projectId, itemCode: parsed.itemCode, NOT: { id: budgetItemId } },
+      where: {
+        projectId,
+        itemCode: parsed.itemCode,
+        NOT: { id: budgetItemId },
+      },
     });
 
     if (duplicate) {
-      throw new ConflictError(`Kode item "${parsed.itemCode}" sudah digunakan pada proyek ini.`);
+      throw new ConflictError(
+        `Kode item "${parsed.itemCode}" sudah digunakan pada proyek ini.`,
+      );
     }
   }
 
@@ -970,35 +1100,49 @@ export async function updateBudgetItem(
     const updated = await tx.materialBudgetItem.update({
       where: { id: budgetItemId },
       data: {
-        ...(parsed.divisionId === undefined ? {} : { divisionId: parsed.divisionId }),
+        ...(parsed.divisionId === undefined
+          ? {}
+          : { divisionId: parsed.divisionId }),
         ...(parsed.itemCode === undefined ? {} : { itemCode: parsed.itemCode }),
-        ...(parsed.description === undefined ? {} : { description: parsed.description }),
-        ...(parsed.specification === undefined ? {} : { specification: parsed.specification }),
-        ...(parsed.pbBudgetValue === undefined ? {} : { pbBudgetValue: parsed.pbBudgetValue }),
+        ...(parsed.description === undefined
+          ? {}
+          : { description: parsed.description }),
+        ...(parsed.specification === undefined
+          ? {}
+          : { specification: parsed.specification }),
+        ...(parsed.pbBudgetValue === undefined
+          ? {}
+          : { pbBudgetValue: parsed.pbBudgetValue }),
         ...(parsed.pnValue === undefined ? {} : { pnValue: parsed.pnValue }),
-        ...(parsed.sortOrder === undefined ? {} : { sortOrder: parsed.sortOrder }),
+        ...(parsed.sortOrder === undefined
+          ? {}
+          : { sortOrder: parsed.sortOrder }),
       },
     });
 
     await logActivity(
       {
         userId,
-        action: 'UPDATE',
-        entityName: 'MaterialBudgetItem',
+        action: "UPDATE",
+        entityName: "MaterialBudgetItem",
         entityId: budgetItemId,
         oldValue: {
           itemCode: existing.itemCode,
           description: existing.description,
           specification: existing.specification,
           pbBudgetValue: decimalToString(existing.pbBudgetValue),
-          pnValue: existing.pnValue === null ? null : decimalToString(existing.pnValue),
+          pnValue:
+            existing.pnValue === null
+              ? null
+              : decimalToString(existing.pnValue),
         },
         newValue: {
           itemCode: updated.itemCode,
           description: updated.description,
           specification: updated.specification,
           pbBudgetValue: decimalToString(updated.pbBudgetValue),
-          pnValue: updated.pnValue === null ? null : decimalToString(updated.pnValue),
+          pnValue:
+            updated.pnValue === null ? null : decimalToString(updated.pnValue),
         },
       },
       tx,
@@ -1007,11 +1151,16 @@ export async function updateBudgetItem(
 
   const budget = await db.materialBudgetItem.findUnique({
     where: { id: budgetItemId },
-    include: { division: true, purchaseOrders: { include: { cashOutSchedules: true } } },
+    include: {
+      division: true,
+      purchaseOrders: { include: { cashOutSchedules: true } },
+    },
   });
 
   if (!budget) {
-    throw new NotFoundError('Item anggaran tidak ditemukan setelah diperbarui.');
+    throw new NotFoundError(
+      "Item anggaran tidak ditemukan setelah diperbarui.",
+    );
   }
 
   return {
@@ -1023,9 +1172,12 @@ export async function updateBudgetItem(
     description: budget.description,
     specification: budget.specification,
     pbBudgetValue: decimalToMoneyString(budget.pbBudgetValue),
-    pnValue: budget.pnValue === null ? null : decimalToMoneyString(budget.pnValue),
+    pnValue:
+      budget.pnValue === null ? null : decimalToMoneyString(budget.pnValue),
     sortOrder: budget.sortOrder,
-    purchaseOrders: budget.purchaseOrders.map((po) => buildPurchaseOrderDto(po, budget)),
+    purchaseOrders: budget.purchaseOrders.map((po) =>
+      buildPurchaseOrderDto(po, budget),
+    ),
     aggregate: budgetItemAggregate(budget),
   };
 }
@@ -1036,12 +1188,22 @@ export async function deleteBudgetItem(
   budgetItemId: string,
   input: unknown = {},
 ): Promise<void> {
-  const access = await authorizeProjectAccess(userId, projectId, ['ADMIN', 'PURCHASING'], {
-    mode: 'write',
-  });
+  const access = await authorizeProjectAccess(
+    userId,
+    projectId,
+    ["ADMIN", "PURCHASING"],
+    {
+      mode: "write",
+    },
+  );
   const parsed = deleteBudgetItemSchema.parse(input);
 
-  assertFieldPermissions(access.effectiveRole, 'MaterialBudgetItem', {}, 'DELETE');
+  assertFieldPermissions(
+    access.effectiveRole,
+    "MaterialBudgetItem",
+    {},
+    "DELETE",
+  );
 
   const existing = await db.materialBudgetItem.findFirst({
     where: { id: budgetItemId, projectId },
@@ -1049,7 +1211,7 @@ export async function deleteBudgetItem(
   });
 
   if (!existing) {
-    throw new NotFoundError('Item anggaran tidak ditemukan pada proyek ini.');
+    throw new NotFoundError("Item anggaran tidak ditemukan pada proyek ini.");
   }
 
   if (existing._count.purchaseOrders > 0 && parsed.cascade !== true) {
@@ -1065,8 +1227,8 @@ export async function deleteBudgetItem(
     await logActivity(
       {
         userId,
-        action: 'DELETE',
-        entityName: 'MaterialBudgetItem',
+        action: "DELETE",
+        entityName: "MaterialBudgetItem",
         entityId: budgetItemId,
         oldValue: {
           projectId,
@@ -1095,14 +1257,19 @@ export async function regenerateProjectCashOut(
   totalVariance: string;
   warnings: string[];
 }> {
-  const access = await authorizeProjectAccess(userId, projectId, ['ADMIN', 'PURCHASING'], {
-    mode: 'write',
-  });
+  const access = await authorizeProjectAccess(
+    userId,
+    projectId,
+    ["ADMIN", "PURCHASING"],
+    {
+      mode: "write",
+    },
+  );
 
   const orders = await db.purchaseOrderItem.findMany({
     where: { budgetItem: { projectId } },
     include: { cashOutSchedules: true, budgetItem: true },
-    orderBy: { createdAt: 'asc' },
+    orderBy: { createdAt: "asc" },
   });
 
   const warnings: string[] = [];
@@ -1126,19 +1293,23 @@ export async function regenerateProjectCashOut(
       await tx.purchaseOrderItem.update({
         where: { id: order.id },
         data: {
-          maxApprovalDate: milestoneToDatabaseDate(plan.milestones.maxApprovalDate),
+          maxApprovalDate: milestoneToDatabaseDate(
+            plan.milestones.maxApprovalDate,
+          ),
           maxPoDate: milestoneToDatabaseDate(plan.milestones.maxPoDate),
           dpDueDate: milestoneToDatabaseDate(plan.milestones.dpDueDate),
           giroDate: milestoneToDatabaseDate(plan.milestones.giroDate),
-          settlementDueDate: milestoneToDatabaseDate(plan.milestones.settlementDueDate),
+          settlementDueDate: milestoneToDatabaseDate(
+            plan.milestones.settlementDueDate,
+          ),
         },
       });
 
       await logActivity(
         {
           userId,
-          action: 'UPDATE',
-          entityName: 'PurchaseOrderItem',
+          action: "UPDATE",
+          entityName: "PurchaseOrderItem",
           entityId: order.id,
           oldValue: {
             schedules: order.cashOutSchedules.map((schedule) => ({
@@ -1149,7 +1320,7 @@ export async function regenerateProjectCashOut(
             })),
           },
           newValue: {
-            reason: 'REGENERASI_LEAD_TIME',
+            reason: "REGENERASI_LEAD_TIME",
             schedules: plan.rows.map((row) => ({
               paymentType: row.paymentType,
               amount: row.amount.toFixed(2),
@@ -1165,7 +1336,9 @@ export async function regenerateProjectCashOut(
 
       if (plan.held) {
         held += 1;
-        warnings.push(`PO ${order.poNumber ?? order.id} ditahan karena MOS belum diisi.`);
+        warnings.push(
+          `PO ${order.poNumber ?? order.id} ditahan karena MOS belum diisi.`,
+        );
       }
     }
   });
@@ -1175,25 +1348,22 @@ export async function regenerateProjectCashOut(
     include: { cashOutSchedules: true },
   });
 
-  const totalVariance = refreshed.reduce(
-    (total, order) => {
-      // PO yang jadwalnya ditahan (MOS belum diisi) tidak dihitung sebagai
-      // selisih rekonsiliasi; statusnya dilaporkan lewat `held`.
-      if (order.mosTargetDate === null || order.cashOutSchedules.length === 0) {
-        return total;
-      }
+  const totalVariance = refreshed.reduce((total, order) => {
+    // PO yang jadwalnya ditahan (MOS belum diisi) tidak dihitung sebagai
+    // selisih rekonsiliasi; statusnya dilaporkan lewat `held`.
+    if (order.mosTargetDate === null || order.cashOutSchedules.length === 0) {
+      return total;
+    }
 
-      return total.plus(
-        reconcileCashOut({
-          poValue: order.poValue.toString(),
-          schedules: order.cashOutSchedules.map((schedule) => ({
-            amount: schedule.amount.toString(),
-          })),
-        }).variance,
-      );
-    },
-    new Decimal(0),
-  );
+    return total.plus(
+      reconcileCashOut({
+        poValue: order.poValue.toString(),
+        schedules: order.cashOutSchedules.map((schedule) => ({
+          amount: schedule.amount.toString(),
+        })),
+      }).variance,
+    );
+  }, new Decimal(0));
 
   return {
     processed: orders.length,
