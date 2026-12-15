@@ -136,6 +136,7 @@ export function ProjectWorkspace({
 }) {
   const [tab, setTab] = useState<TabKey>(initialTab);
   const [notice, setNotice] = useState<{ tone: NoticeTone; message: string } | null>(null);
+  const isAdmin = user.role === 'ADMIN';
 
   const notify: NotifyFn = (tone, message) => setNotice({ tone, message });
 
@@ -150,7 +151,24 @@ export function ProjectWorkspace({
   }, [notice]);
 
   const closing = Number(cashFlow.totals.closingCashBalance);
-  const helper = TAB_HELPERS[tab];
+  const tabs = TABS.map((item) =>
+    item.key === 'closing' && !isAdmin
+      ? { ...item, label: 'Tutup Periode', caption: 'Snapshot periode' }
+      : item,
+  );
+  const helper =
+    tab === 'closing' && !isAdmin
+      ? {
+          ...TAB_HELPERS.closing,
+          title: 'Langkah 4 — Tutup periode',
+          description:
+            'Pastikan rekonsiliasi CQ = 0 sebelum membekukan laporan. Snapshot bersifat permanen dan menyimpan hasil validasi.',
+          steps: [
+            'Periksa badge CQ = 0 dan catatan peringatan.',
+            'Bekukan snapshot dengan nama periode yang jelas.',
+          ],
+        }
+      : TAB_HELPERS[tab];
 
   return (
     <div className="space-y-4">
@@ -241,7 +259,7 @@ export function ProjectWorkspace({
           aria-label="Tab workspace proyek"
           className="flex gap-1.5 overflow-x-auto border-b border-slate-200 bg-slate-50/70 px-2 pt-2"
         >
-          {TABS.map((item) => {
+          {tabs.map((item) => {
             const active = tab === item.key;
 
             return (
@@ -316,7 +334,10 @@ export function ProjectWorkspace({
               project={project}
               snapshots={snapshots}
               activity={activity}
+              closedPeriods={cashFlow.closedPeriods}
+              globalRole={user.role}
               effectiveRole={effectiveRole}
+              isAdmin={isAdmin}
               notify={notify}
             />
           ) : null}

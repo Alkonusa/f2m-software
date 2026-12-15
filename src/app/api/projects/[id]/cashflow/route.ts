@@ -4,11 +4,13 @@ import {
   createPeriodSnapshot,
   getProjectCashFlow,
   listPeriodSnapshots,
+  reopenPeriod,
   saveMonthlyProgressPlans,
   setCashOutSchedulePaid,
 } from '@/server/services';
 import type {
   CreateSnapshotInput,
+  ReopenPeriodInput,
   SaveProgressPlansInput,
   SetCashOutPaidInput,
 } from '@/server/validation';
@@ -36,7 +38,8 @@ export async function GET(
 type CashFlowAction =
   | { action: 'save-progress'; payload: SaveProgressPlansInput }
   | { action: 'set-paid'; scheduleId: string; payload: SetCashOutPaidInput }
-  | { action: 'create-snapshot'; payload: CreateSnapshotInput };
+  | { action: 'create-snapshot'; payload: CreateSnapshotInput }
+  | { action: 'reopen-period'; payload: ReopenPeriodInput };
 
 /**
  * POST /api/projects/[id]/cashflow — aksi tulis pada modul arus kas:
@@ -75,6 +78,12 @@ export async function POST(
       const snapshot = await createPeriodSnapshot(user.id, id, body.payload);
 
       return Response.json({ snapshot }, { status: 201 });
+    }
+
+    if (body.action === 'reopen-period') {
+      const reopen = await reopenPeriod(user.id, id, body.payload);
+
+      return Response.json({ reopen });
     }
 
     throw new ValidationError('Aksi arus kas tidak dikenal.');

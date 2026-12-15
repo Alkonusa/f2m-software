@@ -67,6 +67,7 @@ model User {
   memberships  ProjectMember[]
   activityLogs ActivityLog[]
   snapshots    PeriodSnapshot[] @relation("SnapshotCreatedBy")
+  periodReopens PeriodReopen[]  @relation("PeriodReopenBy")
 
   @@map("users")
 }
@@ -93,11 +94,12 @@ model Project {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  contracts   Contract[]
-  divisions   Division[]
-  budgetItems MaterialBudgetItem[]
-  members     ProjectMember[]
-  snapshots   PeriodSnapshot[]
+  contracts     Contract[]
+  divisions     Division[]
+  budgetItems   MaterialBudgetItem[]
+  members       ProjectMember[]
+  snapshots     PeriodSnapshot[]
+  periodReopens PeriodReopen[]
 
   @@index([status])
   @@map("projects")
@@ -289,6 +291,24 @@ model PeriodSnapshot {
   @@unique([projectId, snapshotName])
   @@index([projectId, periodYear, periodMonth])
   @@map("period_snapshots")
+}
+
+// Catatan prosedur darurat buka kembali periode (khusus ADMIN/DIREKSI).
+// Snapshot tetap immutable; tabel ini hanya menandai periode kembali terbuka.
+model PeriodReopen {
+  id           String   @id @default(cuid())
+  projectId    String
+  periodYear   Int
+  periodMonth  Int
+  reason       String
+  reopenedById String
+  reopenedAt   DateTime @default(now())
+
+  project    Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  reopenedBy User    @relation("PeriodReopenBy", fields: [reopenedById], references: [id], onDelete: Restrict)
+
+  @@index([projectId, periodYear, periodMonth])
+  @@map("period_reopens")
 }
 
 model ActivityLog {

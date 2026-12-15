@@ -37,4 +37,9 @@ export type {
   PortfolioSummaryDTO,
 } from '@/server/services';
 
-export type { ActivityLogDTO } from '@/server/services';
+export type {
+  ActivityLogDTO,
+  AdminActivityLogDTO,
+  AdminActivityLogFilterOptions,
+  AdminActivityLogPageDTO,
+} from '@/server/services';

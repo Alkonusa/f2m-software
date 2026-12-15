@@ -9,6 +9,7 @@ export const AUDIT_ENTITIES = [
   'CashOutSchedule',
   'MonthlyProgressPlan',
   'PeriodSnapshot',
+  'PeriodReopen',
   'ProjectMember',
   'User',
 ] as const;
@@ -73,6 +74,7 @@ export const ENTITY_FIELDS: Readonly<Record<AuditEntity, readonly string[]>> = O
   CashOutSchedule: ['isPaid'],
   MonthlyProgressPlan: ['periodYear', 'periodMonth', 'cumulativeProgress'],
   PeriodSnapshot: ['snapshotName', 'periodYear', 'periodMonth'],
+  PeriodReopen: [],
   ProjectMember: ['userId', 'projectRole'],
   User: ['username', 'email', 'name', 'role', 'isActive', 'passwordHash'],
 });
@@ -175,7 +177,8 @@ export const ROLE_ACTION_POLICIES: Readonly<
   [SystemRole.KEUANGAN]: Object.freeze({
     MonthlyProgressPlan: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
     CashOutSchedule: typeSafeActions('UPDATE'),
-    PeriodSnapshot: typeSafeActions('CREATE', 'DELETE'),
+    // Snapshot periode bersifat immutable: tidak ada edit/hapus untuk role mana pun.
+    PeriodSnapshot: typeSafeActions('CREATE'),
   }),
 });
 

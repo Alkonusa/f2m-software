@@ -74,3 +74,15 @@ export const createSnapshotSchema = z.object({
 });
 
 export type CreateSnapshotInput = z.infer<typeof createSnapshotSchema>;
+
+export const reopenPeriodSchema = z.object({
+  periodYear: periodYearSchema,
+  periodMonth: periodMonthSchema,
+  reason: z
+    .string()
+    .trim()
+    .min(5, 'Alasan pembukaan kembali wajib diisi (minimal 5 karakter).')
+    .max(500, 'Alasan pembukaan kembali maksimal 500 karakter.'),
+});
+
+export type ReopenPeriodInput = z.infer<typeof reopenPeriodSchema>;

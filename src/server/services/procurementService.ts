@@ -44,6 +44,11 @@ import {
   type LeadTimeSettings,
   type MilestoneResult,
 } from "../../core/engine";
+import {
+  getClosedPeriodKeys,
+  isScheduleLocked,
+  LOCKED_PERIOD_MESSAGE,
+} from "./periodLock";
 
 export interface HeldSchedulesInfo {
   held: boolean;
@@ -239,14 +244,21 @@ function buildDistributionPlan(input: {
 interface ExistingSchedule {
   id: string;
   paymentType: string;
+  periodYear: number;
+  periodMonth: number;
   amount: Prisma.Decimal;
   isPaid: boolean;
   paidAt: Date | null;
 }
 
+/**
+ * Menjaga termin yang sudah lunas. Termin yang berada di periode tertutup
+ * (Snapshot) terkunci mutlak: nominal maupun periodenya tidak boleh bergeser.
+ */
 function assertPaidSchedulesPreserved(
   plan: DistributionPlan,
   existingSchedules: readonly ExistingSchedule[],
+  closedPeriodKeys: ReadonlySet<string>,
 ): void {
   const paidSchedules = existingSchedules.filter((schedule) => schedule.isPaid);
 
@@ -258,23 +270,42 @@ function assertPaidSchedulesPreserved(
     const nextRow = plan.rows.find(
       (row) => row.paymentType === paid.paymentType,
     );
+    const locked = isScheduleLocked(paid, closedPeriodKeys);
 
     if (!nextRow) {
       throw new ConflictError(
-        `Termin ${paid.paymentType} sudah diverifikasi pembayarannya sehingga PO tidak dapat diubah. Batalkan verifikasi pembayaran terlebih dahulu.`,
-        { paymentType: paid.paymentType },
+        locked
+          ? LOCKED_PERIOD_MESSAGE
+          : `Termin ${paid.paymentType} sudah diverifikasi pembayarannya sehingga PO tidak dapat diubah. Batalkan verifikasi pembayaran terlebih dahulu.`,
+        { paymentType: paid.paymentType, locked },
       );
     }
 
     if (decimalToString(paid.amount) !== nextRow.amount.toFixed(2)) {
       throw new ConflictError(
-        `Nominal termin ${paid.paymentType} sudah dibayar dan tidak boleh berubah. Batalkan verifikasi pembayaran terlebih dahulu.`,
+        locked
+          ? LOCKED_PERIOD_MESSAGE
+          : `Nominal termin ${paid.paymentType} sudah dibayar dan tidak boleh berubah. Batalkan verifikasi pembayaran terlebih dahulu.`,
         {
           paymentType: paid.paymentType,
+          locked,
           paidAmount: decimalToString(paid.amount),
           nextAmount: nextRow.amount.toFixed(2),
         },
       );
+    }
+
+    if (
+      locked &&
+      (paid.periodYear !== nextRow.periodYear ||
+        paid.periodMonth !== nextRow.periodMonth)
+    ) {
+      throw new ConflictError(LOCKED_PERIOD_MESSAGE, {
+        paymentType: paid.paymentType,
+        locked: true,
+        oldPeriod: { year: paid.periodYear, month: paid.periodMonth },
+        newPeriod: { year: nextRow.periodYear, month: nextRow.periodMonth },
+      });
     }
   }
 }
@@ -549,7 +580,12 @@ async function upsertPurchaseOrderInTransaction(
     leadTimes: resolveLeadTimes(project),
   });
 
-  assertPaidSchedulesPreserved(plan, existing?.cashOutSchedules ?? []);
+  const closedPeriodKeys = await getClosedPeriodKeys(project.id, tx);
+  assertPaidSchedulesPreserved(
+    plan,
+    existing?.cashOutSchedules ?? [],
+    closedPeriodKeys,
+  );
 
   const milestoneData = {
     maxApprovalDate: milestoneToDatabaseDate(plan.milestones.maxApprovalDate),
@@ -813,6 +849,13 @@ export async function deletePurchaseOrderItem(
   );
 
   const { po } = await loadPurchaseOrder(db, purchaseOrderItemId, projectId);
+  const closedPeriodKeys = await getClosedPeriodKeys(projectId);
+
+  if (po.cashOutSchedules.some((schedule) => isScheduleLocked(schedule, closedPeriodKeys))) {
+    throw new ConflictError(LOCKED_PERIOD_MESSAGE, {
+      purchaseOrderItemId,
+    });
+  }
 
   await withTransaction(async (tx) => {
     await tx.purchaseOrderItem.delete({ where: { id: purchaseOrderItemId } });
@@ -1207,18 +1250,33 @@ export async function deleteBudgetItem(
 
   const existing = await db.materialBudgetItem.findFirst({
     where: { id: budgetItemId, projectId },
-    include: { _count: { select: { purchaseOrders: true } } },
+    include: {
+      purchaseOrders: { include: { cashOutSchedules: true } },
+    },
   });
 
   if (!existing) {
     throw new NotFoundError("Item anggaran tidak ditemukan pada proyek ini.");
   }
 
-  if (existing._count.purchaseOrders > 0 && parsed.cascade !== true) {
+  const purchaseOrderCount = existing.purchaseOrders.length;
+
+  if (purchaseOrderCount > 0 && parsed.cascade !== true) {
     throw new ConflictError(
-      `Item anggaran masih memiliki ${existing._count.purchaseOrders} PO. Kirim cascade=true untuk menghapus beserta PO dan jadwalnya.`,
-      { purchaseOrderCount: existing._count.purchaseOrders },
+      `Item anggaran masih memiliki ${purchaseOrderCount} PO. Kirim cascade=true untuk menghapus beserta PO dan jadwalnya.`,
+      { purchaseOrderCount },
     );
+  }
+
+  const closedPeriodKeys = await getClosedPeriodKeys(projectId);
+  const hasLockedSchedule = existing.purchaseOrders.some((order) =>
+    order.cashOutSchedules.some((schedule) =>
+      isScheduleLocked(schedule, closedPeriodKeys),
+    ),
+  );
+
+  if (hasLockedSchedule) {
+    throw new ConflictError(LOCKED_PERIOD_MESSAGE, { budgetItemId });
   }
 
   await withTransaction(async (tx) => {
@@ -1235,7 +1293,7 @@ export async function deleteBudgetItem(
           itemCode: existing.itemCode,
           description: existing.description,
           pbBudgetValue: decimalToString(existing.pbBudgetValue),
-          purchaseOrderCount: existing._count.purchaseOrders,
+          purchaseOrderCount,
         },
       },
       tx,
@@ -1277,6 +1335,8 @@ export async function regenerateProjectCashOut(
   let held = 0;
 
   await withTransaction(async (tx) => {
+    const closedPeriodKeys = await getClosedPeriodKeys(projectId, tx);
+
     for (const order of orders) {
       const plan = buildDistributionPlan({
         poValue: order.poValue.toString(),
@@ -1287,7 +1347,11 @@ export async function regenerateProjectCashOut(
         leadTimes: resolveLeadTimes(access.project),
       });
 
-      assertPaidSchedulesPreserved(plan, order.cashOutSchedules);
+      assertPaidSchedulesPreserved(
+        plan,
+        order.cashOutSchedules,
+        closedPeriodKeys,
+      );
       await replaceSchedules(tx, order.id, plan, order.cashOutSchedules);
 
       await tx.purchaseOrderItem.update({

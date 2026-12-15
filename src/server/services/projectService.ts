@@ -26,6 +26,11 @@ import {
   type ProjectUpdateInput,
 } from "../validation";
 import { sumMoney } from "../../core/engine";
+import {
+  getClosedPeriodKeys,
+  isScheduleLocked,
+  LOCKED_PERIOD_MESSAGE,
+} from "./periodLock";
 
 export const STANDARD_DIVISIONS = [
   { code: "A", name: "PEKERJAAN HVAC", sortOrder: 1 },
@@ -582,6 +587,26 @@ export async function updateLeadTimeConfig(
   }
 
   assertFieldPermissions(user.role, "Project", parsed, "UPDATE");
+
+  // Perubahan lead-time akan menggeser jadwal PO; tolak sebelum konfigurasi
+  // tersimpan bila ada termin lunas pada periode tertutup (Snapshot).
+  const [closedPeriodKeys, schedules] = await Promise.all([
+    getClosedPeriodKeys(projectId),
+    db.cashOutSchedule.findMany({
+      where: { purchaseOrderItem: { budgetItem: { projectId } } },
+      select: {
+        id: true,
+        periodYear: true,
+        periodMonth: true,
+        isPaid: true,
+        paidAt: true,
+      },
+    }),
+  ]);
+
+  if (schedules.some((schedule) => isScheduleLocked(schedule, closedPeriodKeys))) {
+    throw new ConflictError(LOCKED_PERIOD_MESSAGE, { projectId });
+  }
 
   const before = {
     approvalLeadDays: project.approvalLeadDays,

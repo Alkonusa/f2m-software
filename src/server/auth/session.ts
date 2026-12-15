@@ -16,7 +16,9 @@ export async function setSessionCookie(
   cookieStore.set(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    // Default `false` agar login tetap bekerja via HTTP LAN kantor; set
+    // COOKIE_SECURE="true" bila aplikasi disajikan di balik reverse proxy HTTPS.
+    secure: process.env.COOKIE_SECURE === 'true',
     path: '/',
     maxAge: ttlSeconds,
   });

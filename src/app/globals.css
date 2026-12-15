@@ -61,6 +61,22 @@
   }
 }
 
+/*
+ * Bentuk polimorfik untuk latar halaman masuk: radius sudut dan rotasi
+ * bermorfosis perlahan sehingga terasa organik tanpa mengganggu fokus.
+ */
+@keyframes f2m-morph {
+  0%,
+  100% {
+    border-radius: 46% 54% 62% 38% / 42% 48% 52% 58%;
+    transform: rotate(0deg) scale(1);
+  }
+  50% {
+    border-radius: 60% 40% 36% 64% / 56% 62% 38% 44%;
+    transform: rotate(10deg) scale(1.07);
+  }
+}
+
 @layer utilities {
   /* Bayangan tepi untuk area gulir (dipakai pada panel tabel). */
   .scroll-shadow {
@@ -140,6 +156,12 @@
 
   .toast-enter {
     animation: f2m-toast-in 180ms ease-out both;
+  }
+
+  /* Bentuk polimorfik yang bermorfosis halus (halaman masuk). */
+  .morph-blob {
+    animation: f2m-morph 24s ease-in-out infinite;
+    will-change: border-radius, transform;
   }
 
   .num {

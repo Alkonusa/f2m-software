@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  activityLogQuerySchema,
   contractUpsertSchema,
   leadTimeUpdateSchema,
   projectUpdateSchema,
   purchaseOrderUpsertSchema,
+  reopenPeriodSchema,
   splitPurchaseOrderSchema,
 } from '../validation';
 
@@ -84,6 +86,53 @@ describe('Sinkronisasi validation ↔ service', () => {
         budgetItemId: 'budget-1',
         purchaseOrders: [{ supplierName: 'Supplier A' }],
       }),
+    ).toThrow();
+  });
+
+  it('mewajibkan alasan minimal 5 karakter saat buka kembali periode', () => {
+    expect(() =>
+      reopenPeriodSchema.parse({ periodYear: 2026, periodMonth: 12, reason: 'abc' }),
+    ).toThrow();
+
+    expect(
+      reopenPeriodSchema.parse({
+        periodYear: 2026,
+        periodMonth: 12,
+        reason: 'Koreksi nominal PO salah input',
+      }),
+    ).toMatchObject({ periodYear: 2026, periodMonth: 12 });
+  });
+
+  it('memvalidasi filter & paginasi Activity Log admin', () => {
+    expect(activityLogQuerySchema.parse({})).toMatchObject({
+      page: 1,
+      pageSize: 25,
+    });
+
+    expect(() => activityLogQuerySchema.parse({ action: 'REOPEN' })).toThrow();
+    expect(() => activityLogQuerySchema.parse({ pageSize: 500 })).toThrow();
+    expect(
+      activityLogQuerySchema.parse({
+        page: '2',
+        pageSize: '50',
+        role: 'ADMIN',
+        action: 'UPDATE',
+      }),
+    ).toMatchObject({ page: 2, pageSize: 50, role: 'ADMIN', action: 'UPDATE' });
+  });
+
+  it('memvalidasi filter tanggal YYYY-MM-DD Activity Log', () => {
+    expect(
+      activityLogQuerySchema.parse({
+        dateFrom: '2026-12-15',
+        dateTo: '2026-12-20',
+      }),
+    ).toMatchObject({ dateFrom: '2026-12-15', dateTo: '2026-12-20' });
+
+    expect(() => activityLogQuerySchema.parse({ dateFrom: '15-12-2026' })).toThrow();
+    expect(() => activityLogQuerySchema.parse({ dateFrom: '2026-02-30' })).toThrow();
+    expect(() =>
+      activityLogQuerySchema.parse({ dateFrom: '2026-12-20', dateTo: '2026-12-15' }),
     ).toThrow();
   });
 });

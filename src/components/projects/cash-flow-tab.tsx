@@ -1,7 +1,7 @@
 'use client';
 
 import Decimal from 'decimal.js';
-import { ArrowLeftRight, Check, Save, TriangleAlert } from 'lucide-react';
+import { ArrowLeftRight, Check, Lock, Save, TriangleAlert } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState, type ReactNode } from 'react';
 
@@ -906,18 +906,35 @@ export function CashFlowTab({
                             </td>
                             <td className="px-2 py-2 text-slate-800">
                               {periodLabel(period.periodYear, period.periodMonth, 'long')}
+                              {!period.isPaid && period.isClosedPeriod ? (
+                                <span className="block text-xs text-amber-700">
+                                  Periode ditutup — pelunasan dicatat ke periode aktif
+                                </span>
+                              ) : null}
                             </td>
                             <td className="px-2 py-2 text-slate-800">{formatDate(period.dueDate)}</td>
                             <td className="px-2 py-2 text-right font-semibold tabular-nums text-slate-900">
                               {formatCurrency(period.amount)}
                             </td>
                             <td className="px-3 py-2 text-right">
-                              {canManageFinance ? (
+                              {period.isLocked ? (
+                                <span className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                                  <Badge tone="neutral" title="Periode bulan ini sudah ditutup (Snapshot). Status lunas dan nominal transaksi terkunci.">
+                                    <Lock aria-hidden className="size-3.5" />
+                                    Terkunci (Snapshot)
+                                  </Badge>
+                                </span>
+                              ) : canManageFinance ? (
                                 <Button
                                   size="sm"
                                   variant={period.isPaid ? 'success' : 'outline'}
                                   loading={pendingSchedule === period.scheduleId}
                                   aria-pressed={period.isPaid}
+                                  title={
+                                    !period.isPaid && period.isClosedPeriod
+                                      ? 'Periode jadwal sudah ditutup; pembayaran akan dicatat pada periode aktif berjalan.'
+                                      : undefined
+                                  }
                                   onClick={() => togglePaid(period.scheduleId, !period.isPaid)}
                                   leadingIcon={<Check aria-hidden className="size-4" />}
                                 >

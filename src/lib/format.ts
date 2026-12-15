@@ -100,6 +100,35 @@ export function formatDateTime(value: string | null | undefined): string {
   return format(new Date(value), 'd MMM yyyy • HH:mm', { locale: localeId });
 }
 
+const WIB_DATE_TIME_FORMATTER = new Intl.DateTimeFormat('id-ID', {
+  timeZone: 'Asia/Jakarta',
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+/** Format tanggal & jam sesuai zona waktu WIB, mis. `15 Des 2026, 14:32 WIB`. */
+export function formatDateTimeWib(value: string | null | undefined): string {
+  if (!value) {
+    return '—';
+  }
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return '—';
+  }
+
+  const parts = WIB_DATE_TIME_FORMATTER.formatToParts(date);
+  const part = (type: Intl.DateTimeFormatPartTypes): string =>
+    parts.find((item) => item.type === type)?.value ?? '';
+
+  return `${part('day')} ${part('month')} ${part('year')}, ${part('hour')}:${part('minute')} WIB`;
+}
+
 /** Memangkas angka persentase agar rapi di input (mis. 12.5000 -> 12.5). */
 export function trimNumericString(value: string): string {
   if (value === '') {

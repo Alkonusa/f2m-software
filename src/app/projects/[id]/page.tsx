@@ -99,7 +99,10 @@ async function loadWorkspace(userId: string, role: Role, projectId: string) {
     listProcurementMatrix(userId, projectId),
     getProjectCashFlow(userId, projectId),
     listPeriodSnapshots(userId, projectId),
-    listProjectActivity(userId, projectId, 60),
+    // Audit trail hanya untuk ADMIN; role lain tidak perlu (dan tidak boleh) memuatnya.
+    role === 'ADMIN'
+      ? listProjectActivity(userId, projectId, 60)
+      : Promise.resolve([]),
     role === 'ADMIN' ? listAssignableUsers(userId) : Promise.resolve(null),
   ]);
 

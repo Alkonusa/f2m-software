@@ -18,6 +18,11 @@ export interface ProjectAccess {
 export interface AuthorizeOptions {
   mode?: AccessMode;
   client?: DbClient;
+  /**
+   * Pengecualian eksplisit untuk prosedur darurat yang memang mengizinkan
+   * DIREKSI melakukan mutasi (mis. buka kembali periode). Default: false.
+   */
+  allowDireksiWrite?: boolean;
 }
 
 /**
@@ -81,11 +86,11 @@ export async function authorizeProjectAccess(
 
   const effectiveRole = membership?.projectRole ?? user.role;
 
-  if (mode === 'write' && user.role === 'DIREKSI') {
+  if (mode === 'write' && !options.allowDireksiWrite && user.role === 'DIREKSI') {
     throw new ForbiddenError('Role DIREKSI bersifat read-only dan tidak boleh mengubah data.');
   }
 
-  if (mode === 'write' && effectiveRole === 'DIREKSI') {
+  if (mode === 'write' && !options.allowDireksiWrite && effectiveRole === 'DIREKSI') {
     throw new ForbiddenError('Role DIREKSI bersifat read-only dan tidak boleh mengubah data.');
   }
 

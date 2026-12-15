@@ -86,6 +86,7 @@ export const ENTITY_LABELS: Record<string, string> = {
   MonthlyProgressPlan: 'Progres Rencana',
   CashOutSchedule: 'Jadwal Bayar',
   PeriodSnapshot: 'Snapshot Periode',
+  PeriodReopen: 'Buka Kembali Periode',
   ProjectMember: 'Anggota Proyek',
   User: 'Pengguna',
 };

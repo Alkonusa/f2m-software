@@ -209,6 +209,8 @@ describe('RBAC field-level: matriks 5 role', () => {
     expect(canWriteField(SystemRole.LAPANGAN, 'PurchaseOrderItem', 'mosTargetDate')).toBe(true);
     expect(canWriteField(SystemRole.LAPANGAN, 'PurchaseOrderItem', 'poValue')).toBe(false);
     expect(canPerformAction(SystemRole.KEUANGAN, 'PeriodSnapshot', 'CREATE')).toBe(true);
+    expect(canPerformAction(SystemRole.KEUANGAN, 'PeriodSnapshot', 'DELETE')).toBe(false);
+    expect(canPerformAction(SystemRole.KEUANGAN, 'PeriodSnapshot', 'UPDATE')).toBe(false);
     expect(canPerformAction(SystemRole.DIREKSI, 'Project', 'UPDATE')).toBe(false);
 
     expect(

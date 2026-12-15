@@ -1,0 +1,46 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: f2m-mos-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-f2m}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-f2m_secret_lokal}
+      POSTGRES_DB: ${POSTGRES_DB:-f2m_mos}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-f2m} -d ${POSTGRES_DB:-f2m_mos}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    ports:
+      - "${DB_PORT:-5432}:5432"
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: f2m-mos-app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      HOSTNAME: 0.0.0.0
+      DATABASE_URL: postgresql://${POSTGRES_USER:-f2m}:${POSTGRES_PASSWORD:-f2m_secret_lokal}@db:5432/${POSTGRES_DB:-f2m_mos}?schema=public
+      AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET wajib diisi (minimal 16 karakter)}
+      AUTH_SESSION_TTL_HOURS: ${AUTH_SESSION_TTL_HOURS:-8}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      BCRYPT_COST: ${BCRYPT_COST:-12}
+      DEMO_ACCOUNT_PASSWORD: ${DEMO_ACCOUNT_PASSWORD:-}
+    ports:
+      - "${APP_PORT:-3000}:3000"
+
+volumes:
+  db_data:
+    driver: local

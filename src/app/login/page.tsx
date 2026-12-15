@@ -49,92 +49,59 @@ export default async function LoginPage({
       : 'Username atau password salah. Periksa kembali isian Anda.';
 
   return (
-    <div className="grid min-h-screen lg:grid-cols-[1.05fr_1fr]">
-      <section className="relative hidden flex-col justify-between overflow-hidden bg-slate-950 p-10 text-slate-100 lg:flex">
+    <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-slate-50 px-4 py-12">
+      {/* Bentuk polimorfik yang bermorfosis perlahan di latar belakang. */}
+      <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
         <div
-          aria-hidden
-          className="absolute -right-24 -top-24 size-80 rounded-full bg-indigo-600/30 blur-3xl"
+          className="morph-blob absolute -left-24 -top-28 h-[26rem] w-[26rem] bg-indigo-300/35 blur-3xl"
+          style={{ animationDuration: '22s' }}
         />
         <div
-          aria-hidden
-          className="absolute -bottom-32 -left-16 size-80 rounded-full bg-emerald-500/20 blur-3xl"
+          className="morph-blob absolute -right-28 top-1/4 h-[22rem] w-[22rem] bg-emerald-300/30 blur-3xl"
+          style={{ animationDuration: '28s', animationDelay: '-7s', animationDirection: 'reverse' }}
         />
+        <div
+          className="morph-blob absolute -bottom-32 left-1/3 h-[24rem] w-[24rem] bg-sky-300/30 blur-3xl"
+          style={{ animationDuration: '26s', animationDelay: '-14s' }}
+        />
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_0%,var(--color-slate-50)_78%)]" />
+      </div>
 
-        <div className="relative">
-          <div className="flex items-center gap-3">
-            <span className="grid size-11 place-items-center rounded-xl bg-white/10 text-sm font-bold text-white ring-1 ring-white/20">
-              F2M
-            </span>
-            <div>
-              <p className="text-sm font-semibold">Schedule MOS &amp; Cash Flow</p>
-              <p className="text-[11px] text-slate-400">Project Cash Flow Management</p>
-            </div>
-          </div>
-
-          <h1 className="mt-14 max-w-md text-3xl font-semibold leading-tight tracking-tight">
-            Kendali penuh jadwal MOS dan arus kas seluruh proyek dalam satu workspace.
-          </h1>
-          <p className="mt-3 max-w-md text-sm leading-relaxed text-slate-400">
-            Backward scheduling 5 milestone, Split PO tanpa double-counting, matriks cash flow
-            bulanan, dan tutup periode yang dapat diaudit.
-          </p>
-
-          <ul className="mt-8 space-y-3 text-sm text-slate-300">
-            {[
-              'Perhitungan presisi desimal dengan rekonsiliasi CQ = 0.',
-              'RBAC 5 role: admin, direksi, lapangan, purchasing, keuangan.',
-              'Audit trail lengkap untuk setiap perubahan data.',
-            ].map((item) => (
-              <li key={item} className="flex items-start gap-2.5">
-                <span className="mt-1 grid size-4 shrink-0 place-items-center rounded-full bg-emerald-500/20 text-[10px] text-emerald-300">
-                  ✓
-                </span>
-                {item}
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        <p className="relative text-[11px] text-slate-500">
-          F2M — dokumen internal. Akses hanya untuk pengguna terdaftar.
-        </p>
-      </section>
-
-      <section className="flex items-center justify-center bg-slate-50 px-4 py-10 sm:px-8">
-        <div className="w-full max-w-sm">
-          <div className="mb-6 lg:hidden">
-            <div className="flex items-center gap-2.5">
-              <span className="grid size-10 place-items-center rounded-lg bg-indigo-600 text-xs font-bold text-white">
-                F2M
-              </span>
-              <div>
-                <p className="text-sm font-semibold text-slate-900">Schedule MOS &amp; Cash Flow</p>
-                <p className="text-[11px] text-slate-500">Project Cash Flow Management</p>
-              </div>
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-            <h2 className="text-lg font-semibold tracking-tight text-slate-900">Masuk</h2>
-            <p className="mt-1 text-xs text-slate-500">
-              Gunakan akun yang terdaftar untuk mengakses dashboard proyek.
+      <div className="relative w-full max-w-sm">
+        <header className="mb-8 flex items-center gap-3">
+          <span className="grid size-10 place-items-center rounded-xl bg-indigo-600 text-xs font-bold text-white shadow-sm shadow-indigo-600/30">
+            F2M
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold tracking-tight text-slate-900">
+              Schedule MOS &amp; Cash Flow
             </p>
-
-            <div className="mt-5">
-              <LoginForm
-                demoAccounts={DEMO_ACCOUNTS}
-                quickFillEnabled={quickFillEnabled}
-                nextPath={nextPath}
-                initialError={initialError}
-              />
-            </div>
+            <p className="text-[11px] text-slate-500">Project Cash Flow Management</p>
           </div>
+        </header>
 
-          <p className="mt-4 text-center text-[11px] text-slate-500">
-            Sesi berlaku 8 jam dan berakhir otomatis. Hubungi admin bila akses bermasalah.
+        <section className="rounded-2xl border border-slate-200/80 bg-white/80 p-6 shadow-[0_24px_60px_-28px_rgb(15_23_42_/_0.28)] ring-1 ring-white/60 backdrop-blur-xl sm:p-8">
+          <h1 className="text-xl font-semibold tracking-tight text-slate-900">Masuk</h1>
+          <p className="mt-1.5 text-sm leading-relaxed text-slate-500">
+            Gunakan akun terdaftar untuk mengakses dashboard proyek Anda.
           </p>
-        </div>
-      </section>
-    </div>
+
+          <div className="mt-6">
+            <LoginForm
+              demoAccounts={DEMO_ACCOUNTS}
+              quickFillEnabled={quickFillEnabled}
+              nextPath={nextPath}
+              initialError={initialError}
+            />
+          </div>
+        </section>
+
+        <p className="mt-6 text-center text-[11px] leading-relaxed text-slate-500">
+          Sesi berlaku 8 jam dan berakhir otomatis.
+          <br />
+          Hubungi admin bila akses bermasalah.
+        </p>
+      </div>
+    </main>
   );
 }

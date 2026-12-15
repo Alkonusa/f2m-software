@@ -36,7 +36,8 @@ function resolveAllowedDevOrigins(): string[] {
 }
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  /* Keluaran standalone agar image Docker produksi ringkas (server.js mandiri). */
+  output: "standalone",
   cacheComponents: true,
   partialPrefetching: true,
   allowedDevOrigins: resolveAllowedDevOrigins(),

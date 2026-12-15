@@ -1,7 +1,13 @@
 import Decimal from "decimal.js";
+import { getMonth, getYear } from "date-fns";
 
 import { db, withTransaction } from "../db";
-import { ConflictError, NotFoundError, ValidationError } from "../errors";
+import {
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  ValidationError,
+} from "../errors";
 import {
   assertFieldPermissions,
   authorizeGlobalAccess,
@@ -16,9 +22,11 @@ import {
 } from "../serializers";
 import {
   createSnapshotSchema,
+  reopenPeriodSchema,
   saveProgressPlansSchema,
   setCashOutPaidSchema,
   type CreateSnapshotInput,
+  type ReopenPeriodInput,
   type SaveProgressPlansInput,
   type SetCashOutPaidInput,
 } from "../validation";
@@ -35,6 +43,13 @@ import {
   type Period,
 } from "../../core/engine";
 import { formatDatabaseDate } from "../validation/dates";
+import {
+  getClosedPeriodKeys,
+  isPeriodClosed,
+  isScheduleLocked,
+  LOCKED_PERIOD_MESSAGE,
+  periodLockKey,
+} from "./periodLock";
 
 export interface CashFlowMonthDTO {
   periodYear: number;
@@ -89,6 +104,11 @@ export interface CashFlowItemPeriodDTO {
   periodMonth: number;
   amount: string;
   isPaid: boolean;
+  paidAt: string | null;
+  /** True bila termin sudah lunas di periode yang ditutup (Snapshot). */
+  isLocked: boolean;
+  /** True bila periode jadwal berada pada bulan yang berstatus tertutup. */
+  isClosedPeriod: boolean;
 }
 
 export interface CashFlowItemDTO {
@@ -171,6 +191,8 @@ export interface CashFlowDTO {
   hasDeficitAlert: boolean;
   firstDeficitPeriod: Period | null;
   warnings: string[];
+  /** Bulan yang sudah ditutup (Snapshot aktif) dan masih terkunci. */
+  closedPeriods: Period[];
   generatedAt: string;
 }
 
@@ -218,18 +240,21 @@ export async function computeProjectCashFlow(
     throw new NotFoundError("Proyek tidak ditemukan.");
   }
 
-  const budgets = await db.materialBudgetItem.findMany({
-    where: { projectId },
-    orderBy: [
-      { division: { sortOrder: "asc" } },
-      { sortOrder: "asc" },
-      { itemCode: "asc" },
-    ],
-    include: {
-      division: true,
-      purchaseOrders: { include: { cashOutSchedules: true } },
-    },
-  });
+  const [budgets, closedPeriodKeys] = await Promise.all([
+    db.materialBudgetItem.findMany({
+      where: { projectId },
+      orderBy: [
+        { division: { sortOrder: "asc" } },
+        { sortOrder: "asc" },
+        { itemCode: "asc" },
+      ],
+      include: {
+        division: true,
+        purchaseOrders: { include: { cashOutSchedules: true } },
+      },
+    }),
+    getClosedPeriodKeys(projectId),
+  ]);
 
   const contractConfigs: ContractCashInConfig[] = project.contracts.map(
     (contract) => ({
@@ -531,6 +556,14 @@ export async function computeProjectCashFlow(
               periodMonth: schedule.periodMonth,
               amount: decimalToMoneyString(schedule.amount),
               isPaid: schedule.isPaid,
+              paidAt:
+                schedule.paidAt === null ? null : schedule.paidAt.toISOString(),
+              isLocked: isScheduleLocked(schedule, closedPeriodKeys),
+              isClosedPeriod: isPeriodClosed(
+                schedule.periodYear,
+                schedule.periodMonth,
+                closedPeriodKeys,
+              ),
             })),
         };
       }),
@@ -581,6 +614,17 @@ export async function computeProjectCashFlow(
     hasDeficitAlert: liquidity.hasDeficitAlert,
     firstDeficitPeriod: liquidity.firstDeficitPeriod,
     warnings,
+    closedPeriods: [...closedPeriodKeys]
+      .map((key) => {
+        const [year, month] = key.split("-");
+        return { periodYear: Number(year), periodMonth: Number(month) };
+      })
+      .sort(
+        (left, right) =>
+          left.periodYear * 12 +
+          left.periodMonth -
+          (right.periodYear * 12 + right.periodMonth),
+      ),
     generatedAt: new Date().toISOString(),
   };
 }
@@ -816,11 +860,22 @@ export interface CashOutScheduleStatusDTO {
   id: string;
   paymentType: string;
   amount: string;
+  periodYear: number;
+  periodMonth: number;
   isPaid: boolean;
   paidAt: string | null;
 }
 
-/** Memverifikasi/membatalkan status pembayaran satu termin cash out. */
+/**
+ * Memverifikasi/membatalkan status pembayaran satu termin cash out.
+ *
+ * Aturan penguncian periode (Snapshot):
+ * - Termin yang sudah lunas dan periodenya/paidAt-nya berada di periode tertutup
+ *   terkunci (409) — tidak dapat dibatalkan maupun diubah.
+ * - Termin belum lunas dari periode lampau yang sudah ditutup boleh dilunasi,
+ *   namun realisasinya dicatat ke periode aktif berjalan (bukan mundur ke bulan
+ *   yang sudah ditutup).
+ */
 export async function setCashOutSchedulePaid(
   userId: string,
   scheduleId: string,
@@ -839,9 +894,10 @@ export async function setCashOutSchedulePaid(
     throw new NotFoundError("Jadwal pembayaran tidak ditemukan.");
   }
 
+  const projectId = schedule.purchaseOrderItem.budgetItem.projectId;
   const access = await authorizeProjectAccess(
     userId,
-    schedule.purchaseOrderItem.budgetItem.projectId,
+    projectId,
     ["ADMIN", "KEUANGAN"],
     { mode: "write" },
   );
@@ -854,12 +910,53 @@ export async function setCashOutSchedulePaid(
     "UPDATE",
   );
 
-  await withTransaction(async (tx) => {
-    const updated = await tx.cashOutSchedule.update({
+  const closedPeriodKeys = await getClosedPeriodKeys(projectId);
+
+  if (schedule.isPaid && isScheduleLocked(schedule, closedPeriodKeys)) {
+    throw new ConflictError(LOCKED_PERIOD_MESSAGE, {
+      scheduleId,
+      periodYear: schedule.periodYear,
+      periodMonth: schedule.periodMonth,
+    });
+  }
+
+  const now = new Date();
+  const currentYear = getYear(now);
+  const currentMonth = getMonth(now) + 1;
+  let targetPeriodYear = schedule.periodYear;
+  let targetPeriodMonth = schedule.periodMonth;
+
+  if (parsed.isPaid && !schedule.isPaid) {
+    // Termin belum dibayar dari bulan yang sudah ditutup: realisasi pembayaran
+    // dicatat pada periode aktif berjalan, bukan memundurkan laporan bulan lalu.
+    if (isPeriodClosed(schedule.periodYear, schedule.periodMonth, closedPeriodKeys)) {
+      if (isPeriodClosed(currentYear, currentMonth, closedPeriodKeys)) {
+        throw new ConflictError(LOCKED_PERIOD_MESSAGE, {
+          scheduleId,
+          periodYear: currentYear,
+          periodMonth: currentMonth,
+        });
+      }
+
+      targetPeriodYear = currentYear;
+      targetPeriodMonth = currentMonth;
+    }
+  }
+
+  const updated = await withTransaction(async (tx) => {
+    const result = await tx.cashOutSchedule.update({
       where: { id: scheduleId },
       data: {
         isPaid: parsed.isPaid,
-        paidAt: parsed.isPaid ? (schedule.paidAt ?? new Date()) : null,
+        paidAt: parsed.isPaid
+          ? (schedule.paidAt ?? now)
+          : null,
+        ...(parsed.isPaid && !schedule.isPaid
+          ? {
+              periodYear: targetPeriodYear,
+              periodMonth: targetPeriodMonth,
+            }
+          : {}),
       },
     });
 
@@ -872,24 +969,34 @@ export async function setCashOutSchedulePaid(
         oldValue: {
           isPaid: schedule.isPaid,
           paidAt: schedule.paidAt?.toISOString() ?? null,
+          periodYear: schedule.periodYear,
+          periodMonth: schedule.periodMonth,
         },
         newValue: {
-          isPaid: updated.isPaid,
-          paidAt: updated.paidAt?.toISOString() ?? null,
+          isPaid: result.isPaid,
+          paidAt: result.paidAt?.toISOString() ?? null,
+          periodYear: result.periodYear,
+          periodMonth: result.periodMonth,
+          ...(targetPeriodYear !== schedule.periodYear ||
+          targetPeriodMonth !== schedule.periodMonth
+            ? { realizationShiftedToActivePeriod: true }
+            : {}),
         },
       },
       tx,
     );
+
+    return result;
   });
 
   return {
-    id: schedule.id,
-    paymentType: schedule.paymentType,
-    amount: decimalToMoneyString(schedule.amount),
-    isPaid: parsed.isPaid,
-    paidAt:
-      (parsed.isPaid ? (schedule.paidAt ?? new Date()) : null)?.toISOString() ??
-      null,
+    id: updated.id,
+    paymentType: updated.paymentType,
+    amount: decimalToMoneyString(updated.amount),
+    periodYear: updated.periodYear,
+    periodMonth: updated.periodMonth,
+    isPaid: updated.isPaid,
+    paidAt: updated.paidAt?.toISOString() ?? null,
   };
 }
 
@@ -1095,6 +1202,101 @@ export async function getPeriodSnapshot(
     createdBy: snapshot.createdById,
     createdAt: snapshot.createdAt.toISOString(),
     payload: snapshot.payloadJson,
+  };
+}
+
+export interface PeriodReopenDTO {
+  id: string;
+  projectId: string;
+  periodYear: number;
+  periodMonth: number;
+  reason: string;
+  reopenedBy: string;
+  reopenedAt: string;
+}
+
+/**
+ * Prosedur darurat buka kembali periode yang sudah ditutup (Snapshot).
+ * Hanya ADMIN dan DIREKSI yang diizinkan; alasan wajib diisi dan tercatat di
+ * ActivityLog. Payload snapshot lama tetap immutable (tidak diubah/dihapus).
+ */
+export async function reopenPeriod(
+  userId: string,
+  projectId: string,
+  input: ReopenPeriodInput,
+): Promise<PeriodReopenDTO> {
+  const access = await authorizeProjectAccess(
+    userId,
+    projectId,
+    ["ADMIN", "DIREKSI"],
+    { mode: "write", allowDireksiWrite: true },
+  );
+
+  // Prosedur darurat ini khusus role global ADMIN atau DIREKSI.
+  if (access.user.role !== "ADMIN" && access.user.role !== "DIREKSI") {
+    throw new ForbiddenError(
+      "Hanya ADMIN atau DIREKSI yang dapat membuka kembali periode tertutup.",
+      { role: access.user.role },
+    );
+  }
+
+  const parsed = reopenPeriodSchema.parse(input);
+
+  const reopened = await withTransaction(async (tx) => {
+    const closedPeriodKeys = await getClosedPeriodKeys(projectId, tx);
+
+    if (!isPeriodClosed(parsed.periodYear, parsed.periodMonth, closedPeriodKeys)) {
+      throw new ConflictError(
+        "Periode yang dipilih tidak sedang ditutup (tidak ada Snapshot aktif).",
+        { periodYear: parsed.periodYear, periodMonth: parsed.periodMonth },
+      );
+    }
+
+    const created = await tx.periodReopen.create({
+      data: {
+        projectId,
+        periodYear: parsed.periodYear,
+        periodMonth: parsed.periodMonth,
+        reason: parsed.reason,
+        reopenedById: userId,
+      },
+    });
+
+    await logActivity(
+      {
+        userId,
+        action: "CREATE",
+        entityName: "PeriodReopen",
+        entityId: created.id,
+        oldValue: {
+          projectId,
+          periodKey: periodLockKey(parsed.periodYear, parsed.periodMonth),
+          status: "CLOSED",
+        },
+        newValue: {
+          projectId,
+          periodYear: created.periodYear,
+          periodMonth: created.periodMonth,
+          periodKey: periodLockKey(created.periodYear, created.periodMonth),
+          reason: created.reason,
+          reopenedByRole: access.user.role,
+          status: "OPEN",
+        },
+      },
+      tx,
+    );
+
+    return created;
+  });
+
+  return {
+    id: reopened.id,
+    projectId: reopened.projectId,
+    periodYear: reopened.periodYear,
+    periodMonth: reopened.periodMonth,
+    reason: reopened.reason,
+    reopenedBy: reopened.reopenedById,
+    reopenedAt: reopened.reopenedAt.toISOString(),
   };
 }
 
