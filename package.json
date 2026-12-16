@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "build:seed": "esbuild prisma/seed.ts --bundle --platform=node --target=node20 --format=cjs --outfile=prisma/seed.js --external:@prisma/client --external:bcryptjs --external:decimal.js --external:date-fns",
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
@@ -44,6 +45,7 @@
     "@types/node": "^24.19.5",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "esbuild": "^0.28.2",
     "eslint": "^10",
     "eslint-config-next": "16.5.1",
     "jsdom": "^31.3.0",

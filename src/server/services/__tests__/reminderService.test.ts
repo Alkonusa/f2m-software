@@ -1,0 +1,347 @@
+import { Prisma } from '@prisma/client';
+import { describe, expect, it } from 'vitest';
+
+import type { DbClient } from '../../db';
+import {
+  buildOverdueReminderPlan,
+  computeOverdueCycle,
+  dispatchOverduePaymentReminders,
+  markAllNotificationsRead,
+  markNotificationRead,
+} from '../reminderService';
+
+const PROJECT = {
+  projectId: 'project-1',
+  projectCode: 'F2M-001',
+  projectName: 'Proyek Gedung X',
+};
+
+function scheduleRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'schedule-pelunasan',
+    purchaseOrderItemId: 'po-1',
+    paymentType: 'PELUNASAN',
+    dueDate: new Date(Date.UTC(2026, 5, 1)),
+    amount: new Prisma.Decimal('10000000.00'),
+    isPaid: false,
+    purchaseOrderItem: {
+      id: 'po-1',
+      poNumber: 'PO-001',
+      budgetItem: {
+        projectId: PROJECT.projectId,
+        project: {
+          id: PROJECT.projectId,
+          code: PROJECT.projectCode,
+          name: PROJECT.projectName,
+        },
+      },
+    },
+    ...overrides,
+  };
+}
+
+interface FakeNotification {
+  id: string;
+  userId: string;
+  projectId: string;
+  purchaseOrderId: string;
+  installmentType: string;
+  overdueCycle: number;
+  title: string;
+  message: string;
+  dueDate: Date;
+  amount: Prisma.Decimal;
+  isRead: boolean;
+  createdAt: Date;
+}
+
+function createFakeClient(rows: ReturnType<typeof scheduleRow>[]) {
+  const notifications: FakeNotification[] = [];
+  let createCalls = 0;
+
+  const client = {
+    cashOutSchedule: {
+      findMany: async ({ where }: { where?: { isPaid?: boolean } }) => {
+        let result = rows;
+
+        if (where?.isPaid === false) {
+          result = result.filter((row) => !row.isPaid);
+        }
+
+        return result;
+      },
+    },
+    projectMember: {
+      findMany: async () => [
+        {
+          projectId: PROJECT.projectId,
+          userId: 'user-keuangan',
+          user: { name: 'Staf Keuangan' },
+        },
+      ],
+    },
+    notification: {
+      findMany: async ({
+        where,
+      }: {
+        where: { userId: { in: string[] }; purchaseOrderId: { in: string[] } };
+      }) =>
+        notifications.filter(
+          (row) =>
+            where.userId.in.includes(row.userId) &&
+            where.purchaseOrderId.in.includes(row.purchaseOrderId),
+        ),
+      create: async ({
+        data,
+      }: {
+        data: Omit<FakeNotification, 'id' | 'isRead' | 'createdAt'>;
+      }) => {
+        createCalls += 1;
+        const record: FakeNotification = {
+          id: `notification-${createCalls}`,
+          isRead: false,
+          createdAt: new Date('2026-06-15T01:00:00.000Z'),
+          ...data,
+        };
+        notifications.push(record);
+
+        return { id: record.id, createdAt: record.createdAt, isRead: record.isRead };
+      },
+      updateMany: async ({
+        where,
+        data,
+      }: {
+        where: { userId: string; isRead: boolean };
+        data: { isRead: boolean };
+      }) => {
+        let count = 0;
+
+        for (const row of notifications) {
+          if (row.userId === where.userId && row.isRead === where.isRead) {
+            row.isRead = data.isRead;
+            count += 1;
+          }
+        }
+
+        return { count };
+      },
+      findUnique: async ({ where }: { where: { id: string } }) =>
+        notifications.find((row) => row.id === where.id) ?? null,
+      update: async ({
+        where,
+        data,
+      }: {
+        where: { id: string };
+        data: { isRead: boolean };
+      }) => {
+        const row = notifications.find((entry) => entry.id === where.id);
+
+        if (row) {
+          row.isRead = data.isRead;
+        }
+
+        return row;
+      },
+      count: async () => notifications.filter((row) => !row.isRead).length,
+    },
+  };
+
+  return { client, notifications };
+}
+
+function atWibDate(year: number, month: number, day: number): Date {
+  // 10:00 WIB = 03:00 UTC
+  return new Date(Date.UTC(year, month - 1, day, 3, 0, 0));
+}
+
+describe('computeOverdueCycle', () => {
+  it('belum 14 hari tidak dianggap terlambat', () => {
+    const info = computeOverdueCycle(
+      new Date(Date.UTC(2026, 5, 1)),
+      atWibDate(2026, 6, 14),
+    );
+
+    expect(info.daysOverdue).toBe(13);
+    expect(info.overdueCycle).toBe(0);
+  });
+
+  it('tepat 14 hari masuk siklus 1 dan hari ke-28 masuk siklus 2', () => {
+    expect(
+      computeOverdueCycle(new Date(Date.UTC(2026, 5, 1)), atWibDate(2026, 6, 15)),
+    ).toEqual({ daysOverdue: 14, overdueCycle: 1 });
+
+    expect(
+      computeOverdueCycle(new Date(Date.UTC(2026, 5, 1)), atWibDate(2026, 6, 29)),
+    ).toEqual({ daysOverdue: 28, overdueCycle: 2 });
+  });
+});
+
+describe('buildOverdueReminderPlan', () => {
+  const recipients = [
+    {
+      projectId: PROJECT.projectId,
+      userId: 'user-keuangan',
+      userName: 'Staf Keuangan',
+    },
+  ];
+
+  const baseSchedule = {
+    scheduleId: 'schedule-pelunasan',
+    purchaseOrderId: 'po-1',
+    poNumber: 'PO-001',
+    ...PROJECT,
+    installmentType: 'PELUNASAN' as const,
+    dueDate: new Date(Date.UTC(2026, 5, 1)),
+    amount: '10000000.00',
+    isPaid: false,
+  };
+
+  it('tidak membuat rencana sebelum 14 hari', () => {
+    const plan = buildOverdueReminderPlan({
+      schedules: [baseSchedule],
+      recipients,
+      now: atWibDate(2026, 6, 14),
+    });
+
+    expect(plan).toEqual([]);
+  });
+
+  it('membuat rencana siklus 1 pada hari ke-14 untuk divisi Keuangan', () => {
+    const plan = buildOverdueReminderPlan({
+      schedules: [baseSchedule],
+      recipients,
+      now: atWibDate(2026, 6, 15),
+    });
+
+    expect(plan).toHaveLength(1);
+    expect(plan[0]).toMatchObject({
+      userId: 'user-keuangan',
+      installmentType: 'PELUNASAN',
+      overdueCycle: 1,
+      daysOverdue: 14,
+      projectName: PROJECT.projectName,
+      poNumber: 'PO-001',
+    });
+    expect(plan[0].title).toContain('Siklus #1');
+    expect(plan[0].message).toContain('Jatuh Tempo Lewat 14 Hari');
+    expect(plan[0].message).toContain('PO-001');
+    expect(plan[0].message).toContain('belum dibayar');
+  });
+
+  it('membuat rencana siklus 2 pada hari ke-28', () => {
+    const plan = buildOverdueReminderPlan({
+      schedules: [baseSchedule],
+      recipients,
+      now: atWibDate(2026, 6, 29),
+    });
+
+    expect(plan[0]).toMatchObject({ overdueCycle: 2, daysOverdue: 28 });
+    expect(plan[0].title).toContain('Siklus #2');
+  });
+
+  it('tidak membuat rencana bila jadwal sudah dibayar', () => {
+    const plan = buildOverdueReminderPlan({
+      schedules: [{ ...baseSchedule, isPaid: true }],
+      recipients,
+      now: atWibDate(2026, 6, 15),
+    });
+
+    expect(plan).toEqual([]);
+  });
+});
+
+describe('dispatchOverduePaymentReminders', () => {
+  it('membuat notifikasi siklus 1 pada hari ke-14', async () => {
+    const { client, notifications } = createFakeClient([scheduleRow()]);
+
+    const result = await dispatchOverduePaymentReminders({
+      now: atWibDate(2026, 6, 15),
+      client: client as unknown as DbClient,
+    });
+
+    expect(result.remindersCreated).toBe(1);
+    expect(result.overdueSchedules).toBe(1);
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0]).toMatchObject({
+      userId: 'user-keuangan',
+      purchaseOrderId: 'po-1',
+      installmentType: 'PELUNASAN',
+      overdueCycle: 1,
+    });
+  });
+
+  it('tidak membuat notifikasi pada hari ke-13', async () => {
+    const { client, notifications } = createFakeClient([scheduleRow()]);
+
+    const result = await dispatchOverduePaymentReminders({
+      now: atWibDate(2026, 6, 14),
+      client: client as unknown as DbClient,
+    });
+
+    expect(result.remindersCreated).toBe(0);
+    expect(notifications).toHaveLength(0);
+  });
+
+  it('membuat siklus 2 pada hari ke-28 dan tidak menduplikasi siklus 1 saat dipanggil ulang hari ke-15', async () => {
+    const { client, notifications } = createFakeClient([scheduleRow()]);
+
+    const first = await dispatchOverduePaymentReminders({
+      now: atWibDate(2026, 6, 15),
+      client: client as unknown as DbClient,
+    });
+    const repeated = await dispatchOverduePaymentReminders({
+      now: atWibDate(2026, 6, 16),
+      client: client as unknown as DbClient,
+    });
+    const nextCycle = await dispatchOverduePaymentReminders({
+      now: atWibDate(2026, 6, 29),
+      client: client as unknown as DbClient,
+    });
+
+    expect(first.remindersCreated).toBe(1);
+    expect(repeated.remindersCreated).toBe(0);
+    expect(nextCycle.remindersCreated).toBe(1);
+    expect(notifications.map((row) => row.overdueCycle).sort()).toEqual([1, 2]);
+  });
+
+  it('berhenti mengirim pengingat saat jadwal sudah lunas', async () => {
+    const { client, notifications } = createFakeClient([
+      scheduleRow({ isPaid: true }),
+    ]);
+
+    const result = await dispatchOverduePaymentReminders({
+      now: atWibDate(2026, 6, 29),
+      client: client as unknown as DbClient,
+    });
+
+    expect(result.remindersCreated).toBe(0);
+    expect(notifications).toHaveLength(0);
+  });
+});
+
+describe('markNotificationRead', () => {
+  it('menandai notifikasi milik user sendiri dan menolak notifikasi user lain', async () => {
+    const { client } = createFakeClient([scheduleRow()]);
+
+    await dispatchOverduePaymentReminders({
+      now: atWibDate(2026, 6, 15),
+      client: client as unknown as DbClient,
+    });
+
+    const own = await markNotificationRead('user-keuangan', 'notification-1', {
+      client: client as unknown as DbClient,
+    });
+    expect(own).toEqual({ id: 'notification-1', isRead: true });
+
+    await expect(
+      markNotificationRead('user-lain', 'notification-1', {
+        client: client as unknown as DbClient,
+      }),
+    ).rejects.toThrow('Notifikasi ini bukan milik Anda.');
+
+    const all = await markAllNotificationsRead('user-keuangan', {
+      client: client as unknown as DbClient,
+    });
+    expect(all.updated).toBe(0);
+  });
+});

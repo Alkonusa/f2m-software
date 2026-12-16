@@ -112,7 +112,8 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 - **Tombol Export Excel:** wajib `type="button"`, memakai state loading + guard klik ganda, mengunduh blob via `fetch`, menampilkan toast sukses, dan toast error bila gagal (tanpa mengunci tombol lain).
 - **RBAC navigasi:** link **Kelola Anggota** dan **Activity Log** hanya dirender untuk `ADMIN`; role lain tidak melihatnya. Penegakan otorisasi tetap wajib di API/Server Action.
 - **Suite pengujian tombol & umpan balik:** lihat `docs/TESTING_BUTTONS_UI.md` dan `docs/AUDIT_ERROR_FEEDBACK.md`. Jalankan `npx vitest run` (semua), `npx vitest run src/components` (komponen jsdom), `npx tsc --noEmit`, dan `npx next build`.
-- **Status verifikasi 2026-12-16:** `npx vitest run` 26 file / 253 test lulus; `npx tsc --noEmit` lulus; `npx next build` sukses.
+- **Grafik Cash Flow proyek (Ditambahkan 2026-12-16):** gunakan `ProjectCashFlowChartCard` + `buildProjectCashFlowChartData` di `src/components/projects/project-cash-flow-chart.tsx`. Grafik **wajib** diturunkan dari DTO `cashFlow` yang sama dengan matriks (`months`, `items[].periods[].isPaid`, `closedPeriods`, `hasDeficitAlert`) — dilarang menghitung ulang arus kas di klien. Tab Cash Flow menampilkan grafik **Live Workspace** yang dapat disembunyikan (`Sembunyikan/Tampilkan Grafik`, `type="button"`); modal Snapshot menampilkan grafik **Snapshot** dari payload beku. Payload `PeriodSnapshot` baru membekukan `items` dan `closedPeriods`; snapshot lama tetap dirender memakai nilai rencana tanpa mengarang realisasi. Rincian ada di `docs/PROJECT_CASH_FLOW_CHART.md`.
+- **Status verifikasi 2026-12-16:** `npx vitest run` 29 file / 278 test lulus; `npx tsc --noEmit` lulus; `npx next build` sukses.
 
 ### Dokumentasi Wajib (Setelah Selesai Eksekusi)
 
@@ -121,3 +122,36 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
   2. Aturan terbaru (misalnya aturan RBAC, governance snapshot/tutup periode, standar `Button`, atau cara menjalankan suite unit test `npx vitest run`).
   3. Status verifikasi (`tsc`, `vitest`, dan `next build`) per tanggal pengerjaan.
 - Tampilkan ringkasan dokumentasi yang diperbarui di akhir jawaban Anda.
+
+## 7. Pengingat Jatuh Tempo Pembayaran (Ditambahkan 2026-12-16)
+
+- **Tujuan:** notifikasi in-app untuk divisi `KEUANGAN` saat jadwal DP/Pelunasan PO terlambat ≥ 14 hari, berulang setiap 2 minggu; `ADMIN` memantau seluruh notifikasi.
+- **Skema:** model `Notification` (`prisma/schema.prisma`) dengan unique `@@unique([userId, purchaseOrderId, installmentType, overdueCycle])` sebagai penjamin anti-duplikasi. Diterapkan via `npx prisma db push` + `npx prisma generate`.
+- **Perhitungan (WIB):** `daysOverdue = floor((todayWIB - dueDateWIB) / 86400000)`; `overdueCycle = floor(daysOverdue / 14)` jika `daysOverdue >= 14`, selain itu `0`. Hari 14–27 = siklus 1, 28–41 = siklus 2, dst. Hanya jadwal `isPaid = false` yang dipindai.
+- **Penerima:** `ProjectMember` dengan `projectRole = KEUANGAN` atau role global `KEUANGAN`, user aktif. `ADMIN` tidak dibuatkan notifikasi; ia melihat semua lewat mode monitoring.
+- **Service:** `src/server/services/reminderService.ts` — `buildOverdueReminderPlan()` (murni, teruji), `dispatchOverduePaymentReminders()` (idempoten, menangani race `P2002`), `listNotifications()`, `markNotificationRead()`, `markAllNotificationsRead()`, `syncRemindersForUser()`, serta `ReminderDeliveryAdapter` untuk Email/WhatsApp di masa depan.
+- **Endpoint:** `GET/POST /api/cron/overdue-reminders` (header `x-cron-secret` = `CRON_SECRET`, atau sesi `ADMIN`); `GET /api/notifications`; `PATCH /api/notifications/[id]/read`; `POST /api/notifications/read-all`; `POST /api/notifications/sync` (khusus `KEUANGAN`). Route handler notifikasi wajib memakai `toErrorResponse(error, { route, method, userId })`.
+- **Fallback tanpa cron:** `NotificationBell` menjalankan sync maksimal **1x per hari per sesi** (sessionStorage, tanggal WIB) saat `KEUANGAN` membuka aplikasi. Unique constraint tetap menjadi pengaman terakhir.
+- **UI:** lonceng di `AppHeader` hanya untuk `KEUANGAN`/`ADMIN`; badge `unreadCount`, panel rincian (proyek, PO, termin, jatuh tempo, lama terlambat, nominal), klik item → tandai dibaca + arahkan ke `/projects/[id]`, tombol **Tandai Semua Dibaca**, toast sukses/gagal. `ADMIN` bersifat read-only (tidak mengubah status milik KEUANGAN).
+- **Konfigurasi:** isi `CRON_SECRET` di `.env`/`.env.example`; `docker-compose.yml` meneruskan variabel tersebut ke container `app`. Jadwalkan pukul 08:00 WIB (01:00 UTC) memakai cron Linux/Docker sidecar.
+- **Verifikasi 2026-12-16:** `npx tsc --noEmit` lulus; `npx vitest run` 29 file / 278 test lulus; `npx next build` sukses. Rincian: `docs/PAYMENT_REMINDER_NOTIFICATIONS.md`.
+
+## 8. Deployment Docker & Seeder Produksi (Ditambahkan 2026-12-16)
+
+- **Startup container:** `prisma db push --skip-generate` → `node prisma/seed.js` → `exec node server.js`. `db push` dipakai karena `prisma/migrations` belum memuat seluruh model aktual (mis. `notifications`); perintah ini menambah tabel/kolom tanpa menghapus data lama.
+- **Versi Prisma:** `prisma` CLI dan `@prisma/client` adalah dependency produksi dari `package-lock.json` yang sama; Dockerfile memakai `./node_modules/.bin/prisma` (bukan `npx` yang bisa mengunduh versi lain).
+- **Kompilasi seeder:** stage `builder` menjalankan `esbuild prisma/seed.ts` → `prisma/seed.js` (CJS, bundle engine internal, dependensi runtime eksternal). Hasilnya disalin ke stage `runner`; `tsx` tidak dibutuhkan di produksi. Script lokal: `npm run build:seed`.
+- **Mode seeder:** `NODE_ENV=production` hanya `upsert` akun ADMIN awal; mode lain menjalankan seed demo lengkap dan tetap idempoten.
+- **Variabel admin:** `ADMIN_USERNAME`, `ADMIN_EMAIL`, `ADMIN_NAME`, `ADMIN_PASSWORD` (wajib, minimal 8 karakter), `ADMIN_RESET_PASSWORD` (`true` untuk menimpa password hash saat startup). Lihat `.env.example` dan `docker-compose.yml`.
+- **Docker Hub:** `docker build -t <user>/f2m-mos-cashflow:latest .` lalu `docker push ...`; jalankan via `docker compose up -d`.
+- **Verifikasi 2026-12-16:** seed produksi 2× sukses (idempoten); seed demo pada schema sementara sukses (CQ = 0); `docker build` sukses dan smoke test container (`db push` + seed admin + server, `GET /login` → 200) sukses; `npx tsc --noEmit` lulus; `npx vitest run` 29 file / 278 test lulus; `npx next build` sukses. Rincian: `docs/DEPLOYMENT.md`.
+
+## 9. Audit Environment Deployment (Ditambahkan 2026-12-16)
+
+- **Rahasia tidak boleh masuk image:** `.env`, `.env.*` (kecuali `.env.example`), `*.pem/key/p12/pfx/jks`, `id_rsa*`, `.npmrc`, `.netrc`, `secrets/`, dan `credentials*` ada di `.gitignore` dan `.dockerignore`.
+- **Satu sumber konfigurasi:** salin `.env.example` → `.env` sebelum `docker compose up`. Service `app` memakai `env_file: .env`; `DATABASE_URL` di-override ke service internal `db:5432` tanpa password hardcoded.
+- **Validasi fail-fast compose:** `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `AUTH_SECRET`, dan `ADMIN_PASSWORD` wajib diisi; compose berhenti dengan pesan jelas bila kosong.
+- **Password database:** karena dirangkai ke `DATABASE_URL`, gunakan karakter URL-safe atau percent-encoding pada `POSTGRES_PASSWORD`.
+- **Tanpa `NEXT_PUBLIC_*`:** tidak ada env yang di-inline ke bundle client; seluruh konfigurasi dibaca server-side saat runtime.
+- **Dokumentasi variabel:** seluruh `process.env.*` aplikasi/seeder tercatat di `.env.example` dan tabel audit `docs/DEPLOYMENT.md` (termasuk `ALLOWED_DEV_ORIGINS` dan `DUMP_FILE` khusus dev).
+- **Verifikasi 2026-12-16:** `docker compose --env-file .env.example config` valid; `npx tsc --noEmit` lulus; `npx vitest run` 29 file / 278 test lulus; `npx next build` sukses. Rincian: `docs/DEPLOYMENT.md`.

@@ -21,10 +21,12 @@ import {
   decimalToString,
 } from "../serializers";
 import {
+  approveProgressSchema,
   createSnapshotSchema,
   reopenPeriodSchema,
   saveProgressPlansSchema,
   setCashOutPaidSchema,
+  type ApproveProgressInput,
   type CreateSnapshotInput,
   type ReopenPeriodInput,
   type SaveProgressPlansInput,
@@ -44,6 +46,8 @@ import {
 } from "../../core/engine";
 import { formatDatabaseDate } from "../validation/dates";
 import {
+  APPROVED_PROGRESS_MESSAGE,
+  CLOSED_PROGRESS_MESSAGE,
   getClosedPeriodKeys,
   isPeriodClosed,
   isScheduleLocked,
@@ -67,6 +71,11 @@ export interface CashFlowContractMonthDTO {
   periodYear: number;
   periodMonth: number;
   cumulativeProgress: string | null;
+  /** Realisasi progres yang sudah divalidasi & dikunci Keuangan. */
+  isApproved: boolean;
+  approvedAt: string | null;
+  approvedById: string | null;
+  approvedByName: string | null;
   deltaProgress: string;
   dpInitialAmount: string;
   grossProgressAmount: string;
@@ -230,6 +239,7 @@ export async function computeProjectCashFlow(
         include: {
           progressPlans: {
             orderBy: [{ periodYear: "asc" }, { periodMonth: "asc" }],
+            include: { approvedBy: { select: { id: true, name: true } } },
           },
         },
       },
@@ -504,21 +514,33 @@ export async function computeProjectCashFlow(
                 periodMonth: source.dpPaymentMonth,
               }
             : null,
-        months: contract.months.map((month) => ({
-          periodYear: month.periodYear,
-          periodMonth: month.periodMonth,
-          cumulativeProgress:
-            month.cumulativeProgress === null
-              ? null
-              : decimalToPercentString(month.cumulativeProgress),
-          deltaProgress: decimalToPercentString(month.deltaProgress),
-          dpInitialAmount: decimalToMoneyString(month.dpInitialAmount),
-          grossProgressAmount: decimalToMoneyString(month.grossProgressAmount),
-          dpRecoveryAmount: decimalToMoneyString(month.dpRecoveryAmount),
-          retentionAmount: decimalToMoneyString(month.retentionAmount),
-          netProgressAmount: decimalToMoneyString(month.netProgressAmount),
-          totalCashIn: decimalToMoneyString(month.totalCashIn),
-        })),
+        months: contract.months.map((month) => {
+          const plan = source?.progressPlans.find(
+            (candidate) =>
+              candidate.periodYear === month.periodYear &&
+              candidate.periodMonth === month.periodMonth,
+          );
+
+          return {
+            periodYear: month.periodYear,
+            periodMonth: month.periodMonth,
+            cumulativeProgress:
+              month.cumulativeProgress === null
+                ? null
+                : decimalToPercentString(month.cumulativeProgress),
+            isApproved: plan?.isApproved === true,
+            approvedAt: plan?.approvedAt?.toISOString() ?? null,
+            approvedById: plan?.approvedById ?? null,
+            approvedByName: plan?.approvedBy?.name ?? null,
+            deltaProgress: decimalToPercentString(month.deltaProgress),
+            dpInitialAmount: decimalToMoneyString(month.dpInitialAmount),
+            grossProgressAmount: decimalToMoneyString(month.grossProgressAmount),
+            dpRecoveryAmount: decimalToMoneyString(month.dpRecoveryAmount),
+            retentionAmount: decimalToMoneyString(month.retentionAmount),
+            netProgressAmount: decimalToMoneyString(month.netProgressAmount),
+            totalCashIn: decimalToMoneyString(month.totalCashIn),
+          };
+        }),
       };
     }),
     items: budgets.flatMap((budget) =>
@@ -720,6 +742,77 @@ export async function saveMonthlyProgressPlans(
     ),
   );
 
+  const payloadByKey = new Map(
+    parsed.plans.map((plan) => [
+      `${plan.periodYear}-${String(plan.periodMonth).padStart(2, "0")}`,
+      plan,
+    ]),
+  );
+
+  const closedPeriodKeys = await getClosedPeriodKeys(projectId);
+  const existingByKey = new Map(
+    existingPlans.map((plan) => [
+      `${plan.periodYear}-${String(plan.periodMonth).padStart(2, "0")}`,
+      plan,
+    ]),
+  );
+
+  // Governance: bulan yang sudah di-approve Keuangan atau berada di periode
+  // tertutup (Snapshot) bersifat immutable. Hanya nilai yang persis sama
+  // (tidak berubah) yang boleh ikut dikirim ulang oleh form.
+  for (const existing of existingPlans) {
+    const key = `${existing.periodYear}-${String(existing.periodMonth).padStart(2, "0")}`;
+    const incoming = payloadByKey.get(key);
+    const unchanged =
+      incoming !== undefined &&
+      new Decimal(incoming.cumulativeProgress).eq(existing.cumulativeProgress);
+
+    if (existing.isApproved && !unchanged) {
+      throw new ConflictError(APPROVED_PROGRESS_MESSAGE, {
+        contractId: parsed.contractId,
+        periodYear: existing.periodYear,
+        periodMonth: existing.periodMonth,
+        isApproved: true,
+      });
+    }
+
+    if (
+      isPeriodClosed(
+        existing.periodYear,
+        existing.periodMonth,
+        closedPeriodKeys,
+      ) &&
+      !unchanged
+    ) {
+      throw new ConflictError(CLOSED_PROGRESS_MESSAGE, {
+        contractId: parsed.contractId,
+        periodYear: existing.periodYear,
+        periodMonth: existing.periodMonth,
+        isClosedPeriod: true,
+      });
+    }
+  }
+
+  // Bulan baru yang belum punya baris progres tetap tidak boleh dibuat pada
+  // periode yang sudah ditutup.
+  for (const plan of parsed.plans) {
+    if (
+      isPeriodClosed(plan.periodYear, plan.periodMonth, closedPeriodKeys) &&
+      !existingPlans.some(
+        (existing) =>
+          existing.periodYear === plan.periodYear &&
+          existing.periodMonth === plan.periodMonth,
+      )
+    ) {
+      throw new ConflictError(CLOSED_PROGRESS_MESSAGE, {
+        contractId: parsed.contractId,
+        periodYear: plan.periodYear,
+        periodMonth: plan.periodMonth,
+        isClosedPeriod: true,
+      });
+    }
+  }
+
   const mergedPlans = new Map<
     string,
     { periodYear: number; periodMonth: number; cumulativeProgress: string }
@@ -788,6 +881,25 @@ export async function saveMonthlyProgressPlans(
     }
 
     for (const plan of parsed.plans) {
+      const existing = existingByKey.get(
+        `${plan.periodYear}-${String(plan.periodMonth).padStart(2, "0")}`,
+      );
+
+      // Jangan menyentuh baris yang sudah terkunci (approved / periode ditutup)
+      // dan nilainya tidak berubah.
+      if (
+        existing &&
+        (existing.isApproved ||
+          isPeriodClosed(
+            existing.periodYear,
+            existing.periodMonth,
+            closedPeriodKeys,
+          )) &&
+        new Decimal(plan.cumulativeProgress).eq(existing.cumulativeProgress)
+      ) {
+        continue;
+      }
+
       await tx.monthlyProgressPlan.upsert({
         where: {
           contractId_periodYear_periodMonth: {
@@ -853,6 +965,160 @@ export async function saveMonthlyProgressPlans(
       periodMonth: sorted[sorted.length - 1].periodMonth,
     },
     finalCumulativeProgress: sorted[sorted.length - 1].cumulativeProgress,
+  };
+}
+
+export interface ApproveProgressResult {
+  contractId: string;
+  contractName: string;
+  periodYear: number;
+  periodMonth: number;
+  cumulativeProgress: string;
+  isApproved: true;
+  approvedAt: string;
+  approvedById: string;
+  approvedByName: string;
+  /** True bila bulan tersebut memang sudah di-approve sebelumnya (idempoten). */
+  alreadyApproved: boolean;
+}
+
+/**
+ * Approval realisasi progres kumulatif satu bulan oleh `KEUANGAN`/`ADMIN`.
+ *
+ * - Hanya boleh dijalankan role KEUANGAN/ADMIN (403 untuk role lain).
+ * - Bulan wajib sudah memiliki nilai progres 0–100.
+ * - Bersifat sekali jalan: approval berulang mengembalikan data yang sama
+ *   tanpa mengubah jejak approval (`alreadyApproved = true`).
+ * - Setiap approval pertama dicatat pada `ActivityLog`.
+ */
+export async function approveMonthlyProgress(
+  userId: string,
+  projectId: string,
+  input: ApproveProgressInput,
+): Promise<ApproveProgressResult> {
+  const access = await authorizeProjectAccess(
+    userId,
+    projectId,
+    ["ADMIN", "KEUANGAN"],
+    { mode: "write" },
+  );
+  const parsed = approveProgressSchema.parse(input);
+
+  const contract = await db.contract.findFirst({
+    where: { id: parsed.contractId, projectId },
+    select: { id: true, name: true },
+  });
+
+  if (!contract) {
+    throw new NotFoundError("Kontrak tidak ditemukan pada proyek ini.");
+  }
+
+  const closedPeriodKeys = await getClosedPeriodKeys(projectId);
+
+  if (
+    isPeriodClosed(parsed.periodYear, parsed.periodMonth, closedPeriodKeys)
+  ) {
+    throw new ConflictError(CLOSED_PROGRESS_MESSAGE, {
+      contractId: parsed.contractId,
+      periodYear: parsed.periodYear,
+      periodMonth: parsed.periodMonth,
+      isClosedPeriod: true,
+    });
+  }
+
+  const plan = await db.monthlyProgressPlan.findUnique({
+    where: {
+      contractId_periodYear_periodMonth: {
+        contractId: parsed.contractId,
+        periodYear: parsed.periodYear,
+        periodMonth: parsed.periodMonth,
+      },
+    },
+    include: { approvedBy: { select: { id: true, name: true } } },
+  });
+
+  const periodText = `${parsed.periodYear}-${String(parsed.periodMonth).padStart(2, "0")}`;
+
+  if (!plan) {
+    throw new ValidationError(
+      `Progres bulan ${periodText} belum memiliki nilai. Isi rencana progres terlebih dahulu sebelum di-approve.`,
+    );
+  }
+
+  if (plan.cumulativeProgress.lt(0) || plan.cumulativeProgress.gt(100)) {
+    throw new ValidationError(
+      `Progres bulan ${periodText} harus berada pada rentang 0–100%.`,
+    );
+  }
+
+  if (plan.isApproved) {
+    return {
+      contractId: contract.id,
+      contractName: contract.name,
+      periodYear: plan.periodYear,
+      periodMonth: plan.periodMonth,
+      cumulativeProgress: decimalToPercentString(plan.cumulativeProgress),
+      isApproved: true,
+      approvedAt: (plan.approvedAt ?? plan.updatedAt).toISOString(),
+      approvedById: plan.approvedById ?? access.user.id,
+      approvedByName: plan.approvedBy?.name ?? access.user.name,
+      alreadyApproved: true,
+    };
+  }
+
+  const approvedAt = new Date();
+
+  const updated = await withTransaction(async (tx) => {
+    const result = await tx.monthlyProgressPlan.update({
+      where: { id: plan.id },
+      data: {
+        isApproved: true,
+        approvedAt,
+        approvedById: access.user.id,
+      },
+      include: { approvedBy: { select: { id: true, name: true } } },
+    });
+
+    await logActivity(
+      {
+        userId,
+        action: "UPDATE",
+        entityName: "MonthlyProgressPlan",
+        entityId: plan.id,
+        oldValue: {
+          contractId: contract.id,
+          periodYear: plan.periodYear,
+          periodMonth: plan.periodMonth,
+          cumulativeProgress: decimalToString(plan.cumulativeProgress),
+          isApproved: false,
+        },
+        newValue: {
+          contractId: contract.id,
+          periodYear: result.periodYear,
+          periodMonth: result.periodMonth,
+          cumulativeProgress: decimalToString(result.cumulativeProgress),
+          isApproved: true,
+          approvedAt: approvedAt.toISOString(),
+          approvedById: access.user.id,
+        },
+      },
+      tx,
+    );
+
+    return result;
+  });
+
+  return {
+    contractId: contract.id,
+    contractName: contract.name,
+    periodYear: updated.periodYear,
+    periodMonth: updated.periodMonth,
+    cumulativeProgress: decimalToPercentString(updated.cumulativeProgress),
+    isApproved: true,
+    approvedAt: (updated.approvedAt ?? approvedAt).toISOString(),
+    approvedById: updated.approvedById ?? access.user.id,
+    approvedByName: updated.approvedBy?.name ?? access.user.name,
+    alreadyApproved: false,
   };
 }
 
@@ -1076,6 +1342,8 @@ export async function createPeriodSnapshot(
     months: cashFlow.months,
     totals: cashFlow.totals,
     contracts: cashFlow.contracts,
+    items: cashFlow.items,
+    closedPeriods: cashFlow.closedPeriods,
     procurement,
     reconciliation: cashFlow.reconciliation,
     liquidity: {

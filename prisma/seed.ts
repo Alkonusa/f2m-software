@@ -16,9 +16,20 @@ import {
 
 const prisma = new PrismaClient();
 
-const DEMO_PASSWORD = 'f2m12345';
-const BCRYPT_COST = 10;
+const DEMO_PASSWORD = process.env.DEMO_ACCOUNT_PASSWORD?.trim() || 'f2m12345';
+const BCRYPT_COST = resolveBcryptCost();
 const PROJECT_CODE = 'F2M-FMR-001';
+
+const ADMIN_USERNAME = process.env.ADMIN_USERNAME?.trim() || 'admin';
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL?.trim() || 'admin@f2m.co.id';
+const ADMIN_NAME = process.env.ADMIN_NAME?.trim() || 'Administrator Sistem';
+
+function resolveBcryptCost(): number {
+  const raw = process.env.BCRYPT_COST?.trim();
+  const parsed = raw === undefined || raw === '' ? Number.NaN : Number.parseInt(raw, 10);
+
+  return Number.isInteger(parsed) && parsed >= 8 && parsed <= 15 ? parsed : 10;
+}
 
 const LEAD_TIMES: LeadTimeSettings = {
   approvalLeadDays: 20,
@@ -288,7 +299,59 @@ function money(value: Decimal | string): string {
   return new Decimal(value).toFixed(2);
 }
 
+/**
+ * Mode produksi: hanya menyiapkan akun ADMIN awal.
+ *
+ * `upsert` menjaga seeder idempoten. Password hanya di-set saat akun dibuat
+ * (atau saat `ADMIN_RESET_PASSWORD=true`) agar perubahan password dari UI tidak
+ * tertimpa setiap container restart.
+ */
+async function seedProductionAdmin(): Promise<void> {
+  const plainPassword = process.env.ADMIN_PASSWORD ?? process.env.DEMO_ACCOUNT_PASSWORD ?? '';
+
+  if (plainPassword.length < 8) {
+    throw new Error(
+      'ADMIN_PASSWORD wajib diisi minimal 8 karakter pada NODE_ENV=production (atau gunakan DEMO_ACCOUNT_PASSWORD).',
+    );
+  }
+
+  const passwordHash = await hash(plainPassword, BCRYPT_COST);
+  const resetPassword = process.env.ADMIN_RESET_PASSWORD?.trim().toLowerCase() === 'true';
+
+  const admin = await prisma.user.upsert({
+    where: { username: ADMIN_USERNAME },
+    create: {
+      username: ADMIN_USERNAME,
+      email: ADMIN_EMAIL,
+      name: ADMIN_NAME,
+      passwordHash,
+      role: 'ADMIN',
+      isActive: true,
+    },
+    update: {
+      email: ADMIN_EMAIL,
+      name: ADMIN_NAME,
+      role: 'ADMIN',
+      isActive: true,
+      ...(resetPassword ? { passwordHash } : {}),
+    },
+  });
+
+  console.log('Seeder produksi selesai.');
+  console.log(`Akun admin : ${admin.username} (${admin.email ?? 'tanpa email'})`);
+  console.log(
+    resetPassword
+      ? 'Password admin diperbarui dari ADMIN_PASSWORD (ADMIN_RESET_PASSWORD=true).'
+      : 'Password admin tidak diubah (set ADMIN_RESET_PASSWORD=true untuk memaksa pembaruan).',
+  );
+}
+
 async function main(): Promise<void> {
+  if (process.env.NODE_ENV === 'production') {
+    await seedProductionAdmin();
+    return;
+  }
+
   console.log('Mulai seeder demo Gelombang 2 — F2M Schedule MOS & Cash Flow');
   console.log('-----------------------------------------------------------');
 

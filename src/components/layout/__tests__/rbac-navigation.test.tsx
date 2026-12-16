@@ -24,6 +24,18 @@ vi.mock('@/lib/api', async (importOriginal) => {
   return { ...original, apiRequest: apiRequestMock };
 });
 
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({
+    push: vi.fn(),
+    replace: vi.fn(),
+    refresh: vi.fn(),
+    back: vi.fn(),
+    forward: vi.fn(),
+    prefetch: vi.fn(),
+  }),
+  usePathname: () => '/',
+}));
+
 import { AppHeader } from '../app-header';
 import type { AuthUser } from '@/server/auth';
 import type { Role } from '@/lib/roles';

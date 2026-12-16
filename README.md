@@ -1,8 +1,23 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# F2M Schedule MOS & Project Cash Flow Management
+
+Aplikasi web manajemen jadwal MOS, pengadaan (PB/PO), dan arus kas proyek
+multi-proyek. Stack: Next.js (App Router), TypeScript, PostgreSQL, Prisma 6.
+
+## Menjalankan Lokal
+
+```bash
+npm install
+cp .env.example .env            # sesuaikan DATABASE_URL, AUTH_SECRET, dst.
+npx prisma db push
+npx prisma db seed             # seed demo (NODE_ENV bukan production)
+npm run dev
+```
+
+Buka [http://localhost:3000](http://localhost:3000). Akun demo dibuat oleh
+`prisma/seed.ts` (5 role, password default `f2m12345` atau
+`DEMO_ACCOUNT_PASSWORD`).
 
 ## Pengujian
-
-Suite unit test engine dan component test tombol UI (jsdom + Testing Library):
 
 ```bash
 npx vitest run
@@ -11,39 +26,51 @@ npx tsc --noEmit
 npx next build
 ```
 
-Status verifikasi terakhir (2026-12-16): 26 file / 253 test lulus, type check dan build produksi sukses. Rincian audit tombol dan aturan UI ada di [`docs/TESTING_BUTTONS_UI.md`](docs/TESTING_BUTTONS_UI.md); audit toast global, umpan balik interaktif, dan normalisasi error API ada di [`docs/AUDIT_ERROR_FEEDBACK.md`](docs/AUDIT_ERROR_FEEDBACK.md).
+Status verifikasi terakhir (2026-12-16): 29 file / 278 test lulus, type check
+dan build produksi sukses.
 
-## Getting Started
+Rincian dokumentasi:
 
-First, run the development server:
+- [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) — build Docker Hub, docker-compose,
+  perilaku startup (`db push` + seed admin), variabel admin.
+- [`docs/TESTING_BUTTONS_UI.md`](docs/TESTING_BUTTONS_UI.md) — standar tombol &
+  umpan balik UI.
+- [`docs/AUDIT_ERROR_FEEDBACK.md`](docs/AUDIT_ERROR_FEEDBACK.md) — normalisasi
+  error API dan toast global.
+- [`docs/PROJECT_CASH_FLOW_CHART.md`](docs/PROJECT_CASH_FLOW_CHART.md) — grafik
+  Cash Flow per proyek (Live Workspace & Snapshot).
+- [`docs/PAYMENT_REMINDER_NOTIFICATIONS.md`](docs/PAYMENT_REMINDER_NOTIFICATIONS.md)
+  — pengingat jatuh tempo 2 mingguan (cron + lonceng notifikasi).
+
+## Deployment Produksi
+
+### Build & push image ke Docker Hub
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+docker build -t <dockerhub-user>/f2m-mos-cashflow:latest .
+docker push <dockerhub-user>/f2m-mos-cashflow:latest
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### Jalankan dengan docker-compose
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+cp .env.example .env      # isi POSTGRES_*, AUTH_SECRET, ADMIN_PASSWORD, dst.
+docker compose up -d --build
+docker compose logs -f app
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+`docker-compose.yml` membaca seluruh variabel aplikasi dari `.env` melalui
+`env_file`, lalu meng-override `DATABASE_URL` ke service PostgreSQL internal
+(`db:5432`). Tidak ada password database yang di-hardcode di compose.
 
-## Learn More
+Saat container start, entrypoint otomatis:
 
-To learn more about Next.js, take a look at the following resources:
+1. `prisma db push --skip-generate` — menyinkronkan tabel/kolom baru tanpa
+   menghapus data lama (folder migrasi belum memuat seluruh model aktual).
+2. `node prisma/seed.js` — seeder idempoten; pada `NODE_ENV=production` hanya
+   membuat/menyegarkan akun **ADMIN** awal.
+3. `node server.js` — server Next.js standalone.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Isi `.env` minimal `POSTGRES_*`, `DATABASE_URL`, `AUTH_SECRET`, dan
+`ADMIN_PASSWORD` (minimal 8 karakter). Detail lengkap ada di
+[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).

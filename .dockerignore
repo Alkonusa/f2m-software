@@ -6,6 +6,7 @@ build
 coverage
 *.tsbuildinfo
 next-env.d.ts
+prisma/seed.js
 
 # VCS & editor
 .git
@@ -13,10 +14,20 @@ next-env.d.ts
 .vscode
 .idea
 
-# Rahasia / env lokal
+# Rahasia / env lokal & kredensial (tidak boleh masuk build context/image)
 .env
 .env.*
 !.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+id_rsa*
+.netrc
+.npmrc
+secrets
+credentials*
 
 # Log & OS junk
 *.log

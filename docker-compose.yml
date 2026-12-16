@@ -4,14 +4,14 @@ services:
     container_name: f2m-mos-db
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-f2m}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-f2m_secret_lokal}
-      POSTGRES_DB: ${POSTGRES_DB:-f2m_mos}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER wajib diisi di .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD wajib diisi di .env}
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB wajib diisi di .env}
     volumes:
       - db_data:/var/lib/postgresql/data
     healthcheck:
       test:
-        ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-f2m} -d ${POSTGRES_DB:-f2m_mos}"]
+        ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -28,16 +28,20 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    # Semua variabel aplikasi dibaca dari `.env` (salin dari `.env.example`).
+    env_file:
+      - .env
     environment:
+      # Override runtime container.
       NODE_ENV: production
       PORT: 3000
       HOSTNAME: 0.0.0.0
-      DATABASE_URL: postgresql://${POSTGRES_USER:-f2m}:${POSTGRES_PASSWORD:-f2m_secret_lokal}@db:5432/${POSTGRES_DB:-f2m_mos}?schema=public
+      # Selalu arahkan ke service PostgreSQL internal Docker, bukan localhost.
+      # Password tidak di-hardcode; diambil dari `.env`.
+      DATABASE_URL: postgresql://${POSTGRES_USER:?POSTGRES_USER wajib diisi}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD wajib diisi}@db:5432/${POSTGRES_DB:?POSTGRES_DB wajib diisi}?schema=public
+      # Validasi fail-fast untuk secret wajib.
       AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET wajib diisi (minimal 16 karakter)}
-      AUTH_SESSION_TTL_HOURS: ${AUTH_SESSION_TTL_HOURS:-8}
-      COOKIE_SECURE: ${COOKIE_SECURE:-false}
-      BCRYPT_COST: ${BCRYPT_COST:-12}
-      DEMO_ACCOUNT_PASSWORD: ${DEMO_ACCOUNT_PASSWORD:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD wajib diisi (minimal 8 karakter)}
     ports:
       - "${APP_PORT:-3000}:3000"
 

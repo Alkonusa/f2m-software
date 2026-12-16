@@ -43,3 +43,9 @@ export type {
   AdminActivityLogFilterOptions,
   AdminActivityLogPageDTO,
 } from '@/server/services';
+
+export type {
+  NotificationDTO,
+  NotificationListDTO,
+  ReminderDispatchResult,
+} from '@/server/services';

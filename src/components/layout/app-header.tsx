@@ -5,6 +5,7 @@ import { RoleBadge } from '@/components/ui/badge';
 import type { AuthUser } from '@/server/auth';
 import { roleLabel } from '@/lib/roles';
 import { LogoutButton } from './logout-button';
+import { NotificationBell } from './notification-bell';
 
 function initials(name: string): string {
   return name
@@ -85,6 +86,9 @@ export function AppHeader({ user }: { user: AuthUser }) {
             <p className="text-sm font-semibold text-slate-900">{user.name}</p>
             <p className="text-xs text-slate-600">@{user.username}</p>
           </div>
+          {user.role === 'KEUANGAN' || user.role === 'ADMIN' ? (
+            <NotificationBell role={user.role} userId={user.id} />
+          ) : null}
           <RoleBadge role={user.role} title={roleLabel(user.role)} />
           <span
             aria-hidden

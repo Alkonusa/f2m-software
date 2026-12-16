@@ -30,9 +30,20 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
-.env*
+# env files & kredensial lokal (jangan pernah di-commit)
+.env
+.env.*
 !.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+id_rsa*
+.netrc
+.npmrc
+secrets/
+credentials*
 
 # vercel
 .vercel
@@ -40,3 +51,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# hasil kompilasi seeder untuk runtime produksi
+/prisma/seed.js

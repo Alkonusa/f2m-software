@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { Eye, Save, Unlock } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 
 import { Alert, EmptyState } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -29,6 +29,12 @@ import {
   ENTITY_LABELS,
   type Role,
 } from "@/lib/roles";
+import {
+  ProjectCashFlowChartCard,
+  ProjectProgressChartCard,
+  buildSnapshotCashFlowChartData,
+  buildSnapshotProgressChartData,
+} from "./project-cash-flow-chart";
 import type { NotifyFn } from "./project-workspace";
 
 const MONTHS = Array.from({ length: 12 }, (_, index) => index + 1);
@@ -118,6 +124,14 @@ export function ClosingTab({
   const [creating, setCreating] = useState(false);
   const [viewing, setViewing] = useState<PeriodSnapshotDTO | null>(null);
   const [loadingSnapshot, setLoadingSnapshot] = useState<string | null>(null);
+  const snapshotChartData = useMemo(
+    () => buildSnapshotCashFlowChartData(viewing?.payload),
+    [viewing],
+  );
+  const snapshotProgressData = useMemo(
+    () => buildSnapshotProgressChartData(viewing?.payload),
+    [viewing],
+  );
 
   const yearOptions = Array.from(
     new Set([
@@ -647,6 +661,25 @@ export function ClosingTab({
                 </p>
               </div>
             </div>
+
+            <ProjectCashFlowChartCard
+              data={snapshotChartData}
+              modeLabel="Snapshot"
+              hasDeficitAlert={
+                validation?.hasDeficitAlert ??
+                payload.validation?.hasDeficitAlert ??
+                false
+              }
+              title="Grafik Cash Flow Snapshot"
+              description="Kondisi arus kas yang dibekukan saat tutup periode; tidak berubah walau data live diperbarui."
+            />
+
+            <ProjectProgressChartCard
+              data={snapshotProgressData}
+              modeLabel="Snapshot"
+              title="Grafik Progres Snapshot"
+              description="Kurva-S rencana vs realisasi approved yang dibekukan saat tutup periode."
+            />
 
             <div className="flex flex-wrap gap-1.5">
               <Badge tone={validation?.isBalancedCq ? "success" : "danger"}>

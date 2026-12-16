@@ -1,6 +1,7 @@
 import { requireAuth } from '@/server/auth';
 import { ValidationError, toErrorResponse } from '@/server/errors';
 import {
+  approveMonthlyProgress,
   createPeriodSnapshot,
   getProjectCashFlow,
   listPeriodSnapshots,
@@ -9,6 +10,7 @@ import {
   setCashOutSchedulePaid,
 } from '@/server/services';
 import type {
+  ApproveProgressInput,
   CreateSnapshotInput,
   ReopenPeriodInput,
   SaveProgressPlansInput,
@@ -39,6 +41,7 @@ export async function GET(
 
 type CashFlowAction =
   | { action: 'save-progress'; payload: SaveProgressPlansInput }
+  | { action: 'approve-progress'; contractId: string; payload: ApproveProgressInput }
   | { action: 'set-paid'; scheduleId: string; payload: SetCashOutPaidInput }
   | { action: 'create-snapshot'; payload: CreateSnapshotInput }
   | { action: 'reopen-period'; payload: ReopenPeriodInput };
@@ -66,6 +69,19 @@ export async function POST(
       const result = await saveMonthlyProgressPlans(user.id, id, body.payload);
 
       return Response.json({ progress: result });
+    }
+
+    if (body.action === 'approve-progress') {
+      if (!body.contractId) {
+        throw new ValidationError('ID kontrak wajib diisi untuk approval progres.');
+      }
+
+      const approval = await approveMonthlyProgress(user.id, id, {
+        ...body.payload,
+        contractId: body.contractId,
+      });
+
+      return Response.json({ approval });
     }
 
     if (body.action === 'set-paid') {

@@ -64,10 +64,12 @@ model User {
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
 
-  memberships  ProjectMember[]
-  activityLogs ActivityLog[]
-  snapshots    PeriodSnapshot[] @relation("SnapshotCreatedBy")
-  periodReopens PeriodReopen[]  @relation("PeriodReopenBy")
+  memberships       ProjectMember[]
+  activityLogs      ActivityLog[]
+  snapshots         PeriodSnapshot[]      @relation("SnapshotCreatedBy")
+  periodReopens     PeriodReopen[]        @relation("PeriodReopenBy")
+  notifications     Notification[]
+  progressApprovals MonthlyProgressPlan[] @relation("ProgressApprovedBy")
 
   @@map("users")
 }
@@ -100,6 +102,7 @@ model Project {
   members       ProjectMember[]
   snapshots     PeriodSnapshot[]
   periodReopens PeriodReopen[]
+  notifications Notification[]
 
   @@index([status])
   @@map("projects")
@@ -157,13 +160,20 @@ model MonthlyProgressPlan {
   periodMonth        Int
   cumulativeProgress Decimal @db.Decimal(7, 4)
 
+  // Governance: realisasi progres yang sudah di-approve Keuangan terkunci permanen.
+  isApproved   Boolean   @default(false)
+  approvedAt   DateTime?
+  approvedById String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  contract Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  contract   Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  approvedBy User?    @relation("ProgressApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
 
   @@unique([contractId, periodYear, periodMonth])
   @@index([contractId])
+  @@index([contractId, isApproved])
   @@map("monthly_progress_plans")
 }
 
@@ -240,6 +250,7 @@ model PurchaseOrderItem {
 
   budgetItem       MaterialBudgetItem @relation(fields: [budgetItemId], references: [id], onDelete: Cascade)
   cashOutSchedules CashOutSchedule[]
+  notifications    Notification[]
 
   @@index([budgetItemId])
   @@index([poNumber])
@@ -269,6 +280,39 @@ model CashOutSchedule {
   @@unique([purchaseOrderItemId, paymentType])
   @@index([periodYear, periodMonth])
   @@map("cash_out_schedules")
+}
+
+// ---------------------------------------------------------------------------
+// Notifikasi Pengingat Jatuh Tempo (Kelipatan 2 Minggu)
+// ---------------------------------------------------------------------------
+
+// Ditujukan kepada anggota proyek ber-role KEUANGAN. Unique constraint
+// `[userId, purchaseOrderId, installmentType, overdueCycle]` menjamin satu
+// notifikasi per siklus 14 hari, sehingga cron yang dijalankan berulang tidak
+// pernah membuat duplikat.
+model Notification {
+  id              String      @id @default(cuid())
+  userId          String
+  projectId       String
+  purchaseOrderId String
+  installmentType PaymentType
+  overdueCycle    Int
+  title           String
+  message         String
+  dueDate         DateTime    @db.Date
+  amount          Decimal     @db.Decimal(18, 2)
+  isRead          Boolean     @default(false)
+  createdAt       DateTime    @default(now())
+
+  user              User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project           Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  purchaseOrderItem PurchaseOrderItem @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, purchaseOrderId, installmentType, overdueCycle])
+  @@index([userId, isRead])
+  @@index([projectId])
+  @@index([createdAt])
+  @@map("notifications")
 }
 
 // ---------------------------------------------------------------------------

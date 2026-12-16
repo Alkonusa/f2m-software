@@ -28,8 +28,22 @@ RUN npm ci --omit=dev
 FROM base AS builder
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-RUN npx prisma generate
+RUN ./node_modules/.bin/prisma generate
 RUN npm run build
+
+# Compile seeder TypeScript menjadi JavaScript mandiri. Dependensi runtime
+# (Prisma Client, bcryptjs, decimal.js, date-fns) dibiarkan eksternal karena
+# sudah tersedia di stage runner; engine kalkulasi ikut di-bundle.
+RUN ./node_modules/.bin/esbuild prisma/seed.ts \
+      --bundle \
+      --platform=node \
+      --target=node20 \
+      --format=cjs \
+      --outfile=prisma/seed.js \
+      --external:@prisma/client \
+      --external:bcryptjs \
+      --external:decimal.js \
+      --external:date-fns
 
 # ---------------------------------------------------------------------------
 # Runtime
@@ -52,12 +66,18 @@ COPY --from=builder /app/public ./public
 COPY --from=builder /app/prisma ./prisma
 
 # Regenerasi client di lokasi final agar sesuai binary engine Alpine.
-RUN npx prisma generate
+# Selalu memakai binary lokal agar versi sama persis dengan package.json
+# (tidak ada unduhan Prisma lain saat build/runtime).
+RUN ./node_modules/.bin/prisma generate
 
 RUN chown -R nextjs:nodejs /app
 
 USER nextjs
 EXPOSE 3000
 
-# Migrasi database dijalankan saat start, lalu server standalone Next.js.
-CMD ["sh", "-c", "npx prisma migrate deploy && node server.js"]
+# Startup produksi:
+# 1. `db push` menyinkronkan skema tanpa menghapus data (migrasi proyek belum
+#    memuat seluruh model, mis. `notifications`).
+# 2. Seeder produksi hanya membuat/menyegarkan akun ADMIN awal.
+# 3. Server standalone Next.js.
+CMD ["sh", "-c", "set -e; ./node_modules/.bin/prisma db push --skip-generate; node prisma/seed.js; exec node server.js"]
