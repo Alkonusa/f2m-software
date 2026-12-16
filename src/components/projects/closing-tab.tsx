@@ -678,7 +678,7 @@ export function ClosingTab({
               data={snapshotProgressData}
               modeLabel="Snapshot"
               title="Grafik Progres Snapshot"
-              description="Kurva-S rencana vs realisasi approved yang dibekukan saat tutup periode."
+              description="Kurva-S progres kumulatif yang dibekukan saat tutup periode."
             />
 
             <div className="flex flex-wrap gap-1.5">

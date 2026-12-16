@@ -6,8 +6,11 @@ import { describe, expect, it } from 'vitest';
 import {
   ProjectCashFlowChart,
   ProjectCashFlowChartCard,
+  ProjectProgressChart,
   buildProjectCashFlowChartData,
+  buildProjectProgressChartData,
   buildSnapshotCashFlowChartData,
+  buildSnapshotProgressChartData,
 } from '../project-cash-flow-chart';
 import { makeCashFlow } from '@/test/fixtures';
 
@@ -152,6 +155,32 @@ describe('buildSnapshotCashFlowChartData', () => {
   it('mengembalikan array kosong untuk payload tidak valid', () => {
     expect(buildSnapshotCashFlowChartData(null)).toEqual([]);
     expect(buildSnapshotCashFlowChartData('bukan payload')).toEqual([]);
+  });
+});
+
+describe('buildProjectProgressChartData', () => {
+  it('memakai sumber progres kumulatif tunggal tertimbang nilai kontrak', () => {
+    const flow = makeCashFlow();
+    flow.contracts[0].months[0].cumulativeProgress = '40.00';
+
+    const data = buildProjectProgressChartData(flow);
+    const snapshotData = buildSnapshotProgressChartData(flow);
+
+    expect(data[0]).toMatchObject({ periodYear: 2026, periodMonth: 1, planProgress: 40 });
+    expect(data[0]).not.toHaveProperty('realizedProgress');
+    expect(snapshotData[0]).toMatchObject({ planProgress: 40 });
+  });
+
+  it('menampilkan grafik progres tunggal tanpa seri realisasi approved', () => {
+    const flow = makeCashFlow();
+    flow.contracts[0].months[0].cumulativeProgress = '40.00';
+
+    render(<ProjectProgressChart data={buildProjectProgressChartData(flow)} />);
+
+    expect(screen.getByTestId('project-progress-chart')).toBeInTheDocument();
+    expect(screen.getByTestId('project-progress-chart')).not.toHaveAttribute(
+      'data-approved-months',
+    );
   });
 });
 

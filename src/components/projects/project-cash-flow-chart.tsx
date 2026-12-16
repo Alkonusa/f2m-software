@@ -362,25 +362,21 @@ export function ProjectCashFlowChart({
 }
 
 // ---------------------------------------------------------------------------
-// Grafik Progres Rencana vs Realisasi (Approved)
+// Grafik Progres Kumulatif Proyek
 // ---------------------------------------------------------------------------
 
 export interface ProjectProgressChartPoint {
   label: string;
   periodYear: number;
   periodMonth: number;
-  /** Rata-rata progres rencana tertimbang nilai kontrak (0–100). */
+  /** Rata-rata progres kumulatif tertimbang nilai kontrak (0–100). */
   planProgress: number | null;
-  /** Hanya bulan yang sudah di-approve Keuangan (0–100). */
-  realizedProgress: number | null;
-  hasApproved: boolean;
 }
 
 interface ProgressMonthShape {
   periodYear?: number;
   periodMonth?: number;
   cumulativeProgress?: string | null;
-  isApproved?: boolean;
 }
 
 interface ProgressContractShape {
@@ -397,7 +393,6 @@ function weightedProgress(
   periodYear: number,
   periodMonth: number,
   contracts: readonly ProgressContractShape[],
-  onlyApproved: boolean,
 ): number | null {
   let weightedTotal = new Decimal(0);
   let weightTotal = new Decimal(0);
@@ -411,8 +406,7 @@ function weightedProgress(
     if (
       !month ||
       month.cumulativeProgress === null ||
-      month.cumulativeProgress === undefined ||
-      (onlyApproved && month.isApproved !== true)
+      month.cumulativeProgress === undefined
     ) {
       continue;
     }
@@ -434,24 +428,9 @@ function weightedProgress(
   return weightedTotal.div(weightTotal).toNumber();
 }
 
-function hasApprovedInPeriod(
-  periodYear: number,
-  periodMonth: number,
-  contracts: readonly ProgressContractShape[],
-): boolean {
-  return contracts.some((contract) =>
-    (contract.months ?? []).some(
-      (month) =>
-        month.periodYear === periodYear &&
-        month.periodMonth === periodMonth &&
-        month.isApproved === true,
-    ),
-  );
-}
-
 /**
- * Kurva-S progres proyek: seri rencana memakai seluruh bulan berisi target,
- * seri realisasi hanya memuat bulan yang sudah di-approve Keuangan.
+ * Kurva-S progres proyek dari sumber progres kumulatif tunggal
+ * (`MonthlyProgressPlan.cumulativeProgress`) per kontrak tertimbang nilai kontrak.
  */
 export function buildProjectProgressChartData(
   cashFlow: Pick<CashFlowDTO, 'months' | 'contracts'>,
@@ -460,19 +439,7 @@ export function buildProjectProgressChartData(
     label: periodLabel(month.periodYear, month.periodMonth),
     periodYear: month.periodYear,
     periodMonth: month.periodMonth,
-    planProgress: weightedProgress(
-      month.periodYear,
-      month.periodMonth,
-      cashFlow.contracts,
-      false,
-    ),
-    realizedProgress: weightedProgress(
-      month.periodYear,
-      month.periodMonth,
-      cashFlow.contracts,
-      true,
-    ),
-    hasApproved: hasApprovedInPeriod(month.periodYear, month.periodMonth, cashFlow.contracts),
+    planProgress: weightedProgress(month.periodYear, month.periodMonth, cashFlow.contracts),
   }));
 }
 
@@ -495,9 +462,7 @@ export function buildSnapshotProgressChartData(payload: unknown): ProjectProgres
       label: periodLabel(month.periodYear, month.periodMonth),
       periodYear: month.periodYear,
       periodMonth: month.periodMonth,
-      planProgress: weightedProgress(month.periodYear, month.periodMonth, contracts, false),
-      realizedProgress: weightedProgress(month.periodYear, month.periodMonth, contracts, true),
-      hasApproved: hasApprovedInPeriod(month.periodYear, month.periodMonth, contracts),
+      planProgress: weightedProgress(month.periodYear, month.periodMonth, contracts),
     }));
 }
 
@@ -544,11 +509,11 @@ function PercentTooltip({
   );
 }
 
-/** Grafik garis kurva-S Progres Rencana vs Realisasi (Approved). */
+/** Grafik garis kurva-S Progres Kumulatif proyek. */
 export function ProjectProgressChart({
   data,
   ariaLabel = 'Grafik progres proyek',
-  emptyMessage = 'Belum ada data progres rencana untuk digambarkan.',
+  emptyMessage = 'Belum ada data progres kumulatif untuk digambarkan.',
 }: {
   data: ProjectProgressChartPoint[];
   ariaLabel?: string;
@@ -565,15 +530,12 @@ export function ProjectProgressChart({
     );
   }
 
-  const approvedCount = data.filter((point) => point.hasApproved).length;
-
   return (
     <div
       className="h-80 w-full"
       role="img"
-      aria-label={`${ariaLabel}: ${data.length} bulan, ${approvedCount} bulan realisasi approved.`}
+      aria-label={`${ariaLabel}: ${data.length} bulan progres kumulatif.`}
       data-testid="project-progress-chart"
-      data-approved-months={approvedCount}
     >
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
@@ -599,21 +561,11 @@ export function ProjectProgressChart({
           <Line
             type="monotone"
             dataKey="planProgress"
-            name="Rencana Progres (%)"
+            name="Progres Kumulatif (%)"
             stroke="#6366f1"
             strokeWidth={2.5}
             dot={{ r: 2.5 }}
             activeDot={{ r: 4 }}
-            connectNulls={false}
-          />
-          <Line
-            type="monotone"
-            dataKey="realizedProgress"
-            name="Realisasi Progres (Approved)"
-            stroke="#10b981"
-            strokeWidth={2.5}
-            dot={{ r: 3, fill: '#10b981' }}
-            activeDot={{ r: 4.5 }}
             connectNulls={false}
           />
         </ComposedChart>
@@ -626,8 +578,8 @@ export function ProjectProgressChart({
 export function ProjectProgressChartCard({
   data,
   modeLabel,
-  title = 'Grafik Progres Rencana vs Realisasi',
-  description = 'Kurva-S progres kumulatif rencana dan realisasi yang sudah di-approve Keuangan.',
+  title = 'Grafik Progres Kumulatif',
+  description = 'Kurva-S progres kumulatif proyek dari rencana progres bulanan yang tersimpan.',
   defaultOpen = true,
   ariaLabel = 'Grafik progres proyek',
 }: {
@@ -639,7 +591,6 @@ export function ProjectProgressChartCard({
   ariaLabel?: string;
 }) {
   const [open, setOpen] = useState(defaultOpen);
-  const approvedCount = data.filter((point) => point.hasApproved).length;
 
   return (
     <Card>
@@ -649,9 +600,6 @@ export function ProjectProgressChartCard({
             {title}
             <Badge tone={modeLabel === 'Snapshot' ? 'violet' : 'success'} dot>
               {modeLabel}
-            </Badge>
-            <Badge tone={approvedCount > 0 ? 'success' : 'neutral'}>
-              {approvedCount} bulan approved
             </Badge>
           </span>
         }

@@ -155,3 +155,12 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 - **Tanpa `NEXT_PUBLIC_*`:** tidak ada env yang di-inline ke bundle client; seluruh konfigurasi dibaca server-side saat runtime.
 - **Dokumentasi variabel:** seluruh `process.env.*` aplikasi/seeder tercatat di `.env.example` dan tabel audit `docs/DEPLOYMENT.md` (termasuk `ALLOWED_DEV_ORIGINS` dan `DUMP_FILE` khusus dev).
 - **Verifikasi 2026-12-16:** `docker compose --env-file .env.example config` valid; `npx tsc --noEmit` lulus; `npx vitest run` 29 file / 278 test lulus; `npx next build` sukses. Rincian: `docs/DEPLOYMENT.md`.
+
+## 10. Mekanisme Progres Kumulatif Sederhana (Ditambahkan 2026-12-16)
+
+- **Alur awal dipulihkan:** progres kontrak diisi langsung sebagai persentase kumulatif 0–100 per bulan pada panel **Rencana Progres Kumulatif**, lalu klik **Simpan Progres** (`action: 'save-progress'` pada `POST /api/projects/[id]/cashflow`). Tidak ada alur approval/rollback atau penguncian progres per bulan (`isApproved`, `approvedAt`, `approvedById`, `approve-progress`, `approveMonthlyProgress`, `ApproveProgressInput`, tombol `Approve`/`Approve Realisasi`, modal konfirmasi approval, dan seri `Realisasi Approved`).
+- **Skema:** `MonthlyProgressPlan` kembali bersih tanpa kolom/relasi approval; relasi balik `User.progressApprovals` dihapus. Sinkronisasi lokal: `npx prisma db push --accept-data-loss` (menghapus kolom approval lama) dan `npx prisma generate`.
+- **Penguncian Snapshot tetap berlaku:** progres pada bulan yang periodenya sudah ditutup (Snapshot) tetap terkunci (HTTP 409 `CLOSED_PROGRESS_MESSAGE`), termasuk pelunasan PO yang tercatat ke periode aktif.
+- **Rincian Cash In per Kontrak:** tabel kembali menampilkan kolom asli (`Periode`, `Kumulatif`, `Delta`, `BRUTO`, `POT. DP`, `RETENSI`, `NETTO`, `CASH IN`) tanpa kolom `Status Realisasi`/aksi approval.
+- **Grafik:** `ProjectProgressChartCard` memakai satu seri `Progres Kumulatif (%)` dari `cumulativeProgress` kontrak tertimbang nilai kontrak (`buildProjectProgressChartData` dan `buildSnapshotProgressChartData`); `buildProjectCashFlowChartData`/`buildSnapshotCashFlowChartData` tetap berfungsi seperti sebelumnya.
+- **Verifikasi 2026-12-16:** `npx prisma db push --accept-data-loss` + `npx prisma generate` sukses; `npx tsc --noEmit` lulus; `npx vitest run` 29 file / 281 test lulus; `npx next build` sukses. Rincian: `docs/PROJECT_CASH_FLOW_CHART.md`.

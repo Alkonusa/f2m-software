@@ -61,15 +61,6 @@ export const saveProgressPlansSchema = z
 
 export type SaveProgressPlansInput = z.infer<typeof saveProgressPlansSchema>;
 
-/** Approval realisasi progres satu bulan (KEUANGAN/ADMIN) — sekali jalan. */
-export const approveProgressSchema = z.object({
-  contractId: idString,
-  periodYear: periodYearSchema,
-  periodMonth: periodMonthSchema,
-});
-
-export type ApproveProgressInput = z.infer<typeof approveProgressSchema>;
-
 export const setCashOutPaidSchema = z.object({
   isPaid: z.boolean(),
 });

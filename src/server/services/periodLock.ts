@@ -9,14 +9,7 @@ import { db, type DbClient } from '../db';
 export const LOCKED_PERIOD_MESSAGE =
   'Periode bulan ini sudah ditutup (Snapshot). Status lunas dan nominal transaksi terkunci.';
 
-/**
- * Pesan baku penguncian progres kumulatif. Bulan yang sudah di-approve
- * Keuangan bersifat immutable (HTTP 409) — tidak dapat diubah/dihapus.
- */
-export const APPROVED_PROGRESS_MESSAGE =
-  'Progres bulan ini sudah di-approve Keuangan dan terkunci permanen.';
-
-/** Progres pada bulan yang periodenya ditutup (Snapshot) juga terkunci. */
+/** Progres pada bulan yang periodenya ditutup (Snapshot) terkunci. */
 export const CLOSED_PROGRESS_MESSAGE =
   'Progres bulan ini berada pada periode yang sudah ditutup (Snapshot) dan terkunci permanen.';
 

@@ -236,6 +236,21 @@ describe('CashFlowTab', () => {
     expect(screen.getByRole('button', { name: 'Simpan Progres' })).toBeEnabled();
   });
 
+  it('tidak menampilkan aksi approval realisasi pada tabel Cash In maupun progres', () => {
+    render(
+      <CashFlowTab
+        project={makeProject()}
+        cashFlow={makeCashFlow()}
+        effectiveRole="ADMIN"
+        notify={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByText('Status Realisasi')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Approve/i })).not.toBeInTheDocument();
+    expect(screen.queryByText('Realisasi Approved')).not.toBeInTheDocument();
+  });
+
   it('Simpan Progres tanpa data menampilkan notifikasi tanpa memanggil API', async () => {
     const flow = makeCashFlow();
     flow.contracts[0].months[0].cumulativeProgress = null;

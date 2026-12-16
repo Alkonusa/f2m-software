@@ -1,7 +1,7 @@
 'use client';
 
 import Decimal from 'decimal.js';
-import { ArrowLeftRight, Check, CheckCircle2, Lock, Save, TriangleAlert } from 'lucide-react';
+import { ArrowLeftRight, Check, Lock, Save, TriangleAlert } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState, type ReactNode } from 'react';
 
@@ -9,7 +9,6 @@ import { Alert, EmptyState } from '@/components/ui/alert';
 import { Badge, PoStatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
-import { Modal } from '@/components/ui/modal';
 import { apiRequest, errorMessage } from '@/lib/api';
 import type {
   CashFlowContractDTO,
@@ -20,7 +19,6 @@ import type {
 import {
   formatCurrency,
   formatDate,
-  formatDateTime,
   periodKey,
   periodLabel,
   trimNumericString,
@@ -65,17 +63,6 @@ function buildMonthColumns(cashFlow: CashFlowDTO): MonthColumn[] {
 
 function percentNumber(value: string | null): number {
   return value === null ? 0 : Number(value);
-}
-
-interface ApprovalTarget {
-  contract: CashFlowContractDTO;
-  periodYear: number;
-  periodMonth: number;
-  cumulativeProgress: string;
-}
-
-function progressLockKey(contractId: string, year: number, month: number): string {
-  return `${contractId}:${year}-${String(month).padStart(2, '0')}`;
 }
 
 export function CashFlowTab({
@@ -200,83 +187,6 @@ export function CashFlowTab({
   const [progress, setProgress] = useState<Record<string, Record<string, string>>>(initialProgress);
   const [savingContract, setSavingContract] = useState<string | null>(null);
   const [pendingSchedule, setPendingSchedule] = useState<string | null>(null);
-  const [approvalTarget, setApprovalTarget] = useState<ApprovalTarget | null>(null);
-  const [approving, setApproving] = useState(false);
-  const [approvalError, setApprovalError] = useState<unknown>(null);
-  const [localApproved, setLocalApproved] = useState<Record<string, boolean>>({});
-
-  const isMonthApproved = (contractId: string, year: number, month: number, serverValue: boolean) =>
-    serverValue || localApproved[progressLockKey(contractId, year, month)] === true;
-
-  const requestApproval = (
-    contract: CashFlowContractDTO,
-    year: number,
-    month: number,
-    cumulativeProgress: string | null,
-  ) => {
-    if (!canManageFinance || cumulativeProgress === null || approving) {
-      return;
-    }
-
-    setApprovalError(null);
-    setApprovalTarget({ contract, periodYear: year, periodMonth: month, cumulativeProgress });
-  };
-
-  const closeApprovalDialog = () => {
-    if (approving) return;
-    setApprovalTarget(null);
-    setApprovalError(null);
-  };
-
-  const confirmApproval = async () => {
-    if (!approvalTarget || approving) return;
-
-    setApproving(true);
-    setApprovalError(null);
-
-    try {
-      await apiRequest(`/api/projects/${project.id}/cashflow`, {
-        method: 'POST',
-        body: JSON.stringify({
-          action: 'approve-progress',
-          contractId: approvalTarget.contract.contractId,
-          payload: {
-            contractId: approvalTarget.contract.contractId,
-            periodYear: approvalTarget.periodYear,
-            periodMonth: approvalTarget.periodMonth,
-          },
-        }),
-      });
-
-      const percent = percentNumber(approvalTarget.cumulativeProgress);
-      const label = periodLabel(
-        approvalTarget.periodYear,
-        approvalTarget.periodMonth,
-        'long',
-      );
-
-      setLocalApproved((current) => ({
-        ...current,
-        [progressLockKey(
-          approvalTarget.contract.contractId,
-          approvalTarget.periodYear,
-          approvalTarget.periodMonth,
-        )]: true,
-      }));
-
-      notify(
-        'success',
-        `Realisasi progres ${label} (${percent}%) berhasil di-approve dan dikunci.`,
-      );
-      setApprovalTarget(null);
-      router.refresh();
-    } catch (error) {
-      setApprovalError(error);
-      notify('danger', errorMessage(error));
-    } finally {
-      setApproving(false);
-    }
-  };
 
   const setProgressValue = (contractId: string, key: string, value: string) => {
     setProgress((current) => ({
@@ -775,7 +685,7 @@ export function CashFlowTab({
                   </div>
 
                   <div className="overflow-x-auto">
-                    <table className="w-full min-w-[780px] border-collapse text-sm">
+                    <table className="w-full min-w-[620px] border-collapse text-sm">
                       <thead>
                         <tr className="border-b border-slate-200 bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-600">
                           <th className="px-3 py-2 font-semibold">Periode</th>
@@ -786,23 +696,10 @@ export function CashFlowTab({
                           <th className="px-2 py-2 text-right font-semibold">Retensi</th>
                           <th className="px-2 py-2 text-right font-semibold">Netto</th>
                           <th className="px-3 py-2 text-right font-semibold">Cash In</th>
-                          <th className="px-3 py-2 text-right font-semibold">Status Realisasi</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {contract.months.map((month) => {
-                          const approved = isMonthApproved(
-                            contract.contractId,
-                            month.periodYear,
-                            month.periodMonth,
-                            month.isApproved,
-                          );
-                          const monthPercent =
-                            month.cumulativeProgress === null
-                              ? null
-                              : percentNumber(month.cumulativeProgress);
-
-                          return (
+                        {contract.months.map((month) => (
                           <tr
                             key={periodKey(month.periodYear, month.periodMonth)}
                             className="border-b border-slate-100 last:border-0 odd:bg-white even:bg-slate-50/60"
@@ -833,58 +730,8 @@ export function CashFlowTab({
                             <td className="px-3 py-2 text-right font-semibold tabular-nums text-emerald-800">
                               {formatCurrency(month.totalCashIn)}
                             </td>
-                            <td className="px-3 py-2 text-right">
-                              {approved ? (
-                                <span className="flex flex-col items-end gap-1">
-                                  <Badge
-                                    tone="success"
-                                    title="Realisasi progres sudah di-approve dan terkunci permanen"
-                                  >
-                                    <Lock aria-hidden className="size-3" />
-                                    Realisasi Approved ({monthPercent ?? 0}%)
-                                  </Badge>
-                                  <span className="text-[11px] leading-tight text-slate-500">
-                                    {month.approvedAt
-                                      ? formatDateTime(month.approvedAt)
-                                      : 'Terkunci'}
-                                    {month.approvedByName
-                                      ? ` • ${month.approvedByName}`
-                                      : ''}
-                                  </span>
-                                </span>
-                              ) : monthPercent !== null ? (
-                                <span className="flex flex-col items-end gap-1">
-                                  <span className="text-xs font-medium text-slate-600">
-                                    Rencana {monthPercent}%
-                                  </span>
-                                  {canManageFinance ? (
-                                    <Button
-                                      type="button"
-                                      size="sm"
-                                      variant="outline"
-                                      onClick={() =>
-                                        requestApproval(
-                                          contract,
-                                          month.periodYear,
-                                          month.periodMonth,
-                                          month.cumulativeProgress,
-                                        )
-                                      }
-                                      leadingIcon={<CheckCircle2 aria-hidden className="size-4" />}
-                                    >
-                                      Approve Realisasi
-                                    </Button>
-                                  ) : (
-                                    <Badge tone="warning">Belum di-approve</Badge>
-                                  )}
-                                </span>
-                              ) : (
-                                <span className="text-slate-300">—</span>
-                              )}
-                            </td>
                           </tr>
-                          );
-                        })}
+                        ))}
                       </tbody>
                       <tfoot>
                         <tr className="bg-slate-100 text-xs font-semibold text-slate-800">
@@ -906,7 +753,6 @@ export function CashFlowTab({
                           <td className="px-3 py-2 text-right tabular-nums">
                             {formatCurrency(contract.totalCashIn)}
                           </td>
-                          <td className="px-3 py-2" />
                         </tr>
                       </tfoot>
                     </table>
@@ -933,10 +779,7 @@ export function CashFlowTab({
                 description="Tambahkan kontrak untuk mengisi progres."
               />
             ) : (
-              cashFlow.contracts.map((contract) => {
-                const source = cashInByContract.get(contract.contractId);
-
-                return (
+              cashFlow.contracts.map((contract) => (
                 <div key={contract.contractId} className="overflow-hidden rounded-lg border border-slate-200">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2.5">
                     <div>
@@ -986,83 +829,34 @@ export function CashFlowTab({
                           <td className="sticky left-0 z-10 bg-white px-2 py-1 text-xs font-medium text-slate-700">
                             Kumulatif %
                           </td>
-                          {columns.map((column) => {
-                            const month = source?.get(column.key);
-                            const approved = isMonthApproved(
-                              contract.contractId,
-                              column.year,
-                              column.month,
-                              month?.isApproved === true,
-                            );
-                            const value =
-                              progress[contract.contractId]?.[column.key] ?? '';
-
-                            return (
-                              <td key={column.key} className="px-0.5 py-1 align-top">
-                                <input
-                                  type="number"
-                                  min={0}
-                                  max={100}
-                                  step="0.01"
-                                  aria-label={`Progres kumulatif ${contract.contractName} ${column.label}`}
-                                  value={value}
-                                  onChange={(event) =>
-                                    setProgressValue(
-                                      contract.contractId,
-                                      column.key,
-                                      event.target.value,
-                                    )
-                                  }
-                                  disabled={!canManageFinance || approved}
-                                  readOnly={approved}
-                                  aria-readonly={approved}
-                                  title={
-                                    approved
-                                      ? 'Progres bulan ini sudah di-approve Keuangan dan terkunci permanen.'
-                                      : undefined
-                                  }
-                                  className={`h-9 w-[80px] rounded-md border px-2 text-right text-sm tabular-nums shadow-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 disabled:text-slate-600 ${
-                                    approved
-                                      ? 'border-emerald-300 bg-emerald-50 font-semibold text-emerald-800'
-                                      : 'border-slate-300 bg-white text-slate-900 disabled:bg-slate-100'
-                                  }`}
-                                  placeholder="—"
-                                />
-                                {approved ? (
-                                  <span className="mt-1 flex items-center justify-center">
-                                    <Badge tone="success" title="Realisasi progres terkunci permanen">
-                                      <Lock aria-hidden className="size-3" />
-                                      Approved
-                                    </Badge>
-                                  </span>
-                                ) : canManageFinance && value.trim() !== '' ? (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      requestApproval(
-                                        contract,
-                                        column.year,
-                                        column.month,
-                                        value.trim(),
-                                      )
-                                    }
-                                    className="mt-1 flex w-full cursor-pointer items-center justify-center gap-1 rounded border border-emerald-300 bg-emerald-50 px-1 py-0.5 text-[10px] font-semibold text-emerald-800 transition hover:bg-emerald-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-600"
-                                    aria-label={`Approve progres ${contract.contractName} ${column.label}`}
-                                  >
-                                    <CheckCircle2 aria-hidden className="size-3" />
-                                    Approve
-                                  </button>
-                                ) : null}
-                              </td>
-                            );
-                          })}
+                          {columns.map((column) => (
+                            <td key={column.key} className="px-0.5 py-1">
+                              <input
+                                type="number"
+                                min={0}
+                                max={100}
+                                step="0.01"
+                                aria-label={`Progres kumulatif ${contract.contractName} ${column.label}`}
+                                value={progress[contract.contractId]?.[column.key] ?? ''}
+                                onChange={(event) =>
+                                  setProgressValue(
+                                    contract.contractId,
+                                    column.key,
+                                    event.target.value,
+                                  )
+                                }
+                                disabled={!canManageFinance}
+                                className="h-9 w-[80px] rounded-md border border-slate-300 bg-white px-2 text-right text-sm tabular-nums text-slate-900 shadow-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 disabled:bg-slate-100 disabled:text-slate-600"
+                                placeholder="—"
+                              />
+                            </td>
+                          ))}
                         </tr>
                       </tbody>
                     </table>
                   </div>
                 </div>
-                );
-              })
+              ))
             )}
           </CardBody>
         </Card>
@@ -1189,61 +983,6 @@ export function CashFlowTab({
         </CardBody>
       </Card>
 
-      <Modal
-        open={approvalTarget !== null}
-        onClose={closeApprovalDialog}
-        size="sm"
-        title="Konfirmasi Approval Realisasi Progres"
-        description={
-          approvalTarget
-            ? `${approvalTarget.contract.contractName} • ${periodLabel(
-                approvalTarget.periodYear,
-                approvalTarget.periodMonth,
-                'long',
-              )}`
-            : undefined
-        }
-        footer={
-          <>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={closeApprovalDialog}
-              disabled={approving}
-            >
-              Batal
-            </Button>
-            <Button
-              type="button"
-              loading={approving}
-              onClick={() => void confirmApproval()}
-              leadingIcon={<CheckCircle2 aria-hidden className="size-4" />}
-            >
-              Approve &amp; Kunci
-            </Button>
-          </>
-        }
-      >
-        <div className="space-y-3">
-          {approvalError ? (
-            <Alert tone="danger" title="Approval progres gagal">
-              {errorMessage(approvalError)}
-            </Alert>
-          ) : null}
-          <p className="text-sm leading-relaxed text-slate-700">
-            Anda akan menyetujui realisasi progres kumulatif{' '}
-            <strong>
-              {approvalTarget ? percentNumber(approvalTarget.cumulativeProgress) : 0}%
-            </strong>{' '}
-            sebagai realisasi yang tervalidasi Keuangan. Setelah disetujui, nilai bulan ini
-            terkunci permanen dan tidak dapat diubah atau dihapus.
-          </p>
-          <Alert tone="warning">
-            Approval bersifat sekali jalan. Pastikan nominal Cash In bulan tersebut sudah sesuai
-            sebelum melanjutkan.
-          </Alert>
-        </div>
-      </Modal>
     </div>
   );
 }

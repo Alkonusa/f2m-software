@@ -64,12 +64,11 @@ model User {
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
 
-  memberships       ProjectMember[]
-  activityLogs      ActivityLog[]
-  snapshots         PeriodSnapshot[]      @relation("SnapshotCreatedBy")
-  periodReopens     PeriodReopen[]        @relation("PeriodReopenBy")
-  notifications     Notification[]
-  progressApprovals MonthlyProgressPlan[] @relation("ProgressApprovedBy")
+  memberships   ProjectMember[]
+  activityLogs  ActivityLog[]
+  snapshots     PeriodSnapshot[] @relation("SnapshotCreatedBy")
+  periodReopens PeriodReopen[]   @relation("PeriodReopenBy")
+  notifications Notification[]
 
   @@map("users")
 }
@@ -160,20 +159,13 @@ model MonthlyProgressPlan {
   periodMonth        Int
   cumulativeProgress Decimal @db.Decimal(7, 4)
 
-  // Governance: realisasi progres yang sudah di-approve Keuangan terkunci permanen.
-  isApproved   Boolean   @default(false)
-  approvedAt   DateTime?
-  approvedById String?
-
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  contract   Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
-  approvedBy User?    @relation("ProgressApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  contract Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
 
   @@unique([contractId, periodYear, periodMonth])
   @@index([contractId])
-  @@index([contractId, isApproved])
   @@map("monthly_progress_plans")
 }
 
