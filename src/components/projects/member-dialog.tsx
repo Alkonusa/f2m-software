@@ -1,12 +1,13 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Field, Select } from '@/components/ui/field';
 import { Modal } from '@/components/ui/modal';
+import { useToast } from '@/components/ui/toast';
 import { apiRequest, errorMessage } from '@/lib/api';
 import type { AssignableUserDTO } from '@/lib/dto';
 import { ROLE_LABELS, type Role } from '@/lib/roles';
@@ -29,14 +30,33 @@ export function MemberDialog({
   onSaved?: (message: string) => void;
 }) {
   const router = useRouter();
+  const { toast } = useToast();
   const candidates = users.filter((user) => !existingUserIds.includes(user.id));
   const [userId, setUserId] = useState(candidates[0]?.id ?? '');
   const [projectRole, setProjectRole] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
+  useEffect(() => {
+    setError(null);
+    setLoading(false);
+
+    if (open) {
+      const firstCandidate = users.find((user) => !existingUserIds.includes(user.id));
+      setUserId(firstCandidate?.id ?? '');
+      setProjectRole('');
+    }
+    // Reset state hanya ketika modal dibuka/ditutup.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+
+    if (loading) {
+      return;
+    }
+
     setLoading(true);
     setError(null);
 
@@ -54,6 +74,8 @@ export function MemberDialog({
       router.refresh();
     } catch (caught) {
       setError(caught);
+      toast('danger', errorMessage(caught));
+    } finally {
       setLoading(false);
     }
   };
@@ -105,10 +127,14 @@ export function MemberDialog({
         )}
 
         <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
-          <Button variant="outline" onClick={onClose} disabled={loading}>
+          <Button type="button" variant="outline" onClick={onClose} disabled={loading}>
             Batal
           </Button>
-          <Button type="submit" loading={loading} disabled={candidates.length === 0}>
+          <Button
+            type="submit"
+            loading={loading}
+            disabled={candidates.length === 0 || !userId}
+          >
             Tambahkan
           </Button>
         </div>

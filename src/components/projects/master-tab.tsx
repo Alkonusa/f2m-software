@@ -78,6 +78,8 @@ export function MasterTab({
   const isAdmin = globalRole === 'ADMIN';
   const [form, setForm] = useState<IdentityForm>(() => identityFromProject(project));
   const [saving, setSaving] = useState(false);
+  const [deletingContractId, setDeletingContractId] = useState<string | null>(null);
+  const [removingMemberId, setRemovingMemberId] = useState<string | null>(null);
   const [contractDialog, setContractDialog] = useState<{ open: boolean; id?: string }>({
     open: false,
   });
@@ -91,6 +93,7 @@ export function MasterTab({
 
   const submitIdentity = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (saving) return;
     setSaving(true);
 
     try {
@@ -127,34 +130,44 @@ export function MasterTab({
   };
 
   const deleteContract = async (contractId: string, name: string) => {
+    if (deletingContractId) return;
     if (!window.confirm(`Hapus kontrak "${name}" beserta rencana progresnya?`)) {
       return;
     }
+
+    setDeletingContractId(contractId);
 
     try {
       await apiRequest(`/api/projects/${project.id}/contracts/${contractId}`, {
         method: 'DELETE',
       });
-      notify('success', 'Kontrak dihapus.');
+      notify('success', `Kontrak "${name}" berhasil dihapus.`);
       router.refresh();
     } catch (error) {
       notify('danger', errorMessage(error));
+    } finally {
+      setDeletingContractId(null);
     }
   };
 
   const removeMember = async (memberId: string, name: string) => {
+    if (removingMemberId) return;
     if (!window.confirm(`Keluarkan ${name} dari proyek ini?`)) {
       return;
     }
+
+    setRemovingMemberId(memberId);
 
     try {
       await apiRequest(`/api/projects/${project.id}/members/${memberId}`, {
         method: 'DELETE',
       });
-      notify('success', 'Anggota proyek dikeluarkan.');
+      notify('success', `Anggota "${name}" berhasil dikeluarkan dari proyek.`);
       router.refresh();
     } catch (error) {
       notify('danger', errorMessage(error));
+    } finally {
+      setRemovingMemberId(null);
     }
   };
 
@@ -422,7 +435,9 @@ export function MasterTab({
                         variant="ghost"
                         size="sm"
                         className="text-rose-700 hover:bg-rose-50"
-                        onClick={() => deleteContract(contract.id, contract.name)}
+                        loading={deletingContractId === contract.id}
+                        disabled={deletingContractId !== null && deletingContractId !== contract.id}
+                        onClick={() => void deleteContract(contract.id, contract.name)}
                         leadingIcon={<X aria-hidden className="size-4" />}
                       >
                         Hapus
@@ -509,7 +524,9 @@ export function MasterTab({
                               variant="ghost"
                               size="sm"
                               className="text-rose-700 hover:bg-rose-50"
-                              onClick={() => removeMember(member.id, member.name)}
+                              loading={removingMemberId === member.id}
+                              disabled={removingMemberId !== null && removingMemberId !== member.id}
+                              onClick={() => void removeMember(member.id, member.name)}
                             >
                               Keluarkan
                             </Button>

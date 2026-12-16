@@ -7,6 +7,7 @@ import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select } from '@/components/ui/field';
 import { Modal } from '@/components/ui/modal';
+import { useToast } from '@/components/ui/toast';
 import { apiRequest, errorMessage, fieldErrorMessage } from '@/lib/api';
 import { monthName } from '@/lib/format';
 import { PROJECT_STATUS_LABELS } from '@/lib/roles';
@@ -80,6 +81,7 @@ export function NewProjectDialog({
   onClose: () => void;
 }) {
   const router = useRouter();
+  const { toast } = useToast();
   const [form, setForm] = useState<FormState>(initialState);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -90,6 +92,11 @@ export function NewProjectDialog({
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+
+    if (loading) {
+      return;
+    }
+
     setLoading(true);
     setError(null);
 
@@ -131,10 +138,13 @@ export function NewProjectDialog({
 
       setForm(initialState());
       onClose();
+      toast('success', `Proyek "${form.name.trim()}" berhasil dibuat dan siap dibuka.`);
       router.push(`/projects/${result.project.id}`);
       router.refresh();
     } catch (caught) {
       setError(caught);
+      toast('danger', errorMessage(caught));
+    } finally {
       setLoading(false);
     }
   };
@@ -363,7 +373,7 @@ export function NewProjectDialog({
         </section>
 
         <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
-          <Button variant="outline" onClick={onClose} disabled={loading}>
+          <Button type="button" variant="outline" onClick={onClose} disabled={loading}>
             Batal
           </Button>
           <Button type="submit" loading={loading}>

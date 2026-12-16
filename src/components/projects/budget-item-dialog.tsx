@@ -7,6 +7,7 @@ import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select, Textarea } from '@/components/ui/field';
 import { Modal } from '@/components/ui/modal';
+import { useToast } from '@/components/ui/toast';
 import { apiRequest, errorMessage, fieldErrorMessage } from '@/lib/api';
 import type { ProjectDetailDTO, ProcurementBudgetItemDTO } from '@/lib/dto';
 
@@ -28,6 +29,7 @@ export function BudgetItemDialog({
   onSaved?: (message: string) => void;
 }) {
   const router = useRouter();
+  const { toast } = useToast();
   const [divisionId, setDivisionId] = useState(
     budgetItem?.divisionId ?? defaultDivisionId ?? divisions[0]?.id ?? '',
   );
@@ -46,6 +48,11 @@ export function BudgetItemDialog({
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+
+    if (loading) {
+      return;
+    }
+
     setLoading(true);
     setError(null);
 
@@ -81,6 +88,8 @@ export function BudgetItemDialog({
       router.refresh();
     } catch (caught) {
       setError(caught);
+      toast('danger', errorMessage(caught));
+    } finally {
       setLoading(false);
     }
   };
@@ -174,7 +183,7 @@ export function BudgetItemDialog({
         </div>
 
         <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
-          <Button variant="outline" onClick={onClose} disabled={loading}>
+          <Button type="button" variant="outline" onClick={onClose} disabled={loading}>
             Batal
           </Button>
           <Button type="submit" loading={loading}>

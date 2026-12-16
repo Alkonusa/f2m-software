@@ -1,0 +1,59 @@
+// @vitest-environment jsdom
+import { render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('next/link', () => ({
+  default: ({
+    href,
+    children,
+    ...rest
+  }: {
+    href: string;
+    children: React.ReactNode;
+    [key: string]: unknown;
+  }) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+
+const apiRequestMock = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/api', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/lib/api')>();
+  return { ...original, apiRequest: apiRequestMock };
+});
+
+import { AppHeader } from '../app-header';
+import type { AuthUser } from '@/server/auth';
+import type { Role } from '@/lib/roles';
+
+const ROLES: Role[] = ['ADMIN', 'DIREKSI', 'LAPANGAN', 'PURCHASING', 'KEUANGAN'];
+
+function makeUser(role: Role): AuthUser {
+  return {
+    id: `user-${role.toLowerCase()}`,
+    username: role.toLowerCase(),
+    email: `${role.toLowerCase()}@f2m.local`,
+    name: `Pengguna ${role}`,
+    role,
+  };
+}
+
+describe('Navigasi RBAC AppHeader', () => {
+  it.each(ROLES)('role %s: link Kelola Anggota & Activity Log hanya muncul untuk ADMIN', (role) => {
+    render(<AppHeader user={makeUser(role)} />);
+
+    if (role === 'ADMIN') {
+      expect(screen.getAllByRole('link', { name: 'Kelola Anggota' }).length).toBeGreaterThan(0);
+      expect(screen.getAllByRole('link', { name: 'Activity Log' }).length).toBeGreaterThan(0);
+    } else {
+      expect(screen.queryByRole('link', { name: 'Kelola Anggota' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Activity Log' })).not.toBeInTheDocument();
+    }
+
+    expect(screen.getByRole('link', { name: /Portfolio Eksekutif/i })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('button', { name: 'Ganti Password' })).toHaveAttribute('type', 'button');
+    expect(screen.getByRole('button', { name: 'Keluar' })).toHaveAttribute('type', 'button');
+  });
+});

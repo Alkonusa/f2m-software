@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { NextResponse } from 'next/server';
 import { ZodError } from 'zod';
 
 export type ErrorCode =
@@ -167,6 +168,29 @@ export function normalizeError(error: unknown): NormalizedError {
         },
       };
     }
+
+    return {
+      status: 500,
+      body: {
+        error: {
+          code: 'INTERNAL_ERROR',
+          message: 'Terjadi kesalahan pada database. Silakan coba beberapa saat lagi.',
+          details: { prismaCode: error.code },
+        },
+      },
+    };
+  }
+
+  if (error instanceof Prisma.PrismaClientValidationError) {
+    return {
+      status: 422,
+      body: {
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Data yang dikirim tidak sesuai format yang diharapkan.',
+        },
+      },
+    };
   }
 
   if (error instanceof Prisma.PrismaClientInitializationError) {
@@ -175,13 +199,13 @@ export function normalizeError(error: unknown): NormalizedError {
       body: {
         error: {
           code: 'SERVICE_UNAVAILABLE',
-          message: 'Koneksi ke database gagal. Periksa konfigurasi DATABASE_URL.',
+          message: 'Koneksi ke database gagal. Silakan coba beberapa saat lagi.',
         },
       },
     };
   }
 
-  if (error instanceof RangeError || error instanceof TypeError) {
+  if (error instanceof RangeError) {
     return {
       status: 422,
       body: {
@@ -193,29 +217,84 @@ export function normalizeError(error: unknown): NormalizedError {
     };
   }
 
-  const isProduction = process.env.NODE_ENV === 'production';
+  if (error instanceof TypeError) {
+    return {
+      status: 422,
+      body: {
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Data yang dikirim tidak sesuai format yang diharapkan.',
+        },
+      },
+    };
+  }
 
   return {
     status: 500,
     body: {
       error: {
         code: 'INTERNAL_ERROR',
-        message: isProduction
-          ? 'Terjadi kesalahan internal pada server.'
-          : error instanceof Error
-            ? error.message
-            : 'Terjadi kesalahan internal pada server.',
+        message: 'Terjadi kesalahan internal pada server. Silakan coba beberapa saat lagi.',
       },
     },
   };
 }
 
-/** Response JSON baku untuk Route Handler. */
-export function toErrorResponse(error: unknown): Response {
-  const { status, body } = normalizeError(error);
+export interface ErrorLogContext {
+  route: string;
+  method: string;
+  userId?: string;
+}
 
-  return new Response(JSON.stringify(body), {
-    status,
+function prismaErrorCode(error: unknown): string | undefined {
+  if (
+    error instanceof Prisma.PrismaClientKnownRequestError ||
+    error instanceof Prisma.PrismaClientValidationError
+  ) {
+    return 'code' in error && typeof error.code === 'string' ? error.code : undefined;
+  }
+
+  return undefined;
+}
+
+/**
+ * Mencatat error server secara terstruktur. Error yang sudah dipetakan ke
+ * respons 4xx (validasi/izin/konflik) tidak dianggap error tak terduga.
+ */
+export function logRouteError(
+  error: unknown,
+  context: ErrorLogContext,
+  normalized: NormalizedError = normalizeError(error),
+): void {
+  if (normalized.status < 500) {
+    return;
+  }
+
+  console.error('[api-error]', {
+    timestamp: new Date().toISOString(),
+    route: context.route,
+    method: context.method,
+    userId: context.userId ?? '-',
+    status: normalized.status,
+    code: normalized.body.error.code,
+    prismaCode: prismaErrorCode(error),
+    name: error instanceof Error ? error.name : typeof error,
+    message: error instanceof Error ? error.message : String(error),
+  });
+}
+
+/** Response JSON baku untuk Route Handler, sekaligus mencatat error tak terduga. */
+export function toErrorResponse(error: unknown, context?: ErrorLogContext): NextResponse {
+  const normalized = normalizeError(error);
+
+  logRouteError(
+    error,
+    context ?? { route: 'unknown', method: 'UNKNOWN' },
+    normalized,
+  );
+
+  return NextResponse.json(normalized.body, {
+    status: normalized.status,
     headers: { 'content-type': 'application/json; charset=utf-8' },
   });
 }

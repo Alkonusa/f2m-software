@@ -99,3 +99,25 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## 6. Standar UI, Pengujian Komponen & Verifikasi (Diperbarui 2026-12-16)
+
+- **Standar `Button`:** `Button` default `type="button"`; gunakan `type="submit"` hanya pada tombol submit di dalam `<form>`, dan `type="button"` eksplisit pada tombol Batal/Tutup/Salin/aksi non-submit. Saat `loading`, tombol wajib `disabled`, menampilkan spinner, `aria-busy="true"`, menyembunyikan `leadingIcon`, dan mengabaikan klik ganda.
+- **Aksi async & umpan balik interaktif (Diperbarui 2026-12-16):** setiap handler wajib memiliki guard anti klik ganda dan melepas state loading di blok `finally`; sukses wajib menampilkan toast sukses spesifik; kegagalan API wajib menampilkan toast error berbahasa Indonesia via `errorMessage(error)` dan, untuk aksi di dalam modal, juga `Alert` error di dalam modal tanpa menutup modal.
+- **Toast global:** gunakan `useToast()` dari `@/components/ui/toast` (`ToastProvider` dipasang di `src/app/layout.tsx`). Tone: `success` (hijau, "Berhasil"), `danger` (merah, "Gagal", `role="alert"`), `warning` (kuning, "Perhatian"), `info` (biru, "Informasi"). Auto-dismiss 5–8 detik + tombol **Tutup** manual. Jangan membuat state `notice`/Toast lokal baru.
+- **Error API klien:** gunakan `apiRequest()` dari `src/lib/api.ts`; kegagalan jaringan, timeout/abort, respons non-JSON 502/504, dan error 4xx/5xx dinormalisasi menjadi pesan Indonesia yang ramah. `errorMessage()` tidak boleh mengembalikan `undefined`/kode mentah/pesan teknis browser.
+- **Error API backend:** setiap route handler wajib memanggil `toErrorResponse(error, { route, method, userId })` (atau handler khusus yang memanggil `logRouteError` dengan konteks sama); dilarang `catch` kosong. Error 5xx dicatat terstruktur via `console.error('[api-error]', ...)`. Struktur respons konsisten `{ error: { code, message, details? } }`; Prisma `P2002 -> 409`, `P2025 -> 404`, `P2003 -> 409`, Zod/TypeError -> `422`, error tak terduga -> `500` dengan pesan generik Indonesia. Rincian audit ada di `docs/AUDIT_ERROR_FEEDBACK.md`.
+- **Modal:** effect fokus tidak boleh bergantung pada referensi `onClose` yang tidak stabil (gunakan `onCloseRef`); effect fokus hanya bergantung pada `open`.
+- **Field:** `Field` menghubungkan label otomatis ke kontrol langsung (`Input`/`Select`/`Textarea`) melalui `useId`; untuk field dengan beberapa kontrol, berikan `htmlFor`/`id` eksplisit.
+- **Tombol Export Excel:** wajib `type="button"`, memakai state loading + guard klik ganda, mengunduh blob via `fetch`, menampilkan toast sukses, dan toast error bila gagal (tanpa mengunci tombol lain).
+- **RBAC navigasi:** link **Kelola Anggota** dan **Activity Log** hanya dirender untuk `ADMIN`; role lain tidak melihatnya. Penegakan otorisasi tetap wajib di API/Server Action.
+- **Suite pengujian tombol & umpan balik:** lihat `docs/TESTING_BUTTONS_UI.md` dan `docs/AUDIT_ERROR_FEEDBACK.md`. Jalankan `npx vitest run` (semua), `npx vitest run src/components` (komponen jsdom), `npx tsc --noEmit`, dan `npx next build`.
+- **Status verifikasi 2026-12-16:** `npx vitest run` 26 file / 253 test lulus; `npx tsc --noEmit` lulus; `npx next build` sukses.
+
+### Dokumentasi Wajib (Setelah Selesai Eksekusi)
+
+- Perbarui `AGENTS.md` dan file dokumentasi terkait di folder `docs/` (atau `README.md` jika belum ada) untuk mencatat:
+  1. Ringkasan perubahan kode, file yang dimodifikasi/ditambahkan, dan alasan teknisnya.
+  2. Aturan terbaru (misalnya aturan RBAC, governance snapshot/tutup periode, standar `Button`, atau cara menjalankan suite unit test `npx vitest run`).
+  3. Status verifikasi (`tsc`, `vitest`, dan `next build`) per tanggal pengerjaan.
+- Tampilkan ringkasan dokumentasi yang diperbarui di akhir jawaban Anda.

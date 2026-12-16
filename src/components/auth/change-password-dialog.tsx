@@ -6,6 +6,7 @@ import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/field';
 import { Modal } from '@/components/ui/modal';
+import { useToast } from '@/components/ui/toast';
 import { apiRequest, errorMessage, fieldErrorMessage } from '@/lib/api';
 
 interface FormState {
@@ -22,6 +23,7 @@ const EMPTY_FORM: FormState = {
 
 /** Tombol header untuk mengganti password akun yang sedang login. */
 export function ChangePasswordButton() {
+  const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [loading, setLoading] = useState(false);
@@ -49,17 +51,23 @@ export function ChangePasswordButton() {
     setSuccess(null);
 
     if (form.newPassword.length < 8) {
-      setError(new Error('Password baru minimal 8 karakter.'));
+      const validationError = new Error('Password baru minimal 8 karakter.');
+      setError(validationError);
+      toast('danger', validationError.message);
       return;
     }
 
     if (form.newPassword !== form.confirmPassword) {
-      setError(new Error('Konfirmasi password baru tidak cocok.'));
+      const validationError = new Error('Konfirmasi password baru tidak cocok.');
+      setError(validationError);
+      toast('danger', validationError.message);
       return;
     }
 
     if (form.currentPassword === form.newPassword) {
-      setError(new Error('Password baru harus berbeda dari password saat ini.'));
+      const validationError = new Error('Password baru harus berbeda dari password saat ini.');
+      setError(validationError);
+      toast('danger', validationError.message);
       return;
     }
 
@@ -75,9 +83,12 @@ export function ChangePasswordButton() {
       });
 
       setForm(EMPTY_FORM);
-      setSuccess('Password berhasil diubah. Gunakan password baru pada login berikutnya.');
+      const message = 'Password berhasil diubah. Gunakan password baru pada login berikutnya.';
+      setSuccess(message);
+      toast('success', 'Password berhasil diubah.');
     } catch (caught) {
       setError(caught);
+      toast('danger', errorMessage(caught));
     } finally {
       setLoading(false);
     }
@@ -85,7 +96,7 @@ export function ChangePasswordButton() {
 
   return (
     <>
-      <Button variant="outline" size="sm" onClick={openDialog}>
+      <Button type="button" variant="outline" size="sm" onClick={openDialog}>
         Ganti Password
       </Button>
 
@@ -156,7 +167,7 @@ export function ChangePasswordButton() {
           </Field>
 
           <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
-            <Button variant="outline" onClick={closeDialog} disabled={loading}>
+            <Button type="button" variant="outline" onClick={closeDialog} disabled={loading}>
               Tutup
             </Button>
             <Button type="submit" loading={loading}>

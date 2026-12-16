@@ -182,6 +182,7 @@ export function CashFlowTab({
   };
 
   const saveProgress = async (contract: CashFlowContractDTO) => {
+    if (savingContract) return;
     const row = progress[contract.contractId] ?? {};
     const plans = columns
       .filter((column) => (row[column.key] ?? '').trim() !== '')
@@ -221,6 +222,7 @@ export function CashFlowTab({
   };
 
   const togglePaid = async (scheduleId: string, isPaid: boolean) => {
+    if (pendingSchedule) return;
     setPendingSchedule(scheduleId);
 
     try {

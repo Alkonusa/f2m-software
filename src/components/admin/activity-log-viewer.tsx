@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Field, Input, Select } from '@/components/ui/field';
 import { KpiCard } from '@/components/ui/kpi-card';
+import { useToast } from '@/components/ui/toast';
 import { apiRequest, errorMessage } from '@/lib/api';
 import type { AdminActivityLogPageDTO } from '@/lib/dto';
 import { formatDateTimeWib } from '@/lib/format';
@@ -64,6 +65,7 @@ export function ActivityLogViewer({
 }: {
   initialData: AdminActivityLogPageDTO;
 }) {
+  const { toast } = useToast();
   const [data, setData] = useState<AdminActivityLogPageDTO>(initialData);
   const [filters, setFilters] = useState<FilterState>({
     projectId: '',
@@ -108,7 +110,9 @@ export function ActivityLogViewer({
       })
       .catch((requestError) => {
         if (!cancelled) {
-          setError(errorMessage(requestError));
+          const message = errorMessage(requestError);
+          setError(message);
+          toast('danger', message);
         }
       })
       .finally(() => {

@@ -10,10 +10,8 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    include: [
-      'src/core/engine/__tests__/**/*.test.ts',
-      'src/server/__tests__/**/*.test.ts',
-    ],
+    include: ['src/**/__tests__/**/*.test.{ts,tsx}'],
+    setupFiles: ['src/test/setup.ts'],
     globals: false,
     testTimeout: 15_000,
     reporters: 'default',

@@ -8,14 +8,16 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ): Promise<Response> {
+  let userId: string | undefined;
   try {
     const user = await requireAuth();
+    userId = user.id;
     const { id } = await params;
     const body: unknown = await request.json().catch(() => null);
     const result = await upsertContract(user.id, id, body as ContractUpsertInput);
 
     return Response.json(result, { status: result.created ? 201 : 200 });
   } catch (error) {
-    return toErrorResponse(error);
+    return toErrorResponse(error, { route: '/api/projects/[id]/contracts', method: 'POST', userId });
   }
 }

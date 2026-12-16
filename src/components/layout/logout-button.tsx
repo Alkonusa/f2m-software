@@ -3,9 +3,11 @@
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { apiRequest } from "@/lib/api";
+import { useToast } from "@/components/ui/toast";
+import { apiRequest, errorMessage } from "@/lib/api";
 
 export function LogoutButton() {
+  const { toast } = useToast();
   const [loading, setLoading] = useState(false);
 
   const handleLogout = async () => {
@@ -14,8 +16,9 @@ export function LogoutButton() {
 
     try {
       await apiRequest<undefined>("/api/auth/logout", { method: "POST" });
-    } catch {
-      // Sesi lokal tetap dibersihkan walau permintaan logout gagal.
+    } catch (error) {
+      console.error("[logout] Gagal memanggil endpoint logout:", error);
+      toast("warning", `Sesi lokal diakhiri, tetapi server gagal mengonfirmasi logout: ${errorMessage(error)}`);
     } finally {
       window.location.href = "/login";
     }

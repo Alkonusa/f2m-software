@@ -8,8 +8,10 @@ export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string; budgetItemId: string }> },
 ): Promise<Response> {
+  let userId: string | undefined;
   try {
     const user = await requireAuth();
+    userId = user.id;
     const { id, budgetItemId } = await params;
     const body: unknown = await request.json().catch(() => null);
     const budgetItem = await updateBudgetItem(
@@ -21,7 +23,7 @@ export async function PATCH(
 
     return Response.json({ budgetItem });
   } catch (error) {
-    return toErrorResponse(error);
+    return toErrorResponse(error, { route: '/api/projects/[id]/procurement/budget/[budgetItemId]', method: 'PATCH', userId });
   }
 }
 
@@ -30,8 +32,10 @@ export async function DELETE(
   request: Request,
   { params }: { params: Promise<{ id: string; budgetItemId: string }> },
 ): Promise<Response> {
+  let userId: string | undefined;
   try {
     const user = await requireAuth();
+    userId = user.id;
     const { id, budgetItemId } = await params;
     const cascade = new URL(request.url).searchParams.get('cascade') === 'true';
 
@@ -39,6 +43,6 @@ export async function DELETE(
 
     return new Response(null, { status: 204 });
   } catch (error) {
-    return toErrorResponse(error);
+    return toErrorResponse(error, { route: '/api/projects/[id]/procurement/budget/[budgetItemId]', method: 'DELETE', userId });
   }
 }

@@ -2,6 +2,7 @@ import { getCurrentUser } from '@/server/auth';
 import { toErrorResponse } from '@/server/errors';
 
 export async function GET(): Promise<Response> {
+  let userId: string | undefined;
   try {
     const user = await getCurrentUser();
 
@@ -19,6 +20,6 @@ export async function GET(): Promise<Response> {
 
     return Response.json({ user }, { status: 200 });
   } catch (error) {
-    return toErrorResponse(error);
+    return toErrorResponse(error, { route: '/api/auth/me', method: 'GET', userId });
   }
 }

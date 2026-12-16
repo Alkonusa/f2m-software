@@ -8,6 +8,7 @@ import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select } from '@/components/ui/field';
 import { Modal } from '@/components/ui/modal';
+import { useToast } from '@/components/ui/toast';
 import { apiRequest, errorMessage } from '@/lib/api';
 import type { ProcurementBudgetItemDTO } from '@/lib/dto';
 import { formatCurrency } from '@/lib/format';
@@ -50,6 +51,7 @@ export function SplitPoDialog({
   onSaved?: (message: string) => void;
 }) {
   const router = useRouter();
+  const { toast } = useToast();
   const remaining = new Decimal(budgetItem.aggregate.variance);
   const half = remaining.isPositive() ? remaining.dividedBy(2).toDecimalPlaces(2) : new Decimal(0);
   const [rows, setRows] = useState<SplitRow[]>(() => [
@@ -75,8 +77,14 @@ export function SplitPoDialog({
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
+    if (loading) {
+      return;
+    }
+
     if (overAllocated) {
-      setError(new Error('Total nilai Split PO melebihi sisa pagu anggaran item.'));
+      const overError = new Error('Total nilai Split PO melebihi sisa pagu anggaran item.');
+      setError(overError);
+      toast('danger', overError.message);
       return;
     }
 
@@ -106,6 +114,8 @@ export function SplitPoDialog({
       router.refresh();
     } catch (caught) {
       setError(caught);
+      toast('danger', errorMessage(caught));
+    } finally {
       setLoading(false);
     }
   };
@@ -269,7 +279,7 @@ export function SplitPoDialog({
         </Button>
 
         <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
-          <Button variant="outline" onClick={onClose} disabled={loading}>
+          <Button type="button" variant="outline" onClick={onClose} disabled={loading}>
             Batal
           </Button>
           <Button type="submit" loading={loading} disabled={overAllocated}>

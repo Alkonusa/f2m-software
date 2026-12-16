@@ -7,6 +7,7 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
+import { useToast } from "@/components/ui/toast";
 import { apiRequest, errorMessage, fieldErrorMessage } from "@/lib/api";
 import type { ProcurementBudgetItemDTO } from "@/lib/dto";
 import { formatDate } from "@/lib/format";
@@ -20,6 +21,9 @@ function sanitizeDecimalInput(raw: string): string {
   // dan ubah koma desimal menjadi titik (misal 20,5 -> 20.5)
   if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(trimmed)) {
     return trimmed.replace(/\./g, "").replace(",", ".");
+  }
+  if (/^\d+,\d+$/.test(trimmed)) {
+    return trimmed.replace(",", ".");
   }
   return trimmed.replace(/,/g, "");
 }
@@ -44,6 +48,7 @@ export function PurchaseOrderDialog({
   onSaved?: (message: string) => void;
 }) {
   const router = useRouter();
+  const { toast } = useToast();
   const [poNumber, setPoNumber] = useState(purchaseOrder?.poNumber ?? "");
   const [isForecast, setIsForecast] = useState(
     purchaseOrder?.isForecast ?? true,
@@ -90,8 +95,14 @@ export function PurchaseOrderDialog({
 
   const detailsOnly = !canEditDetails && canEditMos;
 
+  const fail = (caught: unknown) => {
+    setError(caught);
+    toast('danger', errorMessage(caught));
+  };
+
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (loading) return;
     setError(null);
 
     const cleanPoValue = sanitizeDecimalInput(poValue);
@@ -103,7 +114,7 @@ export function PurchaseOrderDialog({
 
     if (canEditDetails) {
       if (!isForecast && poNumber.trim() === "") {
-        setError(
+        fail(
           new Error("Nomor PO wajib diisi jika status dipilih PO RESMI."),
         );
         return;
@@ -113,7 +124,7 @@ export function PurchaseOrderDialog({
         Number.isNaN(Number(cleanPoValue)) ||
         Number(cleanPoValue) <= 0
       ) {
-        setError(new Error("Nilai PO harus berupa angka lebih besar dari 0."));
+        fail(new Error("Nilai PO harus berupa angka lebih besar dari 0."));
         return;
       }
       if (
@@ -121,15 +132,15 @@ export function PurchaseOrderDialog({
         Number(cleanDp) < 0 ||
         Number(cleanDp) > 100
       ) {
-        setError(new Error("Persentase DP harus di antara 0 sampai 100."));
+        fail(new Error("Persentase DP harus di antara 0 sampai 100."));
         return;
       }
       if (Number.isNaN(cleanSettlement) || cleanSettlement < 0) {
-        setError(new Error("Termin pelunasan (hari) tidak valid."));
+        fail(new Error("Termin pelunasan (hari) tidak valid."));
         return;
       }
       if (Number.isNaN(cleanLeadDays) || cleanLeadDays < 0) {
-        setError(new Error("Lead-time produksi (hari) tidak valid."));
+        fail(new Error("Lead-time produksi (hari) tidak valid."));
         return;
       }
     }
@@ -181,7 +192,7 @@ export function PurchaseOrderDialog({
       onClose();
       router.refresh();
     } catch (caught) {
-      setError(caught);
+      fail(caught);
     } finally {
       setLoading(false);
     }

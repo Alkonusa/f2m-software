@@ -69,6 +69,8 @@ export function ProcurementTab({
   const [splitDialog, setSplitDialog] = useState<{ open: boolean; budgetItemId?: string }>({
     open: false,
   });
+  const [deletingBudgetId, setDeletingBudgetId] = useState<string | null>(null);
+  const [deletingPoId, setDeletingPoId] = useState<string | null>(null);
 
   const activeBudgetItem = procurement.items.find((item) => item.id === poDialog.budgetItemId);
   const editingBudgetItem = procurement.items.find((item) => item.id === budgetDialog.budgetItemId);
@@ -76,6 +78,7 @@ export function ProcurementTab({
   const splitBudgetItem = procurement.items.find((item) => item.id === splitDialog.budgetItemId);
 
   const deleteBudgetItem = async (item: ProcurementBudgetItemDTO) => {
+    if (deletingBudgetId) return;
     const hasPo = item.purchaseOrders.length > 0;
     const message = hasPo
       ? `Hapus item "${item.itemCode}" beserta ${item.purchaseOrders.length} PO dan seluruh jadwal pembayarannya?`
@@ -84,6 +87,8 @@ export function ProcurementTab({
     if (!window.confirm(message)) {
       return;
     }
+
+    setDeletingBudgetId(item.id);
 
     try {
       await apiRequest(
@@ -94,13 +99,18 @@ export function ProcurementTab({
       router.refresh();
     } catch (error) {
       notify('danger', errorMessage(error));
+    } finally {
+      setDeletingBudgetId(null);
     }
   };
 
   const deletePo = async (poId: string, label: string) => {
+    if (deletingPoId) return;
     if (!window.confirm(`Hapus ${label} beserta jadwal pembayarannya?`)) {
       return;
     }
+
+    setDeletingPoId(poId);
 
     try {
       await apiRequest(`/api/projects/${project.id}/procurement/${poId}`, { method: 'DELETE' });
@@ -108,6 +118,8 @@ export function ProcurementTab({
       router.refresh();
     } catch (error) {
       notify('danger', errorMessage(error));
+    } finally {
+      setDeletingPoId(null);
     }
   };
 
@@ -334,7 +346,9 @@ export function ProcurementTab({
                                 size="sm"
                                 variant="ghost"
                                 className="text-rose-700 hover:bg-rose-50"
-                                onClick={() => deleteBudgetItem(item)}
+                                loading={deletingBudgetId === item.id}
+                                disabled={deletingBudgetId !== null && deletingBudgetId !== item.id}
+                                onClick={() => void deleteBudgetItem(item)}
                                 leadingIcon={<X aria-hidden className="size-4" />}
                               >
                                 Hapus
@@ -462,8 +476,10 @@ export function ProcurementTab({
                                           size="sm"
                                           variant="ghost"
                                           className="text-rose-700 hover:bg-rose-50"
+                                          loading={deletingPoId === order.id}
+                                          disabled={deletingPoId !== null && deletingPoId !== order.id}
                                           onClick={() =>
-                                            deletePo(order.id, order.poNumber ?? 'PO tanpa nomor')
+                                            void deletePo(order.id, order.poNumber ?? 'PO tanpa nomor')
                                           }
                                           leadingIcon={<X aria-hidden className="size-4" />}
                                         >

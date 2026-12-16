@@ -8,6 +8,7 @@ import { demoLoginAction, type DemoLoginResult } from '@/app/login/actions';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/field';
+import { useToast } from '@/components/ui/toast';
 import type { DemoAccount } from '@/lib/demo-accounts';
 import { apiRequest, errorMessage } from '@/lib/api';
 import { ROLE_DESCRIPTIONS, ROLE_LABELS } from '@/lib/roles';
@@ -75,6 +76,7 @@ export function LoginForm({
   initialError?: string | null;
 }) {
   const router = useRouter();
+  const { toast } = useToast();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -84,6 +86,11 @@ export function LoginForm({
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+
+    if (loading) {
+      return;
+    }
+
     setLoading(true);
     setError(null);
 
@@ -96,7 +103,10 @@ export function LoginForm({
       router.replace(nextPath);
       router.refresh();
     } catch (caught) {
-      setError(errorMessage(caught));
+      const message = errorMessage(caught);
+      setError(message);
+      toast('danger', message);
+    } finally {
       setLoading(false);
     }
   };

@@ -915,7 +915,10 @@ export async function deleteProject(
   });
 }
 
-/** Menambahkan/memperbarui keanggotaan pengguna pada proyek. */
+const DUPLICATE_PROJECT_MEMBER_MESSAGE =
+  "Pengguna ini sudah terdaftar sebagai anggota pada proyek ini.";
+
+/** Menambahkan keanggotaan pengguna pada proyek. */
 export async function upsertProjectMember(
   userId: string,
   projectId: string,
@@ -923,6 +926,7 @@ export async function upsertProjectMember(
 ): Promise<{ id: string }> {
   const user = await authorizeGlobalAccess(userId, ["ADMIN"]);
   const parsed = projectMemberSchemaInput.parse(input);
+  const projectRole = parsed.projectRole ?? null;
 
   const [project, targetUser] = await Promise.all([
     db.project.findUnique({ where: { id: projectId }, select: { id: true } }),
@@ -939,34 +943,53 @@ export async function upsertProjectMember(
 
   assertFieldPermissions(user.role, "ProjectMember", parsed, "CREATE");
 
-  const member = await withTransaction(async (tx) => {
-    const upserted = await tx.projectMember.upsert({
-      where: { projectId_userId: { projectId, userId: parsed.userId } },
-      create: {
+  const existingMember = await db.projectMember.findUnique({
+    where: { projectId_userId: { projectId, userId: parsed.userId } },
+    select: { id: true },
+  });
+
+  if (existingMember) {
+    throw new ConflictError(DUPLICATE_PROJECT_MEMBER_MESSAGE);
+  }
+
+  let member: { id: string; projectRole: SystemRole | null };
+
+  try {
+    member = await db.projectMember.create({
+      data: {
         projectId,
         userId: parsed.userId,
-        projectRole: parsed.projectRole ?? null,
+        projectRole,
       },
-      update: { projectRole: parsed.projectRole ?? null },
+      select: { id: true, projectRole: true },
     });
+  } catch (error) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2002"
+    ) {
+      throw new ConflictError(DUPLICATE_PROJECT_MEMBER_MESSAGE);
+    }
 
-    await logActivity(
-      {
-        userId,
-        action: "CREATE",
-        entityName: "ProjectMember",
-        entityId: upserted.id,
-        newValue: {
-          projectId,
-          userId: parsed.userId,
-          projectRole: upserted.projectRole,
-        },
+    throw error;
+  }
+
+  // Kegagalan audit log tidak boleh membatalkan atau menggantung response utama.
+  try {
+    await logActivity({
+      userId,
+      action: "CREATE",
+      entityName: "ProjectMember",
+      entityId: member.id,
+      newValue: {
+        projectId,
+        userId: parsed.userId,
+        projectRole: member.projectRole,
       },
-      tx,
-    );
-
-    return upserted;
-  });
+    });
+  } catch (logError) {
+    console.error("[projectService] Gagal menulis ActivityLog ProjectMember:", logError);
+  }
 
   return { id: member.id };
 }

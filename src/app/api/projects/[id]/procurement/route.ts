@@ -12,13 +12,15 @@ export async function GET(
   _request: Request,
   { params }: { params: Promise<{ id: string }> },
 ): Promise<Response> {
+  let userId: string | undefined;
   try {
     const user = await requireAuth();
+    userId = user.id;
     const { id } = await params;
 
     return Response.json({ procurement: await listProcurementMatrix(user.id, id) });
   } catch (error) {
-    return toErrorResponse(error);
+    return toErrorResponse(error, { route: '/api/projects/[id]/procurement', method: 'GET', userId });
   }
 }
 
@@ -30,8 +32,10 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ): Promise<Response> {
+  let userId: string | undefined;
   try {
     const user = await requireAuth();
+    userId = user.id;
     const { id } = await params;
     const body = (await request.json().catch(() => null)) as
       | { entity?: string; payload?: unknown }
@@ -63,6 +67,6 @@ export async function POST(
 
     throw new ValidationError('Entitas pengadaan tidak dikenal. Gunakan budgetItem atau purchaseOrder.');
   } catch (error) {
-    return toErrorResponse(error);
+    return toErrorResponse(error, { route: '/api/projects/[id]/procurement', method: 'POST', userId });
   }
 }

@@ -106,6 +106,7 @@ export function ClosingTab({
   );
   const [reopenReason, setReopenReason] = useState("");
   const [reopening, setReopening] = useState(false);
+  const [reopenError, setReopenError] = useState<unknown>(null);
 
   const [snapshotName, setSnapshotName] = useState("");
   const [periodYear, setPeriodYear] = useState(
@@ -131,6 +132,7 @@ export function ClosingTab({
 
   const createSnapshot = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (creating) return;
     setCreating(true);
 
     try {
@@ -161,18 +163,23 @@ export function ClosingTab({
       closedPeriods[closedPeriods.length - 1] ?? defaultPeriod;
     setReopenTarget(`${fallback.periodYear}-${fallback.periodMonth}`);
     setReopenReason("");
+    setReopenError(null);
     setReopenOpen(true);
   };
 
   const submitReopen = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (reopening) return;
     const [year, month] = reopenTarget.split("-").map(Number);
 
     if (!Number.isFinite(year) || !Number.isFinite(month)) {
-      notify("danger", "Periode tertutup wajib dipilih.");
+      const message = "Periode tertutup wajib dipilih.";
+      setReopenError(new Error(message));
+      notify("danger", message);
       return;
     }
 
+    setReopenError(null);
     setReopening(true);
 
     try {
@@ -196,6 +203,7 @@ export function ClosingTab({
       setReopenReason("");
       router.refresh();
     } catch (error) {
+      setReopenError(error);
       notify("danger", errorMessage(error));
     } finally {
       setReopening(false);
@@ -203,6 +211,7 @@ export function ClosingTab({
   };
 
   const viewSnapshot = async (snapshotId: string) => {
+    if (loadingSnapshot) return;
     setLoadingSnapshot(snapshotId);
 
     try {
@@ -515,6 +524,7 @@ export function ClosingTab({
         footer={
           <>
             <Button
+              type="button"
               variant="outline"
               onClick={() => setReopenOpen(false)}
               disabled={reopening}
@@ -545,6 +555,11 @@ export function ClosingTab({
             onSubmit={submitReopen}
             className="space-y-3"
           >
+            {reopenError ? (
+              <Alert tone="danger" title="Gagal membuka kembali periode">
+                {errorMessage(reopenError)}
+              </Alert>
+            ) : null}
             <Field label="Periode Tertutup" required>
               <Select
                 value={reopenTarget}
@@ -599,7 +614,7 @@ export function ClosingTab({
             : undefined
         }
         footer={
-          <Button variant="outline" onClick={() => setViewing(null)}>
+          <Button type="button" variant="outline" onClick={() => setViewing(null)}>
             Tutup
           </Button>
         }

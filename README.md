@@ -1,5 +1,18 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+## Pengujian
+
+Suite unit test engine dan component test tombol UI (jsdom + Testing Library):
+
+```bash
+npx vitest run
+npx vitest run src/components
+npx tsc --noEmit
+npx next build
+```
+
+Status verifikasi terakhir (2026-12-16): 26 file / 253 test lulus, type check dan build produksi sukses. Rincian audit tombol dan aturan UI ada di [`docs/TESTING_BUTTONS_UI.md`](docs/TESTING_BUTTONS_UI.md); audit toast global, umpan balik interaktif, dan normalisasi error API ada di [`docs/AUDIT_ERROR_FEEDBACK.md`](docs/AUDIT_ERROR_FEEDBACK.md).
+
 ## Getting Started
 
 First, run the development server:

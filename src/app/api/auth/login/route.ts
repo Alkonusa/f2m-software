@@ -59,6 +59,7 @@ function readNextPath(payload: unknown): string {
 export async function POST(request: Request): Promise<Response> {
   const formRequest = isNativeFormRequest(request);
 
+  let userId: string | undefined;
   try {
     const payload = await readPayload(request);
     const parsed = loginSchema.parse(payload);
@@ -85,6 +86,6 @@ export async function POST(request: Request): Promise<Response> {
       return redirectResponse('/login?error=1');
     }
 
-    return toErrorResponse(error);
+    return toErrorResponse(error, { route: '/api/auth/login', method: 'POST', userId });
   }
 }

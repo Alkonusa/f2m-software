@@ -1,11 +1,27 @@
-import type {
-  InputHTMLAttributes,
-  ReactNode,
-  SelectHTMLAttributes,
-  TextareaHTMLAttributes,
+'use client';
+
+import {
+  cloneElement,
+  isValidElement,
+  useId,
+  type InputHTMLAttributes,
+  type ReactNode,
+  type SelectHTMLAttributes,
+  type TextareaHTMLAttributes,
 } from 'react';
 
 import { cn } from '@/lib/cn';
+
+function isFieldControl(type: unknown): boolean {
+  return (
+    type === Input ||
+    type === Select ||
+    type === Textarea ||
+    type === 'input' ||
+    type === 'select' ||
+    type === 'textarea'
+  );
+}
 
 export function Field({
   label,
@@ -24,13 +40,25 @@ export function Field({
   children: ReactNode;
   className?: string;
 }) {
+  const generatedId = useId();
+  const directControl =
+    isValidElement<{ id?: string }>(children) && isFieldControl(children.type)
+      ? children
+      : null;
+  const controlId =
+    htmlFor ?? (directControl ? (directControl.props.id ?? generatedId) : undefined);
+  const control =
+    directControl && controlId && !directControl.props.id
+      ? cloneElement(directControl, { id: controlId })
+      : children;
+
   return (
     <div className={cn('flex flex-col gap-1.5', className)}>
-      <label htmlFor={htmlFor} className="text-sm font-medium text-slate-800">
+      <label htmlFor={controlId} className="text-sm font-medium text-slate-800">
         {label}
         {required ? <span className="ml-0.5 text-rose-600">*</span> : null}
       </label>
-      {children}
+      {control}
       {error ? (
         <p className="text-xs font-semibold text-rose-700">{error}</p>
       ) : hint ? (

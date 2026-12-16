@@ -86,9 +86,14 @@ const projectBaseSchema = z.object({
   cashFlowEndMonth: periodMonthSchema,
 });
 
+const projectRoleSchema = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim() === '' ? null : value),
+  z.enum(SYSTEM_ROLES).nullish(),
+);
+
 const projectMemberSchema = z.object({
   userId: idString,
-  projectRole: z.enum(SYSTEM_ROLES).nullish(),
+  projectRole: projectRoleSchema,
 });
 
 export const projectCreateSchema = projectBaseSchema

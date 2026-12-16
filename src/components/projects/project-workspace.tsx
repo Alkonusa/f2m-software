@@ -10,12 +10,14 @@ import {
   Wallet,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import { Badge, ProjectStatusBadge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { HelperBanner } from '@/components/ui/helper-banner';
 import { KpiCard } from '@/components/ui/kpi-card';
-import { Toast } from '@/components/ui/toast';
+import { useToast } from '@/components/ui/toast';
+import { errorMessage } from '@/lib/api';
 import type { AuthUser } from '@/server/auth';
 import type {
   ActivityLogDTO,
@@ -135,20 +137,45 @@ export function ProjectWorkspace({
   initialTab?: TabKey;
 }) {
   const [tab, setTab] = useState<TabKey>(initialTab);
-  const [notice, setNotice] = useState<{ tone: NoticeTone; message: string } | null>(null);
+  const [exporting, setExporting] = useState(false);
   const isAdmin = user.role === 'ADMIN';
+  const { notify } = useToast();
 
-  const notify: NotifyFn = (tone, message) => setNotice({ tone, message });
+  const handleExport = async () => {
+    if (exporting) return;
+    setExporting(true);
 
-  useEffect(() => {
-    if (!notice) {
-      return;
+    try {
+      const response = await fetch(`/api/projects/${project.id}/export`);
+      if (!response.ok) {
+        let message = `Gagal mengunduh laporan Excel (HTTP ${response.status}).`;
+        try {
+          const body = (await response.json()) as { error?: { message?: string } };
+          if (body?.error?.message) {
+            message = body.error.message;
+          }
+        } catch {
+          // Respons non-JSON dari proxy/server tetap memakai pesan status HTTP.
+        }
+        throw new Error(message);
+      }
+
+      const blob = await response.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = `${project.code}-laporan.xlsx`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(objectUrl);
+      notify('success', 'Laporan Excel berhasil diunduh.');
+    } catch (error) {
+      notify('danger', `Gagal mengekspor laporan Excel: ${errorMessage(error)}`);
+    } finally {
+      setExporting(false);
     }
-
-    const timer = setTimeout(() => setNotice(null), 7000);
-
-    return () => clearTimeout(timer);
-  }, [notice]);
+  };
 
   const closing = Number(cashFlow.totals.closingCashBalance);
   const tabs = TABS.map((item) =>
@@ -193,15 +220,16 @@ export function ProjectWorkspace({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <a
-            href={`/api/projects/${project.id}/export`}
-            download
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void handleExport()}
+            loading={exporting}
             title="Unduh laporan Excel (.xlsx): Ringkasan & Kontrak, Schedule MOS & Pengadaan, Matriks Cash Flow"
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-800 shadow-sm transition hover:border-slate-400 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-500"
+            leadingIcon={<Download aria-hidden className="size-4" />}
           >
-            <Download aria-hidden className="size-4" />
             Export Excel (.xlsx)
-          </a>
+          </Button>
           <Badge tone="neutral" title="Peran efektif Anda pada proyek ini">
             Peran: {roleLabel(effectiveRole)}
           </Badge>
@@ -343,14 +371,6 @@ export function ProjectWorkspace({
           ) : null}
         </div>
       </div>
-
-      {notice ? (
-        <Toast
-          tone={notice.tone}
-          message={notice.message}
-          onClose={() => setNotice(null)}
-        />
-      ) : null}
     </div>
   );
 }

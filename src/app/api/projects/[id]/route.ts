@@ -21,13 +21,15 @@ export async function GET(
   _request: Request,
   { params }: { params: Promise<{ id: string }> },
 ): Promise<Response> {
+  let userId: string | undefined;
   try {
     const user = await requireAuth();
+    userId = user.id;
     const { id } = await params;
 
     return Response.json({ project: await getProjectDetail(user.id, id) });
   } catch (error) {
-    return toErrorResponse(error);
+    return toErrorResponse(error, { route: '/api/projects/[id]', method: 'GET', userId });
   }
 }
 
@@ -40,8 +42,10 @@ export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ): Promise<Response> {
+  let userId: string | undefined;
   try {
     const user = await requireAuth();
+    userId = user.id;
     const { id } = await params;
     const body = (await request.json().catch(() => null)) as PatchBody | null;
 
@@ -88,7 +92,7 @@ export async function PATCH(
       regeneration,
     });
   } catch (error) {
-    return toErrorResponse(error);
+    return toErrorResponse(error, { route: '/api/projects/[id]', method: 'PATCH', userId });
   }
 }
 
@@ -97,14 +101,16 @@ export async function DELETE(
   _request: Request,
   { params }: { params: Promise<{ id: string }> },
 ): Promise<Response> {
+  let userId: string | undefined;
   try {
     const user = await requireAuth();
+    userId = user.id;
     const { id } = await params;
 
     await deleteProject(user.id, id);
 
     return new Response(null, { status: 204 });
   } catch (error) {
-    return toErrorResponse(error);
+    return toErrorResponse(error, { route: '/api/projects/[id]', method: 'DELETE', userId });
   }
 }

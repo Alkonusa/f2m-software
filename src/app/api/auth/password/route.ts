@@ -8,13 +8,15 @@ import type { ChangePasswordInput } from '@/server/validation';
  * Payload: { currentPassword, newPassword }.
  */
 export async function PATCH(request: Request): Promise<Response> {
+  let userId: string | undefined;
   try {
     const user = await requireAuth();
+    userId = user.id;
     const body: unknown = await request.json().catch(() => null);
     await changeOwnPassword(user.id, body as ChangePasswordInput);
 
     return Response.json({ message: 'Password berhasil diubah.' }, { status: 200 });
   } catch (error) {
-    return toErrorResponse(error);
+    return toErrorResponse(error, { route: '/api/auth/password', method: 'PATCH', userId });
   }
 }

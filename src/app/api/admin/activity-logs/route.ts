@@ -9,8 +9,10 @@ import { listActivityLogs } from '@/server/services';
  * `pageSize`.
  */
 export async function GET(request: Request): Promise<Response> {
+  let userId: string | undefined;
   try {
     const user = await requireAuth();
+    userId = user.id;
     const params = new URL(request.url).searchParams;
     const read = (key: string): string | undefined => {
       const value = params.get(key);
@@ -30,6 +32,6 @@ export async function GET(request: Request): Promise<Response> {
 
     return Response.json(result);
   } catch (error) {
-    return toErrorResponse(error);
+    return toErrorResponse(error, { route: '/api/admin/activity-logs', method: 'GET', userId });
   }
 }

@@ -7,8 +7,10 @@ export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ): Promise<Response> {
+  let userId: string | undefined;
   try {
     const user = await requireAuth();
+    userId = user.id;
     const { id } = await params;
     const limitParam = new URL(request.url).searchParams.get('limit');
     const limit = limitParam === null ? 60 : Number.parseInt(limitParam, 10);
@@ -17,6 +19,6 @@ export async function GET(
 
     return Response.json({ logs });
   } catch (error) {
-    return toErrorResponse(error);
+    return toErrorResponse(error, { route: '/api/projects/[id]/activity', method: 'GET', userId });
   }
 }

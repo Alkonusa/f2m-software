@@ -8,14 +8,16 @@ export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ userId: string }> },
 ): Promise<Response> {
+  let userId: string | undefined;
   try {
     const user = await requireAuth();
-    const { userId } = await params;
+    userId = user.id;
+    const { userId: targetUserId } = await params;
     const body: unknown = await request.json().catch(() => null);
-    const updated = await updateUser(user.id, userId, body as UserUpdateInput);
+    const updated = await updateUser(user.id, targetUserId, body as UserUpdateInput);
 
     return Response.json({ user: updated }, { status: 200 });
   } catch (error) {
-    return toErrorResponse(error);
+    return toErrorResponse(error, { route: '/api/admin/users/[userId]', method: 'PATCH', userId });
   }
 }

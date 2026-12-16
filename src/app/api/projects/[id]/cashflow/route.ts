@@ -20,8 +20,10 @@ export async function GET(
   _request: Request,
   { params }: { params: Promise<{ id: string }> },
 ): Promise<Response> {
+  let userId: string | undefined;
   try {
     const user = await requireAuth();
+    userId = user.id;
     const { id } = await params;
 
     const [cashFlow, snapshots] = await Promise.all([
@@ -31,7 +33,7 @@ export async function GET(
 
     return Response.json({ cashFlow, snapshots });
   } catch (error) {
-    return toErrorResponse(error);
+    return toErrorResponse(error, { route: '/api/projects/[id]/cashflow', method: 'GET', userId });
   }
 }
 
@@ -49,8 +51,10 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ): Promise<Response> {
+  let userId: string | undefined;
   try {
     const user = await requireAuth();
+    userId = user.id;
     const { id } = await params;
     const body = (await request.json().catch(() => null)) as CashFlowAction | null;
 
@@ -88,6 +92,6 @@ export async function POST(
 
     throw new ValidationError('Aksi arus kas tidak dikenal.');
   } catch (error) {
-    return toErrorResponse(error);
+    return toErrorResponse(error, { route: '/api/projects/[id]/cashflow', method: 'POST', userId });
   }
 }

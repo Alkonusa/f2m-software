@@ -13,8 +13,10 @@ export async function GET(
   _request: Request,
   { params }: { params: Promise<{ id: string }> },
 ): Promise<Response> {
+  let userId: string | undefined;
   try {
     const user = await requireAuth();
+    userId = user.id;
     const { id } = await params;
     const report = await buildProjectExcelReport(user.id, id, { generatedBy: user.name });
 
@@ -29,6 +31,6 @@ export async function GET(
       },
     });
   } catch (error) {
-    return toErrorResponse(error);
+    return toErrorResponse(error, { route: '/api/projects/[id]/export', method: 'GET', userId });
   }
 }

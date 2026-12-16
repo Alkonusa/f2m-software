@@ -1,28 +1,20 @@
 'use client';
 
 import { ShieldCheck, UserPlus, Users } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 
-import { Alert } from '@/components/ui/alert';
 import { Badge, RoleBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { HelperBanner } from '@/components/ui/helper-banner';
 import { KpiCard } from '@/components/ui/kpi-card';
-import { Toast } from '@/components/ui/toast';
+import { useToast } from '@/components/ui/toast';
 import { apiRequest, errorMessage } from '@/lib/api';
 import type { AdminUserDTO, ResetUserPasswordResult } from '@/lib/dto';
 import { ROLE_DESCRIPTIONS, roleLabel } from '@/lib/roles';
 import { TemporaryPasswordDialog } from './temporary-password-dialog';
 import { UserDialog } from './user-dialog';
-
-type NoticeTone = 'success' | 'danger' | 'info';
-
-interface Notice {
-  tone: NoticeTone;
-  message: string;
-}
 
 function formatDate(value: string): string {
   const date = new Date(value);
@@ -47,7 +39,7 @@ export function UserManagement({
   users: AdminUserDTO[];
 }) {
   const router = useRouter();
-  const [notice, setNotice] = useState<Notice | null>(null);
+  const { toast } = useToast();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<AdminUserDTO | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
@@ -56,16 +48,6 @@ export function UserManagement({
     username: string;
     temporaryPassword: string;
   } | null>(null);
-
-  useEffect(() => {
-    if (!notice) {
-      return;
-    }
-
-    const timer = setTimeout(() => setNotice(null), 7000);
-
-    return () => clearTimeout(timer);
-  }, [notice]);
 
   const total = users.length;
   const active = users.filter((user) => user.isActive).length;
@@ -86,8 +68,8 @@ export function UserManagement({
   };
 
   const toggleActive = async (user: AdminUserDTO) => {
+    if (pendingId) return;
     setPendingId(user.id);
-    setNotice(null);
 
     try {
       await apiRequest(`/api/admin/users/${user.id}`, {
@@ -95,19 +77,20 @@ export function UserManagement({
         body: JSON.stringify({ isActive: !user.isActive }),
       });
 
-      setNotice({
-        tone: 'success',
-        message: `Akun "${user.username}" ${user.isActive ? 'dinonaktifkan' : 'diaktifkan'}.`,
-      });
+      toast(
+        'success',
+        `Akun "${user.username}" ${user.isActive ? 'dinonaktifkan' : 'diaktifkan'}.`,
+      );
       router.refresh();
     } catch (caught) {
-      setNotice({ tone: 'danger', message: errorMessage(caught) });
+      toast('danger', errorMessage(caught));
     } finally {
       setPendingId(null);
     }
   };
 
   const resetPassword = async (user: AdminUserDTO) => {
+    if (pendingResetId) return;
     const confirmed = window.confirm(
       `Reset password akun "${user.username}" menjadi password sementara? Password lama tidak akan berlaku lagi.`,
     );
@@ -117,7 +100,6 @@ export function UserManagement({
     }
 
     setPendingResetId(user.id);
-    setNotice(null);
 
     try {
       const result = await apiRequest<ResetUserPasswordResult>(
@@ -129,13 +111,13 @@ export function UserManagement({
         username: result.user.username,
         temporaryPassword: result.temporaryPassword,
       });
-      setNotice({
-        tone: 'success',
-        message: `Password akun "${result.user.username}" berhasil direset. Sampaikan password sementara kepada pengguna.`,
-      });
+      toast(
+        'success',
+        `Password akun "${result.user.username}" berhasil direset. Sampaikan password sementara kepada pengguna.`,
+      );
       router.refresh();
     } catch (caught) {
-      setNotice({ tone: 'danger', message: errorMessage(caught) });
+      toast('danger', errorMessage(caught));
     } finally {
       setPendingResetId(null);
     }
@@ -196,8 +178,6 @@ export function UserManagement({
           icon={<UserPlus className="size-4" />}
         />
       </div>
-
-      {notice ? <Alert tone={notice.tone}>{notice.message}</Alert> : null}
 
       <Card>
         <CardHeader
@@ -313,7 +293,7 @@ export function UserManagement({
           open
           user={editing}
           onClose={closeDialog}
-          onSaved={(message) => setNotice({ tone: 'success', message })}
+          onSaved={(message) => toast('success', message)}
         />
       ) : null}
 
@@ -327,9 +307,6 @@ export function UserManagement({
         />
       ) : null}
 
-      {notice ? (
-        <Toast tone={notice.tone} message={notice.message} onClose={() => setNotice(null)} />
-      ) : null}
     </div>
   );
 }
