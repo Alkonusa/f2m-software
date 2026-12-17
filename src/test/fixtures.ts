@@ -138,6 +138,8 @@ export function makeProcurement(
           },
         ],
         heldSchedules: { held: false, reason: null, unassignedAmount: '0.00' },
+        paymentTerms: [],
+        hasPaymentTerms: false,
         budget: {
           id: 'budget-1',
           itemCode: 'A-01',

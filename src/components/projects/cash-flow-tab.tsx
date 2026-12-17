@@ -23,7 +23,11 @@ import {
   periodLabel,
   trimNumericString,
 } from '@/lib/format';
-import { type Role } from '@/lib/roles';
+import {
+  PO_PAYMENT_METHOD_LABELS,
+  PO_PAYMENT_TERM_STATUS_LABELS,
+  type Role,
+} from '@/lib/roles';
 import {
   ProjectCashFlowChartCard,
   ProjectProgressChartCard,
@@ -925,9 +929,30 @@ export function CashFlowTab({
                             className="border-b border-slate-100 last:border-0 odd:bg-white even:bg-slate-50/60"
                           >
                             <td className="px-3 py-2">
-                              <Badge tone={period.paymentType === 'DP' ? 'info' : 'violet'}>
-                                {period.paymentType}
+                              <Badge
+                                tone={
+                                  period.termId
+                                    ? period.isPaid
+                                      ? 'success'
+                                      : 'violet'
+                                    : period.paymentType === 'DP'
+                                      ? 'info'
+                                      : 'violet'
+                                }
+                              >
+                                {period.label ?? period.paymentType}
                               </Badge>
+                              {period.termId ? (
+                                <span className="mt-1 block text-xs text-slate-600">
+                                  {period.paymentMethod
+                                    ? (PO_PAYMENT_METHOD_LABELS[period.paymentMethod] ??
+                                      period.paymentMethod)
+                                    : 'Termin fleksibel'}
+                                  {period.termStatus
+                                    ? ` • ${PO_PAYMENT_TERM_STATUS_LABELS[period.termStatus] ?? period.termStatus}`
+                                    : ''}
+                                </span>
+                              ) : null}
                             </td>
                             <td className="px-2 py-2 text-slate-800">
                               {periodLabel(period.periodYear, period.periodMonth, 'long')}
@@ -942,7 +967,40 @@ export function CashFlowTab({
                               {formatCurrency(period.amount)}
                             </td>
                             <td className="px-3 py-2 text-right">
-                              {period.isLocked ? (
+                              {period.termId ? (
+                                <div className="flex flex-col items-end gap-1">
+                                  <span className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                                    <Badge
+                                      tone={
+                                        period.isPaid
+                                          ? 'success'
+                                          : period.termStatus === 'GIRO_BEREDAR'
+                                            ? 'info'
+                                            : 'warning'
+                                      }
+                                      dot
+                                    >
+                                      {period.isPaid
+                                        ? 'Lunas'
+                                        : (PO_PAYMENT_TERM_STATUS_LABELS[
+                                            period.termStatus ?? 'BELUM_BAYAR'
+                                          ] ?? 'Belum Bayar')}
+                                    </Badge>
+                                    {period.isLocked ? (
+                                      <Badge
+                                        tone="neutral"
+                                        title="Periode sudah ditutup (Snapshot)."
+                                      >
+                                        <Lock aria-hidden className="size-3.5" />
+                                        Terkunci
+                                      </Badge>
+                                    ) : null}
+                                  </span>
+                                  <span className="text-xs text-slate-500">
+                                    Kelola aksi termin di menu Semua PO
+                                  </span>
+                                </div>
+                              ) : period.isLocked ? (
                                 <span className="inline-flex flex-wrap items-center justify-end gap-1.5">
                                   <Badge tone="neutral" title="Periode bulan ini sudah ditutup (Snapshot). Status lunas dan nominal transaksi terkunci.">
                                     <Lock aria-hidden className="size-3.5" />

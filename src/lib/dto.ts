@@ -30,6 +30,7 @@ export type {
   CashFlowItemDTO,
   CashFlowItemPeriodDTO,
   CashFlowMonthDTO,
+  PaymentTermDTO,
   PeriodSnapshotDTO,
   PeriodSnapshotSummaryDTO,
   PortfolioMonthDTO,
@@ -48,4 +49,13 @@ export type {
   NotificationDTO,
   NotificationListDTO,
   ReminderDispatchResult,
+} from '@/server/services';
+
+export type {
+  FinancePoDatasetDTO,
+  FinancePoFilterOptionsDTO,
+  FinancePoPageDTO,
+  FinancePoPaginationDTO,
+  FinancePoRowDTO,
+  FinancePoTermRowDTO,
 } from '@/server/services';

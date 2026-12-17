@@ -11,6 +11,7 @@ import { useToast } from "@/components/ui/toast";
 import { apiRequest, errorMessage, fieldErrorMessage } from "@/lib/api";
 import type { ProcurementBudgetItemDTO } from "@/lib/dto";
 import { formatDate } from "@/lib/format";
+import { PoPaymentTermsEditor } from "./po-payment-terms-editor";
 
 type PurchaseOrderRow = ProcurementBudgetItemDTO["purchaseOrders"][number];
 
@@ -213,7 +214,7 @@ export function PurchaseOrderDialog({
       description={
         detailsOnly
           ? "Role LAPANGAN hanya diizinkan mengubah tanggal target MOS."
-          : "Milestone dan jadwal cash out dihitung otomatis saat target MOS disimpan."
+          : "Milestone dan jadwal cash out dihitung otomatis saat target MOS disimpan. Setelah PO tersimpan, termin pembayaran fleksibel dapat diatur pada bagian Termin Pembayaran."
       }
     >
       <form onSubmit={submit} className="space-y-4">
@@ -373,6 +374,14 @@ export function PurchaseOrderDialog({
             </div>
           ) : null}
         </div>
+
+        {purchaseOrder && canEditDetails ? (
+          <PoPaymentTermsEditor
+            projectId={projectId}
+            purchaseOrder={purchaseOrder}
+            onSaved={onSaved}
+          />
+        ) : null}
 
         {purchaseOrder?.heldSchedules.held ? (
           <Alert tone="warning" title="Jadwal pembayaran ditahan">

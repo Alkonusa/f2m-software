@@ -26,7 +26,7 @@ npx tsc --noEmit
 npx next build
 ```
 
-Status verifikasi terakhir (2026-12-16): 29 file / 278 test lulus, type check
+Status verifikasi terakhir (2026-12-17): 34 file / 334 test lulus, type check
 dan build produksi sukses.
 
 Rincian dokumentasi:
@@ -41,6 +41,12 @@ Rincian dokumentasi:
   Cash Flow per proyek (Live Workspace & Snapshot).
 - [`docs/PAYMENT_REMINDER_NOTIFICATIONS.md`](docs/PAYMENT_REMINDER_NOTIFICATIONS.md)
   — pengingat jatuh tempo 2 mingguan (cron + lonceng notifikasi).
+- [`docs/FINANCE_SEMUA_PO.md`](docs/FINANCE_SEMUA_PO.md) — sidebar navigasi
+  (F2M & Finance), halaman Semua PO lintas proyek (mode Per PO / Per Termin),
+  API, KPI, dan aksi termin.
+- [`docs/PO_PAYMENT_TERMS.md`](docs/PO_PAYMENT_TERMS.md) — termin pembayaran
+  fleksibel PO (`PoPaymentTerm`), rekonsiliasi CQ = 0, arus kas berbasis
+  tanggal efektif (termasuk giro mundur), API, dan RBAC.
 
 ## Deployment Produksi
 

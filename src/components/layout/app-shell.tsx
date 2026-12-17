@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 
 import type { AuthUser } from '@/server/auth';
 import { AppHeader } from './app-header';
+import { Sidebar } from './sidebar';
 
 export function AppShell({
   user,
@@ -21,13 +22,13 @@ export function AppShell({
         Lewati ke konten utama
       </a>
       <AppHeader user={user} />
-      <main
-        id="konten-utama"
-        className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-5 sm:px-6 lg:px-8"
-      >
-        {breadcrumb ? <div className="mb-4">{breadcrumb}</div> : null}
-        {children}
-      </main>
+      <div className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col md:flex-row md:items-start">
+        <Sidebar user={user} />
+        <main id="konten-utama" className="min-w-0 flex-1 px-4 py-5 sm:px-6 lg:px-8">
+          {breadcrumb ? <div className="mb-4">{breadcrumb}</div> : null}
+          {children}
+        </main>
+      </div>
       <footer className="border-t border-slate-200 bg-white">
         <div className="mx-auto flex w-full max-w-[1440px] flex-col items-center justify-between gap-1 px-4 py-3 text-xs text-slate-600 sm:flex-row sm:px-6 lg:px-8">
           <p>© {new Date().getFullYear()} F2M — Project Cash Flow Management</p>

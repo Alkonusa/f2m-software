@@ -8,6 +8,40 @@ export const ROLE_LABELS: Record<Role, string> = {
   KEUANGAN: 'Keuangan',
 };
 
+/**
+ * Role yang boleh membuka halaman Finance lintas proyek (`/finance/po`).
+ * Dipakai bersama oleh navigasi, halaman, dan penegakan API.
+ */
+export const FINANCE_PO_ROLES: Role[] = ['ADMIN', 'DIREKSI', 'KEUANGAN', 'PURCHASING'];
+
+export const FINANCE_PO_STATUS_LABELS: Record<string, string> = {
+  FORECAST: 'Forecast',
+  LUNAS: 'Lunas',
+  OVERDUE: 'Overdue',
+  JATUH_TEMPO: 'Jatuh Tempo',
+  SEBAGIAN: 'Dibayar Sebagian',
+  BELUM_DIBAYAR: 'Belum Dibayar',
+};
+
+/** Label status tampilan termin fleksibel PO (termasuk turunan OVERDUE). */
+export const PO_PAYMENT_TERM_STATUS_LABELS: Record<string, string> = {
+  BELUM_BAYAR: 'Belum Bayar',
+  GIRO_BEREDAR: 'Giro Beredar',
+  LUNAS: 'Lunas',
+  OVERDUE: 'Overdue',
+};
+
+export const PO_PAYMENT_METHOD_LABELS: Record<string, string> = {
+  TRANSFER: 'Transfer',
+  GIRO: 'Giro',
+  CASH: 'Tunai',
+};
+
+export const FINANCE_PO_VIEW_LABELS: Record<string, string> = {
+  po: 'Per PO',
+  termin: 'Per Termin',
+};
+
 export const ROLE_DESCRIPTIONS: Record<Role, string> = {
   ADMIN: 'Akses penuh seluruh proyek dan konfigurasi sistem.',
   DIREKSI: 'Akses baca (read-only) seluruh proyek dan laporan.',
@@ -83,6 +117,7 @@ export const ENTITY_LABELS: Record<string, string> = {
   Contract: 'Kontrak',
   MaterialBudgetItem: 'Item Anggaran',
   PurchaseOrderItem: 'Item PO',
+  PoPaymentTerm: 'Termin Pembayaran PO',
   MonthlyProgressPlan: 'Progres Rencana',
   CashOutSchedule: 'Jadwal Bayar',
   PeriodSnapshot: 'Snapshot Periode',

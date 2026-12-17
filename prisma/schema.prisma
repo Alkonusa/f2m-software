@@ -49,6 +49,20 @@ enum ActivityAction {
   DELETE
 }
 
+/// Metode pembayaran termin PO: transfer bank, bilyet giro mundur, atau tunai.
+enum PoPaymentMethod {
+  TRANSFER
+  GIRO
+  CASH
+}
+
+/// Status siklus hidup satu termin pembayaran PO.
+enum PoPaymentTermStatus {
+  BELUM_BAYAR
+  GIRO_BEREDAR
+  LUNAS
+}
+
 // ---------------------------------------------------------------------------
 // Identitas & Akses
 // ---------------------------------------------------------------------------
@@ -242,12 +256,49 @@ model PurchaseOrderItem {
 
   budgetItem       MaterialBudgetItem @relation(fields: [budgetItemId], references: [id], onDelete: Cascade)
   cashOutSchedules CashOutSchedule[]
+  paymentTerms     PoPaymentTerm[]
   notifications    Notification[]
 
   @@index([budgetItemId])
   @@index([poNumber])
   @@index([mosTargetDate])
   @@map("purchase_order_items")
+}
+
+/// Termin pembayaran PO yang fleksibel (1..n baris sesuai kesepakatan supplier).
+/// Aditif: PO lama tanpa termin tetap memakai `CashOutSchedule` hasil jadwal MOS.
+model PoPaymentTerm {
+  id                  String              @id @default(cuid())
+  purchaseOrderItemId String
+  sortOrder           Int                 @default(0)
+  /// Label bebas: "DP", "Pelunasan Produksi", "On Site / MOS", "CBD", "Termin 1", dst.
+  label               String
+  /// Persentase opsional dari nilai PO (0–100, maks. 4 desimal). Bila diisi, `amount` diturunkan dari persentase.
+  percentage          Decimal?            @db.Decimal(7, 4)
+  /// Nominal kanonik untuk rekonsiliasi CQ = 0 (SUM amount = poValue).
+  amount              Decimal             @db.Decimal(18, 2)
+  /// Tanggal rencana bayar untuk proyeksi Cash Flow sebelum dibayar.
+  plannedDate         DateTime?           @db.Date
+  paymentMethod       PoPaymentMethod     @default(TRANSFER)
+  status              PoPaymentTermStatus @default(BELUM_BAYAR)
+  /// No. Bilyet Giro (wajib saat status GIRO_BEREDAR).
+  giroNumber          String?
+  /// Tanggal jatuh tempo / cair giro (wajib saat status GIRO_BEREDAR).
+  giroDueDate         DateTime?           @db.Date
+  /// Tanggal efektif uang keluar (transfer / tunai / pencairan giro).
+  paidDate            DateTime?           @db.Date
+  notes               String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  purchaseOrderItem PurchaseOrderItem @relation(fields: [purchaseOrderItemId], references: [id], onDelete: Cascade)
+
+  @@index([purchaseOrderItemId, sortOrder])
+  @@index([status])
+  @@index([plannedDate])
+  @@index([giroDueDate])
+  @@map("po_payment_terms")
 }
 
 // ---------------------------------------------------------------------------

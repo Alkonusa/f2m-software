@@ -36,7 +36,7 @@ vi.mock('next/navigation', () => ({
   usePathname: () => '/',
 }));
 
-import { AppHeader } from '../app-header';
+import { AppShell } from '../app-shell';
 import type { AuthUser } from '@/server/auth';
 import type { Role } from '@/lib/roles';
 
@@ -52,9 +52,13 @@ function makeUser(role: Role): AuthUser {
   };
 }
 
-describe('Navigasi RBAC AppHeader', () => {
-  it.each(ROLES)('role %s: link Kelola Anggota & Activity Log hanya muncul untuk ADMIN', (role) => {
-    render(<AppHeader user={makeUser(role)} />);
+describe('Navigasi RBAC Sidebar & AppHeader', () => {
+  it.each(ROLES)('role %s: menu dibatasi sesuai hak akses', (role) => {
+    render(
+      <AppShell user={makeUser(role)}>
+        <p>Konten uji</p>
+      </AppShell>,
+    );
 
     if (role === 'ADMIN') {
       expect(screen.getAllByRole('link', { name: 'Kelola Anggota' }).length).toBeGreaterThan(0);
@@ -64,8 +68,19 @@ describe('Navigasi RBAC AppHeader', () => {
       expect(screen.queryByRole('link', { name: 'Activity Log' })).not.toBeInTheDocument();
     }
 
+    const canSeeFinance = ['ADMIN', 'DIREKSI', 'KEUANGAN', 'PURCHASING'].includes(role);
+
+    if (canSeeFinance) {
+      expect(screen.getAllByRole('link', { name: 'Semua PO' }).length).toBeGreaterThan(0);
+    } else {
+      expect(screen.queryByRole('link', { name: 'Semua PO' })).not.toBeInTheDocument();
+    }
+
     expect(screen.getByRole('link', { name: /Portfolio Eksekutif/i })).toHaveAttribute('href', '/');
-    expect(screen.getByRole('button', { name: 'Ganti Password' })).toHaveAttribute('type', 'button');
+    expect(screen.getByRole('button', { name: 'Ganti Password' })).toHaveAttribute(
+      'type',
+      'button',
+    );
     expect(screen.getByRole('button', { name: 'Keluar' })).toHaveAttribute('type', 'button');
   });
 });

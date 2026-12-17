@@ -404,6 +404,11 @@ export function ProcurementTab({
                                           Jadwal ditahan
                                         </Badge>
                                       ) : null}
+                                      {order.hasPaymentTerms ? (
+                                        <Badge tone="violet">
+                                          {order.paymentTerms.length} termin fleksibel
+                                        </Badge>
+                                      ) : null}
                                     </div>
                                   </td>
                                   <td className="px-2 py-2.5 align-top text-slate-800">

@@ -35,7 +35,9 @@ import {
   calculateLiquidityMatrix,
   calculatePortfolioCashIn,
   calculateProgressDeltas,
+  formatIsoDate,
   reconcileCashOutBatch,
+  resolvePoCashOutView,
   splitPurchaseOrder,
   toCashInPeriodAmounts,
   sumMoney,
@@ -46,6 +48,7 @@ import { formatDatabaseDate } from "../validation/dates";
 import {
   CLOSED_PROGRESS_MESSAGE,
   getClosedPeriodKeys,
+  isDateInClosedPeriod,
   isPeriodClosed,
   isScheduleLocked,
   LOCKED_PERIOD_MESSAGE,
@@ -100,6 +103,14 @@ export interface CashFlowContractDTO {
 export interface CashFlowItemPeriodDTO {
   scheduleId: string;
   paymentType: string;
+  /** ID termin fleksibel (`PoPaymentTerm.id`) bila baris berasal dari termin. */
+  termId?: string | null;
+  /** Label termin ("DP", "Pelunasan Produksi", "On Site / MOS", ...). */
+  label?: string | null;
+  /** Metode bayar termin (`TRANSFER` / `GIRO` / `CASH`). */
+  paymentMethod?: string | null;
+  /** Status termin (`BELUM_BAYAR` / `GIRO_BEREDAR` / `LUNAS`). */
+  termStatus?: string | null;
   dueDate: string | null;
   periodYear: number;
   periodMonth: number;
@@ -251,7 +262,12 @@ export async function computeProjectCashFlow(
       ],
       include: {
         division: true,
-        purchaseOrders: { include: { cashOutSchedules: true } },
+        purchaseOrders: {
+          include: {
+            cashOutSchedules: true,
+            paymentTerms: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
+          },
+        },
       },
     }),
     getClosedPeriodKeys(projectId),
@@ -293,14 +309,41 @@ export async function computeProjectCashFlow(
     throw error;
   }
 
-  const cashOutEntries = budgets.flatMap((budget) =>
-    budget.purchaseOrders.flatMap((order) =>
-      order.cashOutSchedules.map((schedule) => ({
-        periodYear: schedule.periodYear,
-        periodMonth: schedule.periodMonth,
-        amount: schedule.amount.toString(),
-        purchaseOrderItemId: order.id,
-      })),
+  // Baris cash out efektif per PO: termin fleksibel bila ada, atau fallback
+  // jadwal MOS legacy. Satu sumber kebenaran untuk matriks & rekonsiliasi.
+  const budgetCashOutViews = budgets.map((budget) => ({
+    budget,
+    orders: budget.purchaseOrders.map((order) => {
+      const view = resolvePoCashOutView({
+        poValue: order.poValue.toString(),
+        paymentTerms: order.paymentTerms.map((term) => ({
+          ...term,
+          plannedDate: formatDatabaseDate(term.plannedDate),
+          giroDueDate: formatDatabaseDate(term.giroDueDate),
+          paidDate: formatDatabaseDate(term.paidDate),
+        })),
+        cashOutSchedules: order.cashOutSchedules,
+        dpDueDate: formatDatabaseDate(order.dpDueDate),
+        settlementDueDate: formatDatabaseDate(order.settlementDueDate),
+        fallbackDate:
+          formatDatabaseDate(order.settlementDueDate) ??
+          formatDatabaseDate(order.mosTargetDate),
+      });
+
+      return { order, view };
+    }),
+  }));
+
+  const cashOutEntries = budgetCashOutViews.flatMap((entry) =>
+    entry.orders.flatMap(({ order, view }) =>
+      view.rows
+        .filter((row) => row.periodYear !== null && row.periodMonth !== null)
+        .map((row) => ({
+          periodYear: row.periodYear as number,
+          periodMonth: row.periodMonth as number,
+          amount: row.amount.toString(),
+          purchaseOrderItemId: order.id,
+        })),
     ),
   );
 
@@ -323,13 +366,13 @@ export async function computeProjectCashFlow(
     openingBalance: openingBalanceInput,
   });
 
-  const reconciliationItems = budgets.flatMap((budget) =>
-    budget.purchaseOrders.map((order) => ({
+  const reconciliationItems = budgetCashOutViews.flatMap((entry) =>
+    entry.orders.map(({ order, view }) => ({
       purchaseOrderItemId: order.id,
       poNumber: order.poNumber,
       poValue: order.poValue.toString(),
-      schedules: order.cashOutSchedules.map((schedule) => ({
-        amount: schedule.amount.toString(),
+      schedules: view.rows.map((row) => ({
+        amount: row.amount.toString(),
       })),
     })),
   );
@@ -396,13 +439,32 @@ export async function computeProjectCashFlow(
     );
   }
 
-  const ordersWithoutMos = budgets.flatMap((budget) =>
-    budget.purchaseOrders.filter((order) => order.mosTargetDate === null),
+  const ordersWithoutMos = budgetCashOutViews.flatMap((entry) =>
+    entry.orders.filter(
+      ({ order, view }) =>
+        view.source === "SCHEDULE" && order.mosTargetDate === null,
+    ),
   );
 
   if (ordersWithoutMos.length > 0) {
     warnings.push(
       `${ordersWithoutMos.length} item PO belum memiliki tanggal MOS sehingga jadwal pembayarannya ditahan.`,
+    );
+  }
+
+  const unassignedTermRows = budgetCashOutViews.flatMap((entry) =>
+    entry.orders.flatMap(({ view }) =>
+      view.source === "TERM"
+        ? view.rows.filter(
+            (row) => row.periodYear === null || row.periodMonth === null,
+          )
+        : [],
+    ),
+  );
+
+  if (unassignedTermRows.length > 0) {
+    warnings.push(
+      `${unassignedTermRows.length} termin PO belum memiliki tanggal efektif/jatuh tempo sehingga belum masuk matriks arus kas.`,
     );
   }
 
@@ -522,12 +584,77 @@ export async function computeProjectCashFlow(
         })),
       };
     }),
-    items: budgets.flatMap((budget) =>
-      budget.purchaseOrders.map((order) => {
+    items: budgetCashOutViews.flatMap((entry) =>
+      entry.orders.map(({ order, view }) => {
+        const budget = entry.budget;
         const split = splitPurchaseOrder({
           poValue: order.poValue.toString(),
           dpPercentage: order.dpPercentage.toString(),
         });
+
+        const periodsFromTerms = view.source === "TERM"
+          ? view.rows
+              .filter(
+                (row) => row.periodYear !== null && row.periodMonth !== null,
+              )
+              .map((row) => {
+                const periodYear = row.periodYear as number;
+                const periodMonth = row.periodMonth as number;
+                const isLocked =
+                  row.isPaid &&
+                  (isPeriodClosed(periodYear, periodMonth, closedPeriodKeys) ||
+                    (row.paidDate !== null &&
+                      isDateInClosedPeriod(row.paidDate, closedPeriodKeys)));
+
+                return {
+                  scheduleId: row.termId ?? row.scheduleId ?? "",
+                  paymentType: row.label,
+                  termId: row.termId,
+                  label: row.label,
+                  paymentMethod: row.paymentMethod,
+                  termStatus: row.status,
+                  dueDate: formatIsoDate(row.effectiveDate),
+                  periodYear,
+                  periodMonth,
+                  amount: decimalToMoneyString(row.amount),
+                  isPaid: row.isPaid,
+                  paidAt: row.paidDate === null ? null : formatIsoDate(row.paidDate),
+                  isLocked,
+                  isClosedPeriod: isPeriodClosed(
+                    periodYear,
+                    periodMonth,
+                    closedPeriodKeys,
+                  ),
+                };
+              })
+          : [...order.cashOutSchedules]
+              .sort(
+                (left, right) =>
+                  left.periodYear * 12 +
+                  left.periodMonth -
+                  (right.periodYear * 12 + right.periodMonth),
+              )
+              .map((schedule) => ({
+                scheduleId: schedule.id,
+                paymentType: schedule.paymentType,
+                termId: null,
+                label: null,
+                paymentMethod: null,
+                termStatus: null,
+                dueDate: formatDatabaseDate(schedule.dueDate),
+                periodYear: schedule.periodYear,
+                periodMonth: schedule.periodMonth,
+                amount: decimalToMoneyString(schedule.amount),
+                isPaid: schedule.isPaid,
+                paidAt:
+                  schedule.paidAt === null ? null : schedule.paidAt.toISOString(),
+                isLocked: isScheduleLocked(schedule, closedPeriodKeys),
+                isClosedPeriod: isPeriodClosed(
+                  schedule.periodYear,
+                  schedule.periodMonth,
+                  closedPeriodKeys,
+                ),
+              }));
 
         return {
           purchaseOrderItemId: order.id,
@@ -542,30 +669,7 @@ export async function computeProjectCashFlow(
           dpAmount: decimalToMoneyString(split.dpAmount),
           settlementAmount: decimalToMoneyString(split.settlementAmount),
           mosTargetDate: formatDatabaseDate(order.mosTargetDate),
-          periods: [...order.cashOutSchedules]
-            .sort(
-              (left, right) =>
-                left.periodYear * 12 +
-                left.periodMonth -
-                (right.periodYear * 12 + right.periodMonth),
-            )
-            .map((schedule) => ({
-              scheduleId: schedule.id,
-              paymentType: schedule.paymentType,
-              dueDate: formatDatabaseDate(schedule.dueDate),
-              periodYear: schedule.periodYear,
-              periodMonth: schedule.periodMonth,
-              amount: decimalToMoneyString(schedule.amount),
-              isPaid: schedule.isPaid,
-              paidAt:
-                schedule.paidAt === null ? null : schedule.paidAt.toISOString(),
-              isLocked: isScheduleLocked(schedule, closedPeriodKeys),
-              isClosedPeriod: isPeriodClosed(
-                schedule.periodYear,
-                schedule.periodMonth,
-                closedPeriodKeys,
-              ),
-            })),
+          periods: periodsFromTerms,
         };
       }),
     ),
