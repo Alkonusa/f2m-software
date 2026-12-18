@@ -35,6 +35,7 @@ import {
   buildProjectCashFlowChartData,
   buildProjectProgressChartData,
 } from "./project-cash-flow-chart";
+import { RealizationMatrix } from "./realization-matrix";
 import type { NotifyFn } from "./project-workspace";
 
 interface MonthColumn {
@@ -541,7 +542,12 @@ export function CashFlowTab({
         <CardHeader
           title="Matriks Cash Flow Bulanan"
           description="Cash In dari termin kontrak, Cash Out dari jadwal pembayaran PO. Baris dan kolom defisit ditandai merah."
-          action={<Badge tone="neutral">{columns.length} bulan</Badge>}
+          action={
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone="info">Mode: Rencana (Proyeksi)</Badge>
+              <Badge tone="neutral">{columns.length} bulan</Badge>
+            </div>
+          }
         />
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -861,6 +867,8 @@ export function CashFlowTab({
           </div>
         </CardBody>
       </Card>
+
+      <RealizationMatrix cashFlow={cashFlow} />
 
       <div className="grid gap-4 xl:grid-cols-2">
         <Card>

@@ -282,6 +282,22 @@ describe('CashFlowTab', () => {
     expect(screen.getByRole('button', { name: 'Simpan Realisasi' })).toBeEnabled();
   });
 
+  it('matriks rencana diberi badge mode dan matriks realisasi tampil di bawahnya', () => {
+    render(
+      <CashFlowTab
+        project={makeProject()}
+        cashFlow={makeCashFlow()}
+        effectiveRole="ADMIN"
+        notify={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Mode: Rencana (Proyeksi)')).toBeInTheDocument();
+    expect(
+      screen.getByText(/Matriks Cash Flow Bulanan \(Realisasi\)/),
+    ).toBeInTheDocument();
+  });
+
   it('tabel Cash In menampilkan kolom rencana, realisasi, deviasi, dan rincian realisasi', () => {
     render(
       <CashFlowTab

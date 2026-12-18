@@ -101,6 +101,20 @@ menandai pembayaran PO, atau melakukan `router.refresh()`. Rekonsiliasi
   progres rencana, sedangkan kolom uang lainnya dihitung dari realisasi. Kartu
   tabel memakai `xl:col-span-2` agar lebarnya menyamai gabungan dua editor.
 
+### Matriks Cash Flow Bulanan (Realisasi) — Sementara
+
+- Matriks rencana di atasnya diberi badge **Mode: Rencana (Proyeksi)** tanpa
+  perubahan logika.
+- Kartu realisasi dirender oleh `RealizationMatrix`
+  (`src/components/projects/realization-matrix.tsx`) tepat di bawah matriks
+  rencana, dengan struktur kolom periode dan gaya visual yang sama.
+- **Cash In Realisasi** = `cashFlow.contracts[].months[].realizedCashIn`.
+- **Cash Out Realisasi** = baris termin `LUNAS`; baris legacy tanpa termin
+  memakai `isPaid`.
+- **Nett Cash Flow (Realisasi)** = Total Cash In Realisasi − Total Cash Out
+  Realisasi. Tidak ada baris Saldo Kumulatif.
+- Komponen terpisah agar mudah dihapus tanpa memengaruhi matriks rencana.
+
 ### Grafik Progres Kumulatif
 
 - Grafik kurva-S proyek (`buildProjectProgressChartData` / `buildSnapshotProgressChartData`)
@@ -157,7 +171,7 @@ File: `src/core/engine/__tests__/cashFlowChart.test.ts` dan
 | `npx prisma db push` + `npx prisma generate` | Sukses; tabel `monthly_progress_realizations` dibuat tanpa mengubah data lama. |
 | `npx next typegen` | Sukses. |
 | `npx tsc --noEmit` | Lulus, tanpa error. |
-| `npx vitest run` | **36 file / 355 test lulus**. |
+| `npx vitest run` | **37 file / 358 test lulus**. |
 | `npx next build` | Sukses (exit 0); log `[api-error]` `cookies()` saat prerender route dinamis tetap baseline. |
 
 ### 2026-12-18 (4 seri data)
