@@ -30,6 +30,7 @@ export type {
   CashFlowItemDTO,
   CashFlowItemPeriodDTO,
   CashFlowMonthDTO,
+  ContractBillingDTO,
   PaymentTermDTO,
   PeriodSnapshotDTO,
   PeriodSnapshotSummaryDTO,

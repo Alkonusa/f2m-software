@@ -23,12 +23,14 @@ import type {
   ActivityLogDTO,
   AssignableUserDTO,
   CashFlowDTO,
+  ContractBillingDTO,
   PeriodSnapshotSummaryDTO,
   ProcurementMatrixDTO,
   ProjectDetailDTO,
 } from '@/lib/dto';
 import { formatCurrency } from '@/lib/format';
 import { roleLabel, type Role } from '@/lib/roles';
+import { BillingTab } from './billing-tab';
 import { CashFlowTab } from './cash-flow-tab';
 import { ClosingTab } from './closing-tab';
 import { MasterTab } from './master-tab';
@@ -40,7 +42,7 @@ export interface NotifyFn {
   (tone: NoticeTone, message: string): void;
 }
 
-type TabKey = 'master' | 'procurement' | 'cashflow' | 'closing';
+type TabKey = 'master' | 'procurement' | 'cashflow' | 'closing' | 'billing';
 
 const TABS: Array<{ key: TabKey; step: number; label: string; caption: string }> = [
   {
@@ -66,6 +68,12 @@ const TABS: Array<{ key: TabKey; step: number; label: string; caption: string }>
     step: 4,
     label: 'Tutup Periode & Audit',
     caption: 'Snapshot periode, riwayat',
+  },
+  {
+    key: 'billing',
+    step: 5,
+    label: 'Penagihan & Cash In',
+    caption: 'Matriks tagihan, unbilled, outstanding',
   },
 ];
 
@@ -113,6 +121,16 @@ const TAB_HELPERS: Record<
       'Gunakan riwayat audit untuk menelusuri setiap perubahan.',
     ],
   },
+  billing: {
+    title: 'Langkah 5 — Pantau penagihan & Cash In',
+    description:
+      'Matriks bulanan memperlihatkan jeda antara progres siap tagih, pengajuan invoice, dan pembayaran. Baris Diajukan/Cair menunggu migrasi ContractBilling.',
+    steps: [
+      'Bandingkan Rencana Tagihan dengan Realisasi Siap Tagih.',
+      'Periksa Unbilled Work dan Outstanding Tagihan kumulatif.',
+      'Gunakan kolom periode untuk melihat Cash Gap antar tahap.',
+    ],
+  },
 };
 
 export function ProjectWorkspace({
@@ -120,6 +138,7 @@ export function ProjectWorkspace({
   project,
   procurement,
   cashFlow,
+  billings,
   snapshots,
   activity,
   users,
@@ -130,6 +149,7 @@ export function ProjectWorkspace({
   project: ProjectDetailDTO;
   procurement: ProcurementMatrixDTO;
   cashFlow: CashFlowDTO;
+  billings: ContractBillingDTO[];
   snapshots: PeriodSnapshotSummaryDTO[];
   activity: ActivityLogDTO[];
   users: AssignableUserDTO[] | null;
@@ -365,6 +385,16 @@ export function ProjectWorkspace({
               globalRole={user.role}
               effectiveRole={effectiveRole}
               isAdmin={isAdmin}
+              notify={notify}
+            />
+          ) : null}
+
+          {tab === 'billing' ? (
+            <BillingTab
+              project={project}
+              cashFlow={cashFlow}
+              billings={billings}
+              effectiveRole={effectiveRole}
               notify={notify}
             />
           ) : null}

@@ -5,5 +5,6 @@ export * from './cashFlowService';
 export * from './activityService';
 export * from './reminderService';
 export * from './financePoService';
+export * from './billingService';
 export { LOCKED_PERIOD_MESSAGE } from './periodLock';
 export * from './userService';

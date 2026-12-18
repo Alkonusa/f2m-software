@@ -12,6 +12,7 @@ import {
   getProjectCashFlow,
   getProjectDetail,
   listAssignableUsers,
+  listContractBillings,
   listPeriodSnapshots,
   listProcurementMatrix,
   listProjectActivity,
@@ -35,7 +36,9 @@ export default async function ProjectWorkspacePage({
   const { id } = await params;
   const { tab } = await searchParams;
   const initialTab =
-    tab === 'procurement' || tab === 'cashflow' || tab === 'closing' ? tab : 'master';
+    tab === 'procurement' || tab === 'cashflow' || tab === 'closing' || tab === 'billing'
+      ? tab
+      : 'master';
 
   let workspace: Awaited<ReturnType<typeof loadWorkspace>> | null = null;
   let forbiddenMessage: string | null = null;
@@ -83,6 +86,7 @@ export default async function ProjectWorkspacePage({
         project={workspace.project}
         procurement={workspace.procurement}
         cashFlow={workspace.cashFlow}
+        billings={workspace.billings}
         snapshots={workspace.snapshots}
         activity={workspace.activity}
         users={workspace.users}
@@ -94,17 +98,19 @@ export default async function ProjectWorkspacePage({
 }
 
 async function loadWorkspace(userId: string, role: Role, projectId: string) {
-  const [project, procurement, cashFlow, snapshots, activity, users] = await Promise.all([
-    getProjectDetail(userId, projectId),
-    listProcurementMatrix(userId, projectId),
-    getProjectCashFlow(userId, projectId),
-    listPeriodSnapshots(userId, projectId),
-    // Audit trail hanya untuk ADMIN; role lain tidak perlu (dan tidak boleh) memuatnya.
-    role === 'ADMIN'
-      ? listProjectActivity(userId, projectId, 60)
-      : Promise.resolve([]),
-    role === 'ADMIN' ? listAssignableUsers(userId) : Promise.resolve(null),
-  ]);
+  const [project, procurement, cashFlow, billings, snapshots, activity, users] =
+    await Promise.all([
+      getProjectDetail(userId, projectId),
+      listProcurementMatrix(userId, projectId),
+      getProjectCashFlow(userId, projectId),
+      listContractBillings(userId, projectId),
+      listPeriodSnapshots(userId, projectId),
+      // Audit trail hanya untuk ADMIN; role lain tidak perlu (dan tidak boleh) memuatnya.
+      role === 'ADMIN'
+        ? listProjectActivity(userId, projectId, 60)
+        : Promise.resolve([]),
+      role === 'ADMIN' ? listAssignableUsers(userId) : Promise.resolve(null),
+    ]);
 
-  return { project, procurement, cashFlow, snapshots, activity, users };
+  return { project, procurement, cashFlow, billings, snapshots, activity, users };
 }

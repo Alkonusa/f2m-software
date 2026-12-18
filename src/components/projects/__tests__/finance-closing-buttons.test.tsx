@@ -550,6 +550,7 @@ describe('ProjectWorkspace', () => {
       project: makeProject(),
       procurement: makeProcurement(),
       cashFlow: makeCashFlow(),
+      billings: [],
       snapshots: [makeSnapshot()],
       activity: [makeProjectActivityLog()],
       users: [],
@@ -649,6 +650,21 @@ describe('ProjectWorkspace', () => {
     await user.click(cashflowTab);
     expect(cashflowTab).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('button', { name: 'Simpan Progres' })).toBeInTheDocument();
+  });
+
+  it('tab Penagihan & Cash In menampilkan matriks penagihan', async () => {
+    const user = userEvent.setup();
+    render(<ProjectWorkspace {...workspaceProps()} />);
+
+    const billingTab = screen.getByRole('tab', { name: /Penagihan & Cash In/i });
+    expect(billingTab).toHaveAttribute('type', 'button');
+    expect(billingTab).toHaveAttribute('aria-selected', 'false');
+
+    await user.click(billingTab);
+
+    expect(billingTab).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('Matriks Cash In & Penagihan Bulanan')).toBeInTheDocument();
+    expect(screen.getByText('Grafik Perbandingan Penagihan')).toBeInTheDocument();
   });
 
   it('kartu Activity Log pada tab Tutup Periode hanya tampil untuk ADMIN', async () => {

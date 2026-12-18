@@ -6,3 +6,4 @@ export * from './cashflow';
 export * from './activity';
 export * from './finance';
 export * from './user';
+export * from './billing';

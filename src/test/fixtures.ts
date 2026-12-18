@@ -3,6 +3,7 @@ import type {
   AdminActivityLogPageDTO,
   AdminUserDTO,
   CashFlowDTO,
+  ContractBillingDTO,
   PeriodSnapshotDTO,
   PeriodSnapshotSummaryDTO,
   PortfolioSummaryDTO,
@@ -51,6 +52,9 @@ export function makeProject(overrides: Partial<ProjectDetailDTO> = {}): ProjectD
         dpPaymentMonth: 1,
         signedDate: '2026-01-05',
         sortOrder: 0,
+        billingMethod: 'PROGRES_BULANAN',
+        billingTopDays: 30,
+        retentionPeriodMonths: 6,
         progressPlanCount: 1,
       },
     ],
@@ -364,6 +368,30 @@ export function makeCashFlow(overrides: Partial<CashFlowDTO> = {}): CashFlowDTO 
     warnings: [],
     closedPeriods: [],
     generatedAt: '2026-01-01T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+export function makeContractBilling(
+  overrides: Partial<ContractBillingDTO> = {},
+): ContractBillingDTO {
+  return {
+    id: 'billing-1',
+    contractId: 'contract-1',
+    contractName: 'Kontrak Utama',
+    invoiceNumber: 'INV/001/2026',
+    periodYear: 2026,
+    periodMonth: 1,
+    submittedDate: '2026-01-15',
+    dueDate: '2026-02-14',
+    paidDate: null,
+    amountNetto: '300000000.00',
+    billedProgressPct: null,
+    status: 'DIAJUKAN',
+    notes: null,
+    isOverdue: false,
+    createdAt: '2026-01-15T00:00:00.000Z',
+    updatedAt: '2026-01-15T00:00:00.000Z',
     ...overrides,
   };
 }

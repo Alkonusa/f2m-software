@@ -16,3 +16,5 @@ export * from './paymentTerms';
 export * from './financePo';
 export * from './cashFlowChart';
 export * from './progressComparison';
+export * from './billingMatrix';
+export * from './billingKpi';

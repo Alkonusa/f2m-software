@@ -10,6 +10,7 @@ export const AUDIT_ENTITIES = [
   'CashOutSchedule',
   'MonthlyProgressPlan',
   'MonthlyProgressRealization',
+  'ContractBilling',
   'PeriodSnapshot',
   'PeriodReopen',
   'ProjectMember',
@@ -51,6 +52,9 @@ export const ENTITY_FIELDS: Readonly<Record<AuditEntity, readonly string[]>> = O
     'dpPaymentMonth',
     'signedDate',
     'sortOrder',
+    'billingMethod',
+    'billingTopDays',
+    'retentionPeriodMonths',
   ],
   Division: ['code', 'name', 'sortOrder'],
   MaterialBudgetItem: [
@@ -89,6 +93,18 @@ export const ENTITY_FIELDS: Readonly<Record<AuditEntity, readonly string[]>> = O
   ],
   MonthlyProgressPlan: ['periodYear', 'periodMonth', 'cumulativeProgress'],
   MonthlyProgressRealization: ['periodYear', 'periodMonth', 'cumulativeProgress'],
+  ContractBilling: [
+    'periodYear',
+    'periodMonth',
+    'invoiceNumber',
+    'submittedDate',
+    'dueDate',
+    'paidDate',
+    'amountNetto',
+    'billedProgressPct',
+    'status',
+    'notes',
+  ],
   PeriodSnapshot: ['snapshotName', 'periodYear', 'periodMonth'],
   PeriodReopen: [],
   ProjectMember: ['userId', 'projectRole'],
@@ -178,6 +194,18 @@ export const ROLE_FIELD_POLICIES: Readonly<Record<SystemRole, Readonly<Record<st
     [SystemRole.KEUANGAN]: Object.freeze({
       MonthlyProgressPlan: ['periodYear', 'periodMonth', 'cumulativeProgress'],
       MonthlyProgressRealization: ['periodYear', 'periodMonth', 'cumulativeProgress'],
+      ContractBilling: [
+        'periodYear',
+        'periodMonth',
+        'invoiceNumber',
+        'submittedDate',
+        'dueDate',
+        'paidDate',
+        'amountNetto',
+        'billedProgressPct',
+        'status',
+        'notes',
+      ],
       CashOutSchedule: ['isPaid'],
       PoPaymentTerm: [
         'status',
@@ -212,6 +240,7 @@ export const ROLE_ACTION_POLICIES: Readonly<
   [SystemRole.KEUANGAN]: Object.freeze({
     MonthlyProgressPlan: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
     MonthlyProgressRealization: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
+    ContractBilling: typeSafeActions('CREATE', 'UPDATE'),
     CashOutSchedule: typeSafeActions('UPDATE'),
     PoPaymentTerm: typeSafeActions('UPDATE'),
     // Snapshot periode bersifat immutable: tidak ada edit/hapus untuk role mana pun.

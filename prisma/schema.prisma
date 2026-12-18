@@ -63,6 +63,19 @@ enum PoPaymentTermStatus {
   LUNAS
 }
 
+/// Metode penagihan kontrak ke owner.
+enum BillingMethod {
+  PROGRES_BULANAN
+  TERMIN_MILESTONE
+}
+
+/// Status satu dokumen tagihan (invoice/BAPP) kontrak.
+enum ContractBillingStatus {
+  DRAFT
+  DIAJUKAN
+  LUNAS
+}
+
 // ---------------------------------------------------------------------------
 // Identitas & Akses
 // ---------------------------------------------------------------------------
@@ -155,12 +168,19 @@ model Contract {
 
   signedDate DateTime? @db.Date
   sortOrder  Int       @default(0)
+
+  // Konfigurasi penagihan ke owner
+  billingMethod         BillingMethod @default(PROGRES_BULANAN)
+  billingTopDays        Int           @default(30)
+  retentionPeriodMonths Int?
+
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
 
   project       Project               @relation(fields: [projectId], references: [id], onDelete: Cascade)
   progressPlans MonthlyProgressPlan[]
   progressRealizations MonthlyProgressRealization[]
+  billings      ContractBilling[]
 
   @@unique([projectId, type, name])
   @@index([projectId])
@@ -201,6 +221,38 @@ model MonthlyProgressRealization {
   @@unique([contractId, periodYear, periodMonth])
   @@index([contractId])
   @@map("monthly_progress_realizations")
+}
+
+// ---------------------------------------------------------------------------
+// Penagihan ke Owner (Contract Billing)
+// ---------------------------------------------------------------------------
+
+/// Dokumen tagihan (invoice/BAPP) per kontrak. Nominal netto mendukung
+/// tagihan parsial; `dueDate` dihitung dari TOP kontrak bila kosong.
+model ContractBilling {
+  id            String                @id @default(cuid())
+  contractId    String
+  periodYear    Int
+  periodMonth   Int
+  invoiceNumber String
+  submittedDate DateTime              @db.Date
+  dueDate       DateTime              @db.Date
+  paidDate      DateTime?             @db.Date
+  amountNetto   Decimal               @db.Decimal(18, 2)
+  /// Persentase progres yang ditagih pada invoice ini (0–100).
+  billedProgressPct Decimal?          @db.Decimal(7, 4)
+  status        ContractBillingStatus @default(DIAJUKAN)
+  notes         String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  contract Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+
+  @@index([contractId, periodYear, periodMonth])
+  @@index([status])
+  @@index([dueDate])
+  @@map("contract_billings")
 }
 
 // ---------------------------------------------------------------------------

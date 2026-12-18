@@ -78,6 +78,9 @@ export interface ProjectDetailDTO extends ProjectSummaryDTO {
     dpPaymentMonth: number | null;
     signedDate: string | null;
     sortOrder: number;
+    billingMethod: string;
+    billingTopDays: number;
+    retentionPeriodMonths: number | null;
     progressPlanCount: number;
   }>;
   divisions: Array<{
@@ -231,6 +234,9 @@ export async function getProjectDetail(
       dpPaymentMonth: contract.dpPaymentMonth,
       signedDate: formatDatabaseDate(contract.signedDate),
       sortOrder: contract.sortOrder,
+      billingMethod: contract.billingMethod,
+      billingTopDays: contract.billingTopDays,
+      retentionPeriodMonths: contract.retentionPeriodMonths,
       progressPlanCount: contract._count.progressPlans,
     })),
     divisions: project.divisions.map((division) => ({
@@ -673,6 +679,9 @@ export async function upsertContract(
       dpPaymentMonth: parsed.dpPaymentMonth,
       signedDate: parsed.signedDate,
       sortOrder: parsed.sortOrder,
+      billingMethod: parsed.billingMethod,
+      billingTopDays: parsed.billingTopDays,
+      retentionPeriodMonths: parsed.retentionPeriodMonths,
     }),
     parsed.id ? "UPDATE" : "CREATE",
   );
@@ -746,6 +755,12 @@ export async function upsertContract(
               ? existing.signedDate
               : toDatabaseDate(parsed.signedDate),
           sortOrder: parsed.sortOrder ?? existing.sortOrder,
+          billingMethod: parsed.billingMethod ?? existing.billingMethod,
+          billingTopDays: parsed.billingTopDays ?? existing.billingTopDays,
+          retentionPeriodMonths:
+            parsed.retentionPeriodMonths === undefined
+              ? existing.retentionPeriodMonths
+              : parsed.retentionPeriodMonths,
         },
       });
 
@@ -763,6 +778,9 @@ export async function upsertContract(
             retentionPercentage: decimalToString(existing.retentionPercentage),
             dpPaymentYear: existing.dpPaymentYear,
             dpPaymentMonth: existing.dpPaymentMonth,
+            billingMethod: existing.billingMethod,
+            billingTopDays: existing.billingTopDays,
+            retentionPeriodMonths: existing.retentionPeriodMonths,
           },
           newValue: {
             type: updated.type,
@@ -772,6 +790,9 @@ export async function upsertContract(
             retentionPercentage: decimalToString(updated.retentionPercentage),
             dpPaymentYear: updated.dpPaymentYear,
             dpPaymentMonth: updated.dpPaymentMonth,
+            billingMethod: updated.billingMethod,
+            billingTopDays: updated.billingTopDays,
+            retentionPeriodMonths: updated.retentionPeriodMonths,
           },
         },
         tx,
@@ -794,6 +815,9 @@ export async function upsertContract(
         dpPaymentMonth: parsed.dpPaymentMonth ?? null,
         signedDate: toDatabaseDate(parsed.signedDate ?? null),
         sortOrder: parsed.sortOrder ?? 0,
+        billingMethod: parsed.billingMethod ?? 'PROGRES_BULANAN',
+        billingTopDays: parsed.billingTopDays ?? 30,
+        retentionPeriodMonths: parsed.retentionPeriodMonths ?? null,
       },
     });
 

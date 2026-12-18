@@ -59,6 +59,18 @@ export function ContractDialog({
       : String(contract.dpPaymentMonth),
   );
   const [signedDate, setSignedDate] = useState(contract?.signedDate ?? '');
+  const [billingMethod, setBillingMethod] = useState(
+    contract?.billingMethod ?? 'PROGRES_BULANAN',
+  );
+  const [billingTopDays, setBillingTopDays] = useState(
+    contract ? String(contract.billingTopDays) : '30',
+  );
+  const [retentionPeriodMonths, setRetentionPeriodMonths] = useState(
+    contract?.retentionPeriodMonths === null ||
+      contract?.retentionPeriodMonths === undefined
+      ? ''
+      : String(contract.retentionPeriodMonths),
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
@@ -85,6 +97,10 @@ export function ContractDialog({
           dpPaymentYear: dpPaymentYear === '' ? null : Number(dpPaymentYear),
           dpPaymentMonth: dpPaymentMonth === '' ? null : Number(dpPaymentMonth),
           signedDate: signedDate === '' ? null : signedDate,
+          billingMethod,
+          billingTopDays: billingTopDays === '' ? 30 : Number(billingTopDays),
+          retentionPeriodMonths:
+            retentionPeriodMonths === '' ? null : Number(retentionPeriodMonths),
           ...(contract ? { sortOrder: contract.sortOrder } : { sortOrder: 1 }),
         }),
       });
@@ -161,6 +177,45 @@ export function ContractDialog({
               value={retentionPercentage}
               onChange={(event) => setRetentionPercentage(event.target.value)}
               inputMode="decimal"
+            />
+          </Field>
+          <Field
+            label="Metode Penagihan"
+            hint="Menentukan dasar tagihan ke owner."
+          >
+            <Select
+              value={billingMethod}
+              onChange={(event) => setBillingMethod(event.target.value)}
+            >
+              <option value="PROGRES_BULANAN">PROGRES_BULANAN</option>
+              <option value="TERMIN_MILESTONE">TERMIN_MILESTONE</option>
+            </Select>
+          </Field>
+          <Field
+            label="TOP Penagihan (hari)"
+            hint="Jatuh tempo = tanggal ajuan + TOP bila kosong."
+            error={fieldErrorMessage(error, 'billingTopDays')}
+          >
+            <Input
+              type="number"
+              min={0}
+              max={365}
+              value={billingTopDays}
+              onChange={(event) => setBillingTopDays(event.target.value)}
+            />
+          </Field>
+          <Field
+            label="Periode Retensi (bulan)"
+            hint="Opsional, untuk pengingat jatuh tempo retensi."
+            error={fieldErrorMessage(error, 'retentionPeriodMonths')}
+          >
+            <Input
+              type="number"
+              min={0}
+              max={120}
+              value={retentionPeriodMonths}
+              onChange={(event) => setRetentionPeriodMonths(event.target.value)}
+              placeholder="—"
             />
           </Field>
           <Field label="Bulan Pembayaran DP" hint="Kosongkan bila DP belum dijadwalkan.">

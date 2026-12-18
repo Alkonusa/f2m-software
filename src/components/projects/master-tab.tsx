@@ -420,6 +420,9 @@ export function MasterTab({
                     </span>
                     <span>Progres: {contract.progressPlanCount} bulan</span>
                     <span>Tanggal: {formatDate(contract.signedDate)}</span>
+                    <span>Penagihan: {contract.billingMethod}</span>
+                    <span>TOP: {contract.billingTopDays} hari</span>
+                    <span>Retensi: {contract.retentionPeriodMonths ?? '—'} bulan</span>
                   </div>
                   {isAdmin ? (
                     <div className="mt-2 flex flex-wrap gap-1.5">

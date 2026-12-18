@@ -150,13 +150,60 @@ export function calculateProgressDeltas(plans: readonly ProgressPlanInput[]): Pr
   return rows;
 }
 
-interface ProgressAmountMonth extends Period {
-  cumulativeProgress: Decimal;
-  deltaProgress: Decimal;
+export interface ProgressCashInAmount {
   grossProgressAmount: Decimal;
   dpRecoveryAmount: Decimal;
   retentionAmount: Decimal;
   netProgressAmount: Decimal;
+}
+
+/**
+ * Hitung komponen Cash In untuk satu delta progres (%).
+ * Rumus yang sama dipakai Rencana, Realisasi, dan form tagihan.
+ */
+export function calculateProgressCashInAmount(
+  contractValue: NumericInput,
+  dpPercentage: NumericInput | null | undefined,
+  retentionPercentage: NumericInput | null | undefined,
+  deltaProgress: NumericInput,
+): ProgressCashInAmount {
+  const value = roundMoney(contractValue, 'contractValue');
+
+  if (value.isNegative()) {
+    throw new RangeError('Nilai contractValue tidak boleh negatif.');
+  }
+
+  const dp = resolvePercentage(dpPercentage, DEFAULT_CONTRACT_DP_PERCENTAGE, 'dpPercentage');
+  const retention = resolvePercentage(
+    retentionPercentage,
+    DEFAULT_CONTRACT_RETENTION_PERCENTAGE,
+    'retentionPercentage',
+  );
+
+  if (dp.plus(retention).gt(HUNDRED)) {
+    throw new RangeError('Total persentase DP dan Retensi tidak boleh melebihi 100%.');
+  }
+
+  const delta = roundPercent(assertPercentageRange(deltaProgress, 'deltaProgress'));
+  const ratio = delta.div(HUNDRED);
+  const contractValueWithDp = value.mul(dp).div(HUNDRED);
+  const netProgressRatio = HUNDRED.minus(dp).minus(retention).div(HUNDRED);
+
+  const grossProgressAmount = roundMoney(value.mul(ratio), 'grossProgressAmount');
+  const dpRecoveryAmount = roundMoney(contractValueWithDp.mul(ratio), 'dpRecoveryAmount');
+  const netProgressAmount = roundMoney(
+    value.mul(ratio).mul(netProgressRatio),
+    'netProgressAmount',
+  );
+  // Retensi menyerap sisa pembulatan agar gross = DP recovery + retensi + netto.
+  const retentionAmount = grossProgressAmount.minus(dpRecoveryAmount).minus(netProgressAmount);
+
+  return { grossProgressAmount, dpRecoveryAmount, retentionAmount, netProgressAmount };
+}
+
+interface ProgressAmountMonth extends Period, ProgressCashInAmount {
+  cumulativeProgress: Decimal;
+  deltaProgress: Decimal;
 }
 
 /**
@@ -170,32 +217,18 @@ function calculateProgressAmountMonths(
   retentionPercentage: Decimal,
   deltas: readonly ProgressDeltaRow[],
 ): ProgressAmountMonth[] {
-  const contractValueWithDp = contractValue.mul(dpPercentage).div(HUNDRED);
-  const netProgressRatio = HUNDRED.minus(dpPercentage).minus(retentionPercentage).div(HUNDRED);
-
-  return deltas.map((delta) => {
-    const ratio = delta.deltaProgress.div(HUNDRED);
-    const grossProgressAmount = roundMoney(contractValue.mul(ratio), 'grossProgressAmount');
-    const dpRecoveryAmount = roundMoney(contractValueWithDp.mul(ratio), 'dpRecoveryAmount');
-    const netProgressAmount = roundMoney(
-      contractValue.mul(ratio).mul(netProgressRatio),
-      'netProgressAmount',
-    );
-    // Retensi menyerap sisa pembulatan agar gross = DP recovery + retensi + netto
-    // dan netto tidak pernah negatif.
-    const retentionAmount = grossProgressAmount.minus(dpRecoveryAmount).minus(netProgressAmount);
-
-    return {
-      periodYear: delta.periodYear,
-      periodMonth: delta.periodMonth,
-      cumulativeProgress: delta.cumulativeProgress,
-      deltaProgress: delta.deltaProgress,
-      grossProgressAmount,
-      dpRecoveryAmount,
-      retentionAmount,
-      netProgressAmount,
-    };
-  });
+  return deltas.map((delta) => ({
+    periodYear: delta.periodYear,
+    periodMonth: delta.periodMonth,
+    cumulativeProgress: delta.cumulativeProgress,
+    deltaProgress: delta.deltaProgress,
+    ...calculateProgressCashInAmount(
+      contractValue,
+      dpPercentage,
+      retentionPercentage,
+      delta.deltaProgress,
+    ),
+  }));
 }
 
 /**

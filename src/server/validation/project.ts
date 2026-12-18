@@ -38,6 +38,19 @@ const contractBaseSchema = z.object({
   dpPaymentMonth: periodMonthSchema.nullish(),
   signedDate: isoDateString.nullish(),
   sortOrder: z.number().int().min(0).max(10_000).optional(),
+  billingMethod: z.enum(['PROGRES_BULANAN', 'TERMIN_MILESTONE']).optional(),
+  billingTopDays: z
+    .number()
+    .int('TOP harus bilangan bulat.')
+    .min(0, 'TOP tidak boleh negatif.')
+    .max(365, 'TOP maksimal 365 hari.')
+    .optional(),
+  retentionPeriodMonths: z
+    .number()
+    .int('Periode retensi harus bilangan bulat.')
+    .min(0, 'Periode retensi tidak boleh negatif.')
+    .max(120, 'Periode retensi maksimal 120 bulan.')
+    .nullish(),
 });
 
 type ContractValidationValue = z.infer<typeof contractBaseSchema>;
