@@ -177,7 +177,6 @@ export function ProjectWorkspace({
     }
   };
 
-  const closing = Number(cashFlow.totals.closingCashBalance);
   const tabs = TABS.map((item) =>
     item.key === 'closing' && !isAdmin
       ? { ...item, label: 'Tutup Periode', caption: 'Snapshot periode' }
@@ -273,10 +272,10 @@ export function ProjectWorkspace({
           icon={<TrendingUp className="size-4" />}
         />
         <KpiCard
-          label="Saldo Kas Akhir"
-          value={formatCurrency(cashFlow.totals.closingCashBalance)}
-          hint={`Cash Out ${formatCurrency(cashFlow.totals.totalCashOut)}`}
-          tone={closing < 0 ? 'negative' : 'positive'}
+          label="Cash In Realisasi"
+          value={formatCurrency(cashFlow.totals.totalCashInRealized)}
+          hint={`Cash Out realisasi ${formatCurrency(cashFlow.totals.totalCashOutRealized)}`}
+          tone="positive"
           icon={<Wallet className="size-4" />}
         />
       </div>

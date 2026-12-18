@@ -6,6 +6,7 @@ import {
   listPeriodSnapshots,
   reopenPeriod,
   saveMonthlyProgressPlans,
+  saveMonthlyProgressRealizations,
   setCashOutSchedulePaid,
 } from '@/server/services';
 import type {
@@ -39,6 +40,7 @@ export async function GET(
 
 type CashFlowAction =
   | { action: 'save-progress'; payload: SaveProgressPlansInput }
+  | { action: 'save-realization-progress'; payload: SaveProgressPlansInput }
   | { action: 'set-paid'; scheduleId: string; payload: SetCashOutPaidInput }
   | { action: 'create-snapshot'; payload: CreateSnapshotInput }
   | { action: 'reopen-period'; payload: ReopenPeriodInput };
@@ -64,6 +66,12 @@ export async function POST(
 
     if (body.action === 'save-progress') {
       const result = await saveMonthlyProgressPlans(user.id, id, body.payload);
+
+      return Response.json({ progress: result });
+    }
+
+    if (body.action === 'save-realization-progress') {
+      const result = await saveMonthlyProgressRealizations(user.id, id, body.payload);
 
       return Response.json({ progress: result });
     }

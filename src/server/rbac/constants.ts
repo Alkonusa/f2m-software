@@ -9,6 +9,7 @@ export const AUDIT_ENTITIES = [
   'PoPaymentTerm',
   'CashOutSchedule',
   'MonthlyProgressPlan',
+  'MonthlyProgressRealization',
   'PeriodSnapshot',
   'PeriodReopen',
   'ProjectMember',
@@ -87,6 +88,7 @@ export const ENTITY_FIELDS: Readonly<Record<AuditEntity, readonly string[]>> = O
     'notes',
   ],
   MonthlyProgressPlan: ['periodYear', 'periodMonth', 'cumulativeProgress'],
+  MonthlyProgressRealization: ['periodYear', 'periodMonth', 'cumulativeProgress'],
   PeriodSnapshot: ['snapshotName', 'periodYear', 'periodMonth'],
   PeriodReopen: [],
   ProjectMember: ['userId', 'projectRole'],
@@ -175,6 +177,7 @@ export const ROLE_FIELD_POLICIES: Readonly<Record<SystemRole, Readonly<Record<st
     }),
     [SystemRole.KEUANGAN]: Object.freeze({
       MonthlyProgressPlan: ['periodYear', 'periodMonth', 'cumulativeProgress'],
+      MonthlyProgressRealization: ['periodYear', 'periodMonth', 'cumulativeProgress'],
       CashOutSchedule: ['isPaid'],
       PoPaymentTerm: [
         'status',
@@ -208,6 +211,7 @@ export const ROLE_ACTION_POLICIES: Readonly<
   }),
   [SystemRole.KEUANGAN]: Object.freeze({
     MonthlyProgressPlan: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
+    MonthlyProgressRealization: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
     CashOutSchedule: typeSafeActions('UPDATE'),
     PoPaymentTerm: typeSafeActions('UPDATE'),
     // Snapshot periode bersifat immutable: tidak ada edit/hapus untuk role mana pun.

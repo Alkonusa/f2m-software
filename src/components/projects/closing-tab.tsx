@@ -56,6 +56,9 @@ interface SnapshotPayloadShape {
   totals?: {
     totalCashIn?: string;
     totalCashOut?: string;
+    totalCashInRealized?: string;
+    totalCashOutPlanned?: string;
+    totalCashOutRealized?: string;
     closingCashBalance?: string;
   };
   reconciliation?: { isBalanced?: boolean; unbalancedCount?: number };
@@ -654,10 +657,10 @@ export function ClosingTab({
               </div>
               <div className="rounded-lg border border-slate-200 p-2.5">
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                  Saldo Kas Akhir
+                  Cash In Realisasi
                 </p>
-                <p className="text-sm font-semibold tabular-nums text-slate-900">
-                  {formatCurrency(payload.totals?.closingCashBalance)}
+                <p className="text-sm font-semibold tabular-nums text-emerald-700">
+                  {formatCurrency(payload.totals?.totalCashInRealized ?? "0")}
                 </p>
               </div>
             </div>

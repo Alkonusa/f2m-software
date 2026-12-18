@@ -9,7 +9,6 @@ import {
   ComposedChart,
   Legend,
   Line,
-  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -20,19 +19,15 @@ import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
-import type { CashFlowDTO, CashFlowItemDTO, CashFlowMonthDTO } from '@/lib/dto';
-import { formatCurrency, periodKey, periodLabel } from '@/lib/format';
+import {
+  buildCashFlowChartSeries,
+  type CashFlowChartSeriesPoint,
+} from '@/core/engine/cashFlowChart';
+import type { CashFlowDTO } from '@/lib/dto';
+import { formatCurrency, periodLabel } from '@/lib/format';
 
-export interface ProjectCashFlowChartPoint {
+export interface ProjectCashFlowChartPoint extends CashFlowChartSeriesPoint {
   label: string;
-  periodYear: number;
-  periodMonth: number;
-  cashInPlan: number;
-  cashInRealized: number;
-  cashOutPlan: number;
-  cashOutRealized: number;
-  cumulativeBalance: number;
-  isDeficit: boolean;
 }
 
 interface SnapshotMonthShape {
@@ -40,8 +35,18 @@ interface SnapshotMonthShape {
   periodMonth?: number;
   totalCashIn?: string;
   totalCashOut?: string;
-  cumulativeCashBalance?: string;
   isCumulativeDeficit?: boolean;
+}
+
+interface SnapshotContractMonthShape {
+  periodYear?: number;
+  periodMonth?: number;
+  totalCashIn?: string;
+  realizedCashIn?: string | null;
+}
+
+interface SnapshotContractShape {
+  months?: SnapshotContractMonthShape[];
 }
 
 interface SnapshotItemPeriodShape {
@@ -49,6 +54,8 @@ interface SnapshotItemPeriodShape {
   periodMonth?: number;
   amount?: string;
   isPaid?: boolean;
+  termId?: string | null;
+  termStatus?: string | null;
 }
 
 interface SnapshotItemShape {
@@ -56,10 +63,10 @@ interface SnapshotItemShape {
 }
 
 export interface SnapshotChartPayloadShape {
-  periodYear?: number;
-  periodMonth?: number;
   months?: SnapshotMonthShape[];
+  contracts?: SnapshotContractShape[];
   items?: SnapshotItemShape[];
+  /** Field legacy pada payload beku; tidak lagi dipakai untuk realisasi Cash In. */
   closedPeriods?: Array<{ periodYear?: number; periodMonth?: number }>;
   hasDeficitAlert?: boolean;
 }
@@ -123,10 +130,6 @@ function axisTick(value: number): string {
   return String(value);
 }
 
-function monthIndex(periodYear: number, periodMonth: number): number {
-  return periodYear * 12 + periodMonth;
-}
-
 function readMoney(value: string | undefined | null): Decimal {
   if (value === undefined || value === null || value === '') {
     return new Decimal(0);
@@ -135,74 +138,31 @@ function readMoney(value: string | undefined | null): Decimal {
   return new Decimal(value);
 }
 
-function paidCashOutByPeriod(items: readonly CashFlowItemDTO[]): Map<string, Decimal> {
-  const map = new Map<string, Decimal>();
-
-  for (const item of items) {
-    for (const period of item.periods) {
-      if (!period.isPaid) {
-        continue;
-      }
-
-      const key = periodKey(period.periodYear, period.periodMonth);
-      map.set(key, (map.get(key) ?? new Decimal(0)).plus(period.amount));
-    }
-  }
-
-  return map;
-}
-
-interface ChartPeriod {
-  periodYear: number;
-  periodMonth: number;
-}
-
-function closedIndexFromPeriods(periods: readonly ChartPeriod[]): number {
-  return periods.reduce(
-    (max, period) => Math.max(max, monthIndex(period.periodYear, period.periodMonth)),
-    0,
-  );
-}
-
 /**
- * Menyusun data grafik dari matriks Cash Flow live yang juga dipakai tabel
- * (sumber data tunggal: `cashFlowService`, `CQ = 0`).
- *
- * - Cash In "Rencana" berasal dari termin kontrak/addendum.
- * - Cash In "Tercatat" mengikuti bulan yang sudah ditutup periode (arsip
- *   historis); model data belum menyimpan status pembayaran per termin masuk.
- * - Cash Out "Realisasi" berasal dari jadwal PO yang ditandai `isPaid`.
+ * Menyusun data grafik live dari matriks Cash Flow yang juga dipakai tabel
+ * (sumber data tunggal: `cashFlowService`, `CQ = 0`). Pemetaan 4 seri
+ * (Cash In/Cash Out rencana & realisasi) dilakukan oleh engine murni
+ * `buildCashFlowChartSeries`; grafik tidak menghitung ulang arus kas.
  */
 export function buildProjectCashFlowChartData(
-  cashFlow: Pick<CashFlowDTO, 'months' | 'items' | 'closedPeriods'>,
+  cashFlow: Pick<CashFlowDTO, 'months' | 'items' | 'contracts'>,
 ): ProjectCashFlowChartPoint[] {
-  const paidByPeriod = paidCashOutByPeriod(cashFlow.items);
-  const lastClosedIndex = closedIndexFromPeriods(cashFlow.closedPeriods);
-
-  return cashFlow.months.map((month: CashFlowMonthDTO) => {
-    const index = monthIndex(month.periodYear, month.periodMonth);
-    const key = periodKey(month.periodYear, month.periodMonth);
-    const realizedCashIn = lastClosedIndex > 0 && index <= lastClosedIndex;
-
-    return {
-      label: periodLabel(month.periodYear, month.periodMonth),
-      periodYear: month.periodYear,
-      periodMonth: month.periodMonth,
-      cashInPlan: readMoney(month.totalCashIn).toNumber(),
-      cashInRealized: realizedCashIn ? readMoney(month.totalCashIn).toNumber() : 0,
-      cashOutPlan: readMoney(month.totalCashOut).toNumber(),
-      cashOutRealized: (paidByPeriod.get(key) ?? new Decimal(0)).toNumber(),
-      cumulativeBalance: readMoney(month.cumulativeCashBalance).toNumber(),
-      isDeficit: month.isCumulativeDeficit,
-    };
-  });
+  return buildCashFlowChartSeries({
+    months: cashFlow.months,
+    contracts: cashFlow.contracts,
+    items: cashFlow.items,
+  }).map((point) => ({
+    ...point,
+    label: periodLabel(point.periodYear, point.periodMonth),
+  }));
 }
 
 /**
  * Menyusun data grafik dari payload Snapshot yang terkunci. Snapshot baru
- * menyimpan `items` dan `closedPeriods` sehingga realisasi dapat ditampilkan
- * persis seperti saat periode ditutup. Snapshot lama tanpa kedua field tetap
- * dapat digambarkan memakai nilai rencana & saldo kumulatif yang dibekukan.
+ * membekukan `contracts`, `items`, dan `months` sehingga 4 seri dapat
+ * digambarkan persis seperti saat periode ditutup. Snapshot lama tanpa
+ * `contracts`/`items` tetap aman: rencana memakai total bulanan beku dan
+ * realisasi bernilai 0 (tidak mengarang angka).
  */
 export function buildSnapshotCashFlowChartData(
   payload: unknown,
@@ -212,42 +172,18 @@ export function buildSnapshotCashFlowChartData(
   }
 
   const snapshot = payload as SnapshotChartPayloadShape;
-  const months = Array.isArray(snapshot.months) ? snapshot.months : [];
-  const paidByPeriod = paidCashOutByPeriod(
-    Array.isArray(snapshot.items) ? (snapshot.items as CashFlowItemDTO[]) : [],
-  );
-  const lastClosedIndex = closedIndexFromPeriods(
-    (Array.isArray(snapshot.closedPeriods) ? snapshot.closedPeriods : []).filter(
-      (period): period is ChartPeriod =>
-        typeof period.periodYear === 'number' && typeof period.periodMonth === 'number',
-    ),
-  );
 
-  return months
-    .filter(
-      (month): month is SnapshotMonthShape & { periodYear: number; periodMonth: number } =>
-        typeof month.periodYear === 'number' && typeof month.periodMonth === 'number',
-    )
-    .map((month) => {
-      const index = monthIndex(month.periodYear, month.periodMonth);
-      const key = periodKey(month.periodYear, month.periodMonth);
-      const realizedCashIn = lastClosedIndex > 0 && index <= lastClosedIndex;
-
-      return {
-        label: periodLabel(month.periodYear, month.periodMonth),
-        periodYear: month.periodYear,
-        periodMonth: month.periodMonth,
-        cashInPlan: readMoney(month.totalCashIn).toNumber(),
-        cashInRealized: realizedCashIn ? readMoney(month.totalCashIn).toNumber() : 0,
-        cashOutPlan: readMoney(month.totalCashOut).toNumber(),
-        cashOutRealized: (paidByPeriod.get(key) ?? new Decimal(0)).toNumber(),
-        cumulativeBalance: readMoney(month.cumulativeCashBalance).toNumber(),
-        isDeficit: month.isCumulativeDeficit === true,
-      };
-    });
+  return buildCashFlowChartSeries({
+    months: Array.isArray(snapshot.months) ? snapshot.months : [],
+    contracts: Array.isArray(snapshot.contracts) ? snapshot.contracts : undefined,
+    items: Array.isArray(snapshot.items) ? snapshot.items : undefined,
+  }).map((point) => ({
+    ...point,
+    label: periodLabel(point.periodYear, point.periodMonth),
+  }));
 }
 
-/** Grafik batang Cash In/Cash Out (rencana & realisasi) + garis saldo kumulatif. */
+/** Grafik batang 4 seri: Cash In/Cash Out (rencana & realisasi) per bulan. */
 export function ProjectCashFlowChart({
   data,
   ariaLabel = 'Grafik Cash Flow proyek',
@@ -274,18 +210,12 @@ export function ProjectCashFlowChart({
     <div
       className="h-80 w-full"
       role="img"
-      aria-label={`${ariaLabel}: ${data.length} bulan, ${hasDeficit ? 'terdapat saldo kas kumulatif negatif' : 'saldo kas kumulatif tidak negatif'}.`}
+      aria-label={`${ariaLabel}: ${data.length} bulan, ${hasDeficit ? 'terdapat bulan defisit kas' : 'tidak ada bulan defisit kas'}.`}
       data-testid="project-cash-flow-chart"
       data-deficit={hasDeficit ? 'true' : 'false'}
     >
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-          <defs>
-            <linearGradient id="projectSaldoGradient" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#6366f1" stopOpacity={0.3} />
-              <stop offset="100%" stopColor="#6366f1" stopOpacity={0.02} />
-            </linearGradient>
-          </defs>
           <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
           <XAxis
             dataKey="label"
@@ -304,56 +234,33 @@ export function ProjectCashFlowChart({
           />
           <Tooltip content={<CompactTooltip />} />
           <Legend wrapperStyle={{ fontSize: 11, paddingTop: 8 }} iconType="circle" iconSize={8} />
-          <ReferenceLine y={0} stroke="#e11d48" strokeDasharray="4 4" />
           <Bar
-            dataKey="cashInPlan"
+            dataKey="cashInRencana"
             name="Cash In – Rencana"
             fill="#10b981"
             radius={[3, 3, 0, 0]}
             barSize={9}
           />
           <Bar
-            dataKey="cashInRealized"
-            name="Cash In – Tercatat"
+            dataKey="cashInRealisasi"
+            name="Cash In – Realisasi"
             fill="#6ee7b7"
             radius={[3, 3, 0, 0]}
             barSize={9}
           />
           <Bar
-            dataKey="cashOutPlan"
+            dataKey="cashOutRencana"
             name="Cash Out – Rencana"
             fill="#fb7185"
             radius={[3, 3, 0, 0]}
             barSize={9}
           />
           <Bar
-            dataKey="cashOutRealized"
+            dataKey="cashOutRealisasi"
             name="Cash Out – Realisasi"
             fill="#be123c"
             radius={[3, 3, 0, 0]}
             barSize={9}
-          />
-          <Line
-            type="monotone"
-            dataKey="cumulativeBalance"
-            name="Saldo Kas Kumulatif"
-            stroke="#4f46e5"
-            strokeWidth={2.5}
-            dot={false}
-            activeDot={{ r: 4 }}
-          />
-          <Line
-            type="monotone"
-            dataKey={(point: ProjectCashFlowChartPoint) =>
-              point.isDeficit ? point.cumulativeBalance : null
-            }
-            name="Titik Defisit"
-            stroke="#e11d48"
-            strokeWidth={0}
-            dot={{ r: 3, fill: '#e11d48' }}
-            activeDot={{ r: 5 }}
-            connectNulls={false}
-            legendType="circle"
           />
         </ComposedChart>
       </ResponsiveContainer>
@@ -641,7 +548,7 @@ export function ProjectCashFlowChartCard({
   modeLabel,
   hasDeficitAlert,
   title = 'Grafik Cash Flow Proyek',
-  description = 'Cash In vs Cash Out (rencana & realisasi) serta saldo kas kumulatif bulanan proyek.',
+  description = 'Cash In vs Cash Out (rencana & realisasi) per bulan proyek.',
   defaultOpen = true,
   ariaLabel = 'Grafik Cash Flow proyek',
 }: {

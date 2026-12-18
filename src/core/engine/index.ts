@@ -14,3 +14,5 @@ export * from './cashInCalculator';
 export * from './liquidityEngine';
 export * from './paymentTerms';
 export * from './financePo';
+export * from './cashFlowChart';
+export * from './progressComparison';

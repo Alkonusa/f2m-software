@@ -188,10 +188,14 @@ describe('CashFlowTab', () => {
 
     expect(screen.queryByRole('button', { name: 'Tandai Lunas' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Simpan Progres' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Simpan Realisasi' })).not.toBeInTheDocument();
     expect(screen.getAllByText('Belum dibayar').length).toBeGreaterThan(0);
     const progressInputs = screen.getAllByLabelText(/Progres kumulatif Kontrak Utama/i);
     expect(progressInputs.length).toBeGreaterThan(0);
     progressInputs.forEach((input) => expect(input).toBeDisabled());
+    const realizationInputs = screen.getAllByLabelText(/Progres realisasi Kontrak Utama/i);
+    expect(realizationInputs.length).toBeGreaterThan(0);
+    realizationInputs.forEach((input) => expect(input).toBeDisabled());
   });
 
   it('input progres kumulatif + Simpan Progres mengirim save-progress dan melepas loading', async () => {
@@ -234,6 +238,73 @@ describe('CashFlowTab', () => {
       expect(notify).toHaveBeenCalledWith('danger', 'Progres tidak valid.');
     });
     expect(screen.getByRole('button', { name: 'Simpan Progres' })).toBeEnabled();
+  });
+
+  it('input realisasi kumulatif + Simpan Realisasi mengirim save-realization-progress dan melepas loading', async () => {
+    const pending = deferred<unknown>();
+    apiRequestMock.mockReturnValue(pending.promise);
+    const notify = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <CashFlowTab
+        project={makeProject()}
+        cashFlow={makeCashFlow()}
+        effectiveRole="ADMIN"
+        notify={notify}
+      />,
+    );
+
+    const inputs = screen.getAllByLabelText(/Progres realisasi Kontrak Utama/i);
+    fireEvent.change(inputs[0], { target: { value: '15' } });
+
+    const save = screen.getByRole('button', { name: 'Simpan Realisasi' });
+    expect(save).toHaveAttribute('type', 'button');
+    await user.click(save);
+    expect(save).toBeDisabled();
+    expect(save).toHaveAttribute('aria-busy', 'true');
+
+    expect(apiRequestMock).toHaveBeenCalledWith('/api/projects/project-1/cashflow', {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'save-realization-progress',
+        payload: {
+          contractId: 'contract-1',
+          plans: [{ periodYear: 2026, periodMonth: 1, cumulativeProgress: '15' }],
+          replaceMissing: true,
+        },
+      }),
+    });
+
+    pending.reject(new apiErrorClass('Realisasi tidak valid.', 400, 'VALIDATION_ERROR'));
+    await waitFor(() => {
+      expect(notify).toHaveBeenCalledWith('danger', 'Realisasi tidak valid.');
+    });
+    expect(screen.getByRole('button', { name: 'Simpan Realisasi' })).toBeEnabled();
+  });
+
+  it('tabel Cash In menampilkan kolom rencana, realisasi, deviasi, dan rincian realisasi', () => {
+    render(
+      <CashFlowTab
+        project={makeProject()}
+        cashFlow={makeCashFlow()}
+        effectiveRole="ADMIN"
+        notify={vi.fn()}
+      />,
+    );
+
+    for (const header of [
+      'Rencana %',
+      'Realisasi %',
+      'Deviasi',
+      'Uang Rencana',
+      'Uang Realisasi',
+      'Pot. DP',
+      'Retensi',
+      'Netto',
+      'Cash In',
+    ]) {
+      expect(screen.getByRole('columnheader', { name: header })).toBeInTheDocument();
+    }
   });
 
   it('tidak menampilkan aksi approval realisasi pada tabel Cash In maupun progres', () => {

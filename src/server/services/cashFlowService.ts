@@ -32,6 +32,7 @@ import {
 } from "../validation";
 import {
   aggregateBudgetVsPo,
+  calculateContractCashInRealization,
   calculateLiquidityMatrix,
   calculatePortfolioCashIn,
   calculateProgressDeltas,
@@ -71,13 +72,27 @@ export interface CashFlowContractMonthDTO {
   periodYear: number;
   periodMonth: number;
   cumulativeProgress: string | null;
+  /** Realisasi progres kumulatif (0–100); null bila belum dilaporkan. */
+  realizationProgress: string | null;
   deltaProgress: string;
+  /** Delta progres realisasi (persen) pada bulan ini. */
+  realizedDeltaProgress: string;
   dpInitialAmount: string;
   grossProgressAmount: string;
   dpRecoveryAmount: string;
   retentionAmount: string;
   netProgressAmount: string;
   totalCashIn: string;
+  /** Bruto realisasi = nilai kontrak × delta realisasi. */
+  realizedGrossProgressAmount: string;
+  realizedDpRecoveryAmount: string;
+  realizedRetentionAmount: string;
+  realizedNetProgressAmount: string;
+  /**
+   * Cash In terealisasi pada bulan ini dari Realisasi Progres Kumulatif
+   * (neto progres tanpa DP awal). Bernilai "0.00" bila belum ada realisasi.
+   */
+  realizedCashIn: string;
 }
 
 export interface CashFlowContractDTO {
@@ -98,6 +113,13 @@ export interface CashFlowContractDTO {
   pendingDpInitial: string;
   monthCount: number;
   months: CashFlowContractMonthDTO[];
+  /** Total realisasi: bruto, potongan DP, retensi, neto, dan Cash In. */
+  totalRealizedGrossProgress: string;
+  totalRealizedDpRecovery: string;
+  totalRealizedRetention: string;
+  totalRealizedNetProgress: string;
+  /** Total Cash In realisasi (neto progres) seluruh bulan kontrak. */
+  totalRealizedCashIn: string;
 }
 
 export interface CashFlowItemPeriodDTO {
@@ -178,6 +200,12 @@ export interface CashFlowDTO {
   totals: {
     totalCashIn: string;
     totalCashOut: string;
+    /** Cash In realisasi (neto progres) dari Realisasi Progres Kumulatif. */
+    totalCashInRealized: string;
+    /** Cash Out rencana (termin belum dibayar + jadwal legacy belum lunas). */
+    totalCashOutPlanned: string;
+    /** Cash Out realisasi (termin LUNAS + jadwal legacy lunas). */
+    totalCashOutRealized: string;
     totalNettCashFlow: string;
     closingCashBalance: string;
   };
@@ -241,6 +269,9 @@ export async function computeProjectCashFlow(
         orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
         include: {
           progressPlans: {
+            orderBy: [{ periodYear: "asc" }, { periodMonth: "asc" }],
+          },
+          progressRealizations: {
             orderBy: [{ periodYear: "asc" }, { periodMonth: "asc" }],
           },
         },
@@ -309,6 +340,43 @@ export async function computeProjectCashFlow(
     throw error;
   }
 
+  // Realisasi progres memakai rumus Cash In yang sama (tanpa DP awal) agar
+  // DP tidak dihitung dua kali pada seri rencana.
+  const realizationConfigs: ContractCashInConfig[] = project.contracts.map(
+    (contract, index) => ({
+      ...contractConfigs[index],
+      progressPlans: contract.progressRealizations.map((plan) => ({
+        periodYear: plan.periodYear,
+        periodMonth: plan.periodMonth,
+        cumulativeProgress: plan.cumulativeProgress.toString(),
+      })),
+    }),
+  );
+
+  let realizationResults: ReturnType<typeof calculateContractCashInRealization>[];
+
+  try {
+    realizationResults = realizationConfigs.map((config) =>
+      calculateContractCashInRealization(config),
+    );
+  } catch (error) {
+    if (error instanceof RangeError) {
+      throw new ValidationError(
+        `Data realisasi progres tidak valid: ${error.message}`,
+      );
+    }
+
+    throw error;
+  }
+
+  const realizationByContract = new Map(
+    realizationResults.map((result) => [result.contractId, result]),
+  );
+  const totalCashInRealized = realizationResults.reduce(
+    (total, result) => total.plus(result.totalNetProgress),
+    new Decimal(0),
+  );
+
   // Baris cash out efektif per PO: termin fleksibel bila ada, atau fallback
   // jadwal MOS legacy. Satu sumber kebenaran untuk matriks & rekonsiliasi.
   const budgetCashOutViews = budgets.map((budget) => ({
@@ -333,6 +401,23 @@ export async function computeProjectCashFlow(
       return { order, view };
     }),
   }));
+
+  const cashOutTotals = budgetCashOutViews.reduce(
+    (accumulator, entry) => {
+      for (const { view } of entry.orders) {
+        for (const row of view.rows) {
+          if (row.status === "LUNAS") {
+            accumulator.realized = accumulator.realized.plus(row.amount);
+          } else {
+            accumulator.planned = accumulator.planned.plus(row.amount);
+          }
+        }
+      }
+
+      return accumulator;
+    },
+    { planned: new Decimal(0), realized: new Decimal(0) },
+  );
 
   const cashOutEntries = budgetCashOutViews.flatMap((entry) =>
     entry.orders.flatMap(({ order, view }) =>
@@ -532,6 +617,9 @@ export async function computeProjectCashFlow(
     totals: {
       totalCashIn: decimalToMoneyString(liquidity.totalCashIn),
       totalCashOut: decimalToMoneyString(liquidity.totalCashOut),
+      totalCashInRealized: decimalToMoneyString(totalCashInRealized),
+      totalCashOutPlanned: decimalToMoneyString(cashOutTotals.planned),
+      totalCashOutRealized: decimalToMoneyString(cashOutTotals.realized),
       totalNettCashFlow: decimalToMoneyString(liquidity.totalNettCashFlow),
       closingCashBalance: decimalToMoneyString(liquidity.closingCashBalance),
     },
@@ -539,6 +627,83 @@ export async function computeProjectCashFlow(
       const source = project.contracts.find(
         (item) => item.id === contract.contractId,
       );
+      const realization = realizationByContract.get(contract.contractId);
+      const planMonths = new Map(
+        contract.months.map((month) => [
+          periodLockKey(month.periodYear, month.periodMonth),
+          month,
+        ]),
+      );
+      const realizationMonths = new Map(
+        (realization?.months ?? []).map((month) => [
+          periodLockKey(month.periodYear, month.periodMonth),
+          month,
+        ]),
+      );
+      const months = [
+        ...new Set([...planMonths.keys(), ...realizationMonths.keys()]),
+      ]
+        .map((key) => {
+          const planMonth = planMonths.get(key);
+          const realizationMonth = realizationMonths.get(key);
+          const periodYear =
+            planMonth?.periodYear ?? realizationMonth?.periodYear ?? 0;
+          const periodMonth =
+            planMonth?.periodMonth ?? realizationMonth?.periodMonth ?? 0;
+
+          return {
+            periodYear,
+            periodMonth,
+            cumulativeProgress:
+              planMonth?.cumulativeProgress === null ||
+              planMonth?.cumulativeProgress === undefined
+                ? null
+                : decimalToPercentString(planMonth.cumulativeProgress),
+            realizationProgress:
+              realizationMonth === undefined
+                ? null
+                : decimalToPercentString(realizationMonth.cumulativeProgress),
+            deltaProgress: decimalToPercentString(planMonth?.deltaProgress ?? 0),
+            realizedDeltaProgress: decimalToPercentString(
+              realizationMonth?.deltaProgress ?? 0,
+            ),
+            dpInitialAmount: decimalToMoneyString(planMonth?.dpInitialAmount ?? 0),
+            grossProgressAmount: decimalToMoneyString(
+              planMonth?.grossProgressAmount ?? 0,
+            ),
+            dpRecoveryAmount: decimalToMoneyString(
+              planMonth?.dpRecoveryAmount ?? 0,
+            ),
+            retentionAmount: decimalToMoneyString(
+              planMonth?.retentionAmount ?? 0,
+            ),
+            netProgressAmount: decimalToMoneyString(
+              planMonth?.netProgressAmount ?? 0,
+            ),
+            totalCashIn: decimalToMoneyString(planMonth?.totalCashIn ?? 0),
+            realizedGrossProgressAmount: decimalToMoneyString(
+              realizationMonth?.grossProgressAmount ?? 0,
+            ),
+            realizedDpRecoveryAmount: decimalToMoneyString(
+              realizationMonth?.dpRecoveryAmount ?? 0,
+            ),
+            realizedRetentionAmount: decimalToMoneyString(
+              realizationMonth?.retentionAmount ?? 0,
+            ),
+            realizedNetProgressAmount: decimalToMoneyString(
+              realizationMonth?.netProgressAmount ?? 0,
+            ),
+            realizedCashIn: decimalToMoneyString(
+              realizationMonth?.netProgressAmount ?? 0,
+            ),
+          };
+        })
+        .sort(
+          (left, right) =>
+            left.periodYear * 12 +
+            left.periodMonth -
+            (right.periodYear * 12 + right.periodMonth),
+        );
 
       return {
         contractId: contract.contractId,
@@ -557,7 +722,7 @@ export async function computeProjectCashFlow(
           contract.totalDpInitialScheduled,
         ),
         pendingDpInitial: decimalToMoneyString(contract.pendingDpInitial),
-        monthCount: contract.months.length,
+        monthCount: months.length,
         dpPaymentPeriod:
           source !== undefined &&
           source.dpPaymentYear !== null &&
@@ -567,21 +732,22 @@ export async function computeProjectCashFlow(
                 periodMonth: source.dpPaymentMonth,
               }
             : null,
-        months: contract.months.map((month) => ({
-          periodYear: month.periodYear,
-          periodMonth: month.periodMonth,
-          cumulativeProgress:
-            month.cumulativeProgress === null
-              ? null
-              : decimalToPercentString(month.cumulativeProgress),
-          deltaProgress: decimalToPercentString(month.deltaProgress),
-          dpInitialAmount: decimalToMoneyString(month.dpInitialAmount),
-          grossProgressAmount: decimalToMoneyString(month.grossProgressAmount),
-          dpRecoveryAmount: decimalToMoneyString(month.dpRecoveryAmount),
-          retentionAmount: decimalToMoneyString(month.retentionAmount),
-          netProgressAmount: decimalToMoneyString(month.netProgressAmount),
-          totalCashIn: decimalToMoneyString(month.totalCashIn),
-        })),
+        months,
+        totalRealizedGrossProgress: decimalToMoneyString(
+          realization?.totalGrossProgress ?? 0,
+        ),
+        totalRealizedDpRecovery: decimalToMoneyString(
+          realization?.totalDpRecovery ?? 0,
+        ),
+        totalRealizedRetention: decimalToMoneyString(
+          realization?.totalRetention ?? 0,
+        ),
+        totalRealizedNetProgress: decimalToMoneyString(
+          realization?.totalNetProgress ?? 0,
+        ),
+        totalRealizedCashIn: decimalToMoneyString(
+          realization?.totalNetProgress ?? 0,
+        ),
       };
     }),
     items: budgetCashOutViews.flatMap((entry) =>
@@ -775,12 +941,21 @@ export interface SaveProgressPlansResult {
   finalCumulativeProgress: string;
 }
 
-/** Menyimpan rencana progres kumulatif bulanan dan memvalidasi monotonisitas. */
-export async function saveMonthlyProgressPlans(
+type ProgressTarget = "PLAN" | "REALIZATION";
+
+/**
+ * Menyimpan progres kumulatif bulanan (rencana atau realisasi) dan
+ * memvalidasi monotonisitas. Kedua target memakai governance periode tertutup
+ * dan activity log yang sama; hanya tabel tujuan yang berbeda.
+ */
+async function saveProgressRows(
   userId: string,
   projectId: string,
   input: SaveProgressPlansInput,
+  target: ProgressTarget,
 ): Promise<SaveProgressPlansResult> {
+  const entityName =
+    target === "PLAN" ? "MonthlyProgressPlan" : "MonthlyProgressRealization";
   const access = await authorizeProjectAccess(
     userId,
     projectId,
@@ -802,7 +977,7 @@ export async function saveMonthlyProgressPlans(
   for (const plan of parsed.plans) {
     assertFieldPermissions(
       access.effectiveRole,
-      "MonthlyProgressPlan",
+      entityName,
       {
         periodYear: plan.periodYear,
         periodMonth: plan.periodMonth,
@@ -813,10 +988,16 @@ export async function saveMonthlyProgressPlans(
     assertPeriodWithinProject(access.project, plan);
   }
 
-  const existingPlans = await db.monthlyProgressPlan.findMany({
-    where: { contractId: parsed.contractId },
-    orderBy: [{ periodYear: "asc" }, { periodMonth: "asc" }],
-  });
+  const existingPlans =
+    target === "PLAN"
+      ? await db.monthlyProgressPlan.findMany({
+          where: { contractId: parsed.contractId },
+          orderBy: [{ periodYear: "asc" }, { periodMonth: "asc" }],
+        })
+      : await db.monthlyProgressRealization.findMany({
+          where: { contractId: parsed.contractId },
+          orderBy: [{ periodYear: "asc" }, { periodMonth: "asc" }],
+        });
 
   const payloadKeys = new Set(
     parsed.plans.map(
@@ -920,7 +1101,9 @@ export async function saveMonthlyProgressPlans(
   } catch (error) {
     if (error instanceof RangeError) {
       throw new ValidationError(
-        `Rencana progres tidak valid: ${error.message}`,
+        target === "PLAN"
+          ? `Rencana progres tidak valid: ${error.message}`
+          : `Realisasi progres tidak valid: ${error.message}`,
       );
     }
 
@@ -943,9 +1126,13 @@ export async function saveMonthlyProgressPlans(
       });
 
       if (toDelete.length > 0) {
-        const result = await tx.monthlyProgressPlan.deleteMany({
-          where: { id: { in: toDelete.map((plan) => plan.id) } },
-        });
+        const ids = toDelete.map((plan) => plan.id);
+        const result =
+          target === "PLAN"
+            ? await tx.monthlyProgressPlan.deleteMany({ where: { id: { in: ids } } })
+            : await tx.monthlyProgressRealization.deleteMany({
+                where: { id: { in: ids } },
+              });
         removed = result.count;
       }
     }
@@ -968,29 +1155,40 @@ export async function saveMonthlyProgressPlans(
         continue;
       }
 
-      await tx.monthlyProgressPlan.upsert({
-        where: {
-          contractId_periodYear_periodMonth: {
-            contractId: parsed.contractId,
-            periodYear: plan.periodYear,
-            periodMonth: plan.periodMonth,
-          },
-        },
-        create: {
+      const where = {
+        contractId_periodYear_periodMonth: {
           contractId: parsed.contractId,
           periodYear: plan.periodYear,
           periodMonth: plan.periodMonth,
-          cumulativeProgress: plan.cumulativeProgress,
         },
-        update: { cumulativeProgress: plan.cumulativeProgress },
-      });
+      };
+      const data = {
+        contractId: parsed.contractId,
+        periodYear: plan.periodYear,
+        periodMonth: plan.periodMonth,
+        cumulativeProgress: plan.cumulativeProgress,
+      };
+
+      if (target === "PLAN") {
+        await tx.monthlyProgressPlan.upsert({
+          where,
+          create: data,
+          update: { cumulativeProgress: plan.cumulativeProgress },
+        });
+      } else {
+        await tx.monthlyProgressRealization.upsert({
+          where,
+          create: data,
+          update: { cumulativeProgress: plan.cumulativeProgress },
+        });
+      }
     }
 
     await logActivity(
       {
         userId,
         action: "UPDATE",
-        entityName: "MonthlyProgressPlan",
+        entityName,
         entityId: parsed.contractId,
         oldValue: {
           plans: existingPlans.map((plan) => ({
@@ -1000,6 +1198,7 @@ export async function saveMonthlyProgressPlans(
           })),
         },
         newValue: {
+          target,
           plans: parsed.plans.map((plan) => ({
             periodYear: plan.periodYear,
             periodMonth: plan.periodMonth,
@@ -1034,6 +1233,24 @@ export async function saveMonthlyProgressPlans(
     },
     finalCumulativeProgress: sorted[sorted.length - 1].cumulativeProgress,
   };
+}
+
+/** Menyimpan rencana progres kumulatif bulanan dan memvalidasi monotonisitas. */
+export async function saveMonthlyProgressPlans(
+  userId: string,
+  projectId: string,
+  input: SaveProgressPlansInput,
+): Promise<SaveProgressPlansResult> {
+  return saveProgressRows(userId, projectId, input, "PLAN");
+}
+
+/** Menyimpan realisasi progres kumulatif bulanan dan memvalidasi monotonisitas. */
+export async function saveMonthlyProgressRealizations(
+  userId: string,
+  projectId: string,
+  input: SaveProgressPlansInput,
+): Promise<SaveProgressPlansResult> {
+  return saveProgressRows(userId, projectId, input, "REALIZATION");
 }
 
 export interface CashOutScheduleStatusDTO {

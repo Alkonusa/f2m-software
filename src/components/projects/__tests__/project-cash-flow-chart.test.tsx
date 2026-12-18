@@ -41,9 +41,8 @@ function makeDeficitCashFlow() {
 }
 
 describe('buildProjectCashFlowChartData', () => {
-  it('memetakan bulan, rencana, realisasi, dan saldo kumulatif dari matriks cash flow', () => {
+  it('memetakan 4 seri cash flow per bulan dari matriks', () => {
     const flow = makeCashFlow();
-    flow.closedPeriods = [{ periodYear: 2026, periodMonth: 1 }];
     flow.items[0].periods[0].isPaid = true;
 
     const data = buildProjectCashFlowChartData(flow);
@@ -52,16 +51,58 @@ describe('buildProjectCashFlowChartData', () => {
     expect(data[0]).toMatchObject({
       periodYear: 2026,
       periodMonth: 1,
-      cashInPlan: 200_000_000,
-      cashInRealized: 200_000_000,
-      cashOutPlan: 2_000_000,
-      cashOutRealized: 2_000_000,
-      cumulativeBalance: 198_000_000,
+      cashInRencana: 200_000_000,
+      cashInRealisasi: 0,
+      cashOutRencana: 0,
+      cashOutRealisasi: 2_000_000,
       isDeficit: false,
     });
-    // Bulan setelah periode tutup belum tercatat sebagai realisasi Cash In.
-    expect(data[1].cashInRealized).toBe(0);
-    expect(data[1].cashOutRealized).toBe(0);
+    expect(data[0]).not.toHaveProperty('cumulativeBalance');
+    expect(data[2]).toMatchObject({
+      cashOutRencana: 8_000_000,
+      cashOutRealisasi: 0,
+    });
+  });
+
+  it('memisahkan termin LUNAS dan BELUM_BAYAR pada PO yang sama', () => {
+    const flow = makeCashFlow();
+    flow.items[0].periods = [
+      {
+        scheduleId: 'term-dp',
+        paymentType: 'DP',
+        termId: 'term-dp',
+        label: 'DP',
+        termStatus: 'LUNAS',
+        dueDate: '2026-01-15',
+        periodYear: 2026,
+        periodMonth: 1,
+        amount: '2000000.00',
+        isPaid: true,
+        paidAt: '2026-01-15T00:00:00.000Z',
+        isLocked: false,
+        isClosedPeriod: false,
+      },
+      {
+        scheduleId: 'term-pelunasan',
+        paymentType: 'PELUNASAN',
+        termId: 'term-pelunasan',
+        label: 'Pelunasan',
+        termStatus: 'BELUM_BAYAR',
+        dueDate: '2026-03-10',
+        periodYear: 2026,
+        periodMonth: 3,
+        amount: '8000000.00',
+        isPaid: false,
+        paidAt: null,
+        isLocked: false,
+        isClosedPeriod: false,
+      },
+    ];
+
+    const data = buildProjectCashFlowChartData(flow);
+
+    expect(data[0]).toMatchObject({ cashOutRencana: 0, cashOutRealisasi: 2_000_000 });
+    expect(data[2]).toMatchObject({ cashOutRencana: 8_000_000, cashOutRealisasi: 0 });
   });
 
   it('mengembalikan array kosong saat belum ada bulan cash flow', () => {
@@ -70,16 +111,17 @@ describe('buildProjectCashFlowChartData', () => {
     expect(buildProjectCashFlowChartData(flow)).toEqual([]);
   });
 
-  it('menandai bulan defisit agar grafik dan indikator peringatan konsisten', () => {
+  it('menandai bulan defisit tanpa menyertakan saldo kas akhir', () => {
     const data = buildProjectCashFlowChartData(makeDeficitCashFlow());
 
     expect(data.some((point) => point.isDeficit)).toBe(true);
-    expect(data[1].cumulativeBalance).toBe(-52_000_000);
+    expect(data[1].isDeficit).toBe(true);
+    expect(data[1]).not.toHaveProperty('cumulativeBalance');
   });
 });
 
 describe('buildSnapshotCashFlowChartData', () => {
-  it('memakai data beku snapshot termasuk realisasi PO dan periode tutup', () => {
+  it('memakai data beku snapshot termasuk kontrak dan termin PO', () => {
     const snapshot = {
       periodYear: 2026,
       periodMonth: 2,
@@ -89,7 +131,6 @@ describe('buildSnapshotCashFlowChartData', () => {
           periodMonth: 1,
           totalCashIn: '1000000.00',
           totalCashOut: '400000.00',
-          cumulativeCashBalance: '600000.00',
           isCumulativeDeficit: false,
         },
         {
@@ -97,15 +138,28 @@ describe('buildSnapshotCashFlowChartData', () => {
           periodMonth: 2,
           totalCashIn: '500000.00',
           totalCashOut: '900000.00',
-          cumulativeCashBalance: '200000.00',
           isCumulativeDeficit: false,
         },
       ],
-      closedPeriods: [{ periodYear: 2026, periodMonth: 1 }],
+      contracts: [
+        {
+          months: [
+            { periodYear: 2026, periodMonth: 1, totalCashIn: '1000000.00' },
+            { periodYear: 2026, periodMonth: 2, totalCashIn: '500000.00' },
+          ],
+        },
+      ],
       items: [
         {
           periods: [
-            { periodYear: 2026, periodMonth: 1, amount: '400000.00', isPaid: true },
+            {
+              periodYear: 2026,
+              periodMonth: 1,
+              amount: '400000.00',
+              termId: 'term-1',
+              termStatus: 'LUNAS',
+              isPaid: true,
+            },
           ],
         },
       ],
@@ -115,19 +169,20 @@ describe('buildSnapshotCashFlowChartData', () => {
 
     expect(data).toHaveLength(2);
     expect(data[0]).toMatchObject({
-      cashInPlan: 1_000_000,
-      cashInRealized: 1_000_000,
-      cashOutRealized: 400_000,
+      cashInRencana: 1_000_000,
+      cashInRealisasi: 0,
+      cashOutRencana: 0,
+      cashOutRealisasi: 400_000,
     });
     expect(data[1]).toMatchObject({
-      cashInPlan: 500_000,
-      cashInRealized: 0,
-      cashOutRealized: 0,
-      cumulativeBalance: 200_000,
+      cashInRencana: 500_000,
+      cashInRealisasi: 0,
+      cashOutRencana: 0,
+      cashOutRealisasi: 0,
     });
   });
 
-  it('tetap menggambar snapshot lama tanpa field realisasi memakai nilai rencana', () => {
+  it('tetap menggambar snapshot lama tanpa kontrak/item memakai nilai rencana beku', () => {
     const data = buildSnapshotCashFlowChartData({
       months: [
         {
@@ -135,7 +190,6 @@ describe('buildSnapshotCashFlowChartData', () => {
           periodMonth: 1,
           totalCashIn: '300000.00',
           totalCashOut: '100000.00',
-          cumulativeCashBalance: '200000.00',
           isCumulativeDeficit: true,
         },
       ],
@@ -143,13 +197,14 @@ describe('buildSnapshotCashFlowChartData', () => {
 
     expect(data).toEqual([
       expect.objectContaining({
-        cashInPlan: 300_000,
-        cashInRealized: 0,
-        cashOutPlan: 100_000,
-        cumulativeBalance: 200_000,
+        cashInRencana: 300_000,
+        cashInRealisasi: 0,
+        cashOutRencana: 100_000,
+        cashOutRealisasi: 0,
         isDeficit: true,
       }),
     ]);
+    expect(data[0]).not.toHaveProperty('cumulativeBalance');
   });
 
   it('mengembalikan array kosong untuk payload tidak valid', () => {

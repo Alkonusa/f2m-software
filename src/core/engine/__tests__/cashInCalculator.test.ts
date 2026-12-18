@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   calculateContractCashIn,
+  calculateContractCashInRealization,
   calculatePortfolioCashIn,
   calculateProgressDeltas,
   toCashInPeriodAmounts,
@@ -311,5 +312,88 @@ describe('cashInCalculator.calculatePortfolioCashIn', () => {
     expectMoney(liquidity.totalNettCashFlow, '29958054620.00');
     expectMoney(liquidity.closingCashBalance, '30958054620.00');
     expect(liquidity.hasDeficitAlert).toBe(false);
+  });
+});
+
+describe('cashInCalculator.calculateContractCashInRealization', () => {
+  it('memakai rumus neto progres yang sama tanpa DP awal', () => {
+    const plan = calculateContractCashIn(MAIN_CONTRACT);
+    const realization = calculateContractCashInRealization(MAIN_CONTRACT);
+
+    expect(realization.months).toHaveLength(plan.months.length);
+    expectMoney(realization.totalNetProgress, plan.totalNetProgress.toFixed(2));
+
+    for (const [index, month] of realization.months.entries()) {
+      expectMoney(month.netProgressAmount, plan.months[index].netProgressAmount.toFixed(2));
+      expectMoney(
+        month.netProgressAmount.plus(month.dpRecoveryAmount).plus(month.retentionAmount),
+        month.grossProgressAmount.toFixed(2),
+      );
+    }
+  });
+
+  it('menghitung delta realisasi, potongan DP, retensi, dan neto', () => {
+    const result = calculateContractCashInRealization({
+      contractId: 'kontrak-1',
+      contractValue: '1000000000',
+      dpPercentage: 20,
+      retentionPercentage: 5,
+      dpPaymentPeriod: { periodYear: 2026, periodMonth: 1 },
+      progressPlans: [
+        { periodYear: 2026, periodMonth: 1, cumulativeProgress: 10 },
+        { periodYear: 2026, periodMonth: 2, cumulativeProgress: 30 },
+      ],
+    });
+
+    const [january, february] = result.months;
+
+    expectPercent(january.deltaProgress, '10.0000');
+    expectMoney(january.grossProgressAmount, '100000000.00');
+    expectMoney(january.dpRecoveryAmount, '20000000.00');
+    expectMoney(january.retentionAmount, '5000000.00');
+    expectMoney(january.netProgressAmount, '75000000.00');
+
+    expectPercent(february.deltaProgress, '20.0000');
+    expectMoney(february.netProgressAmount, '150000000.00');
+    expectMoney(result.totalNetProgress, '225000000.00');
+  });
+
+  it('tidak menambahkan bulan DP awal ke realisasi', () => {
+    const plan = calculateContractCashIn({
+      contractId: 'kontrak-1',
+      contractValue: '1000000000',
+      dpPaymentPeriod: { periodYear: 2026, periodMonth: 1 },
+      progressPlans: [{ periodYear: 2026, periodMonth: 2, cumulativeProgress: 10 }],
+    });
+    const realization = calculateContractCashInRealization({
+      contractId: 'kontrak-1',
+      contractValue: '1000000000',
+      dpPaymentPeriod: { periodYear: 2026, periodMonth: 1 },
+      progressPlans: [{ periodYear: 2026, periodMonth: 2, cumulativeProgress: 10 }],
+    });
+
+    expect(plan.months.map((month) => month.periodMonth)).toEqual([1, 2]);
+    expect(realization.months.map((month) => month.periodMonth)).toEqual([2]);
+  });
+
+  it('menolak progres realisasi yang menurun atau di luar 0–100', () => {
+    expect(() =>
+      calculateContractCashInRealization({
+        contractId: 'kontrak-1',
+        contractValue: '1000000000',
+        progressPlans: [
+          { periodYear: 2026, periodMonth: 1, cumulativeProgress: 50 },
+          { periodYear: 2026, periodMonth: 2, cumulativeProgress: 40 },
+        ],
+      }),
+    ).toThrow(RangeError);
+
+    expect(() =>
+      calculateContractCashInRealization({
+        contractId: 'kontrak-1',
+        contractValue: '1000000000',
+        progressPlans: [{ periodYear: 2026, periodMonth: 1, cumulativeProgress: 100.0001 }],
+      }),
+    ).toThrow(RangeError);
   });
 });
