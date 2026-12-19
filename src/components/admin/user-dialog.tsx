@@ -12,7 +12,14 @@ import { apiRequest, errorMessage, fieldErrorMessage } from '@/lib/api';
 import type { AdminUserDTO } from '@/lib/dto';
 import { ROLE_DESCRIPTIONS, ROLE_LABELS, type Role } from '@/lib/roles';
 
-const ROLES: Role[] = ['ADMIN', 'DIREKSI', 'LAPANGAN', 'PURCHASING', 'KEUANGAN'];
+const ROLES: Role[] = [
+  'ADMIN',
+  'DIREKSI',
+  'PIC_PROYEK',
+  'PM_PROYEK',
+  'PURCHASING',
+  'KEUANGAN',
+];
 
 interface FormState {
   name: string;
@@ -27,7 +34,7 @@ function stateFor(user: AdminUserDTO | null): FormState {
     name: user?.name ?? '',
     username: user?.username ?? '',
     password: '',
-    role: user?.role ?? 'LAPANGAN',
+    role: user?.role ?? 'PIC_PROYEK',
     isActive: user?.isActive ?? true,
   };
 }

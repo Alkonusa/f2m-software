@@ -111,7 +111,16 @@ export const ENTITY_FIELDS: Readonly<Record<AuditEntity, readonly string[]>> = O
   User: ['username', 'email', 'name', 'role', 'isActive', 'passwordHash'],
 });
 
-/** Field sistem/nilai terhitung: tidak pernah boleh dikirim pengguna. */
+/**
+ * Field sistem/nilai terhitung: tidak pernah boleh dikirim pengguna.
+ *
+ * Daftar ini berlaku GLOBAL lintas entity dan diperiksa sebelum policy role,
+ * jadi jangan masukkan field yang sah untuk entity lain. Contohnya `amount`
+ * (sah untuk `PoPaymentTerm`) dan `dueDate` (sah untuk `ContractBilling`):
+ * penolakan untuk `CashOutSchedule` tetap terjadi karena `ENTITY_FIELDS`
+ * entity tersebut hanya mengizinkan `isPaid`. Test invarian di
+ * `permissions.test.ts` menjaga aturan ini.
+ */
 export const SYSTEM_MANAGED_FIELDS: readonly string[] = Object.freeze([
   'id',
   'createdAt',
@@ -124,9 +133,7 @@ export const SYSTEM_MANAGED_FIELDS: readonly string[] = Object.freeze([
   'payloadJson',
   'paidAt',
   'paymentType',
-  'dueDate',
   'periodYear_schedule',
-  'amount',
   'maxApprovalDate',
   'maxPoDate',
   'dpDueDate',
@@ -153,14 +160,22 @@ function adminActions(): Readonly<Record<AuditEntity, readonly PermissionAction[
   >;
 }
 
+/**
+ * Tim lapangan dipecah menjadi PIC Proyek dan PM Proyek. Untuk saat ini
+ * kebijakan keduanya identik (setara LAPANGAN sebelumnya); pisahkan konstanta
+ * ini saat hak akses masing-masing role ditetapkan.
+ */
+const FIELD_TEAM_FIELD_POLICY = Object.freeze({
+  PurchaseOrderItem: ['mosTargetDate'],
+});
+
 /** Kebijakan field yang boleh ditulis per role. */
 export const ROLE_FIELD_POLICIES: Readonly<Record<SystemRole, Readonly<Record<string, EntityPolicy>>>> =
   Object.freeze({
     [SystemRole.ADMIN]: adminPolicy(),
     [SystemRole.DIREKSI]: Object.freeze({}),
-    [SystemRole.LAPANGAN]: Object.freeze({
-      PurchaseOrderItem: ['mosTargetDate'],
-    }),
+    [SystemRole.PIC_PROYEK]: FIELD_TEAM_FIELD_POLICY,
+    [SystemRole.PM_PROYEK]: FIELD_TEAM_FIELD_POLICY,
     [SystemRole.PURCHASING]: Object.freeze({
       MaterialBudgetItem: [
         'divisionId',
@@ -223,15 +238,19 @@ function typeSafeActions(...values: PermissionAction[]): readonly PermissionActi
   return values;
 }
 
+/** Aksi tim lapangan sementara: sama untuk PIC Proyek dan PM Proyek. */
+const FIELD_TEAM_ACTION_POLICY = Object.freeze({
+  PurchaseOrderItem: typeSafeActions('UPDATE'),
+});
+
 /** Aksi (CREATE/UPDATE/DELETE) yang diizinkan per role per entitas. */
 export const ROLE_ACTION_POLICIES: Readonly<
   Record<SystemRole, Readonly<Record<string, readonly PermissionAction[]>>>
 > = Object.freeze({
   [SystemRole.ADMIN]: adminActions(),
   [SystemRole.DIREKSI]: Object.freeze({}),
-  [SystemRole.LAPANGAN]: Object.freeze({
-    PurchaseOrderItem: typeSafeActions('UPDATE'),
-  }),
+  [SystemRole.PIC_PROYEK]: FIELD_TEAM_ACTION_POLICY,
+  [SystemRole.PM_PROYEK]: FIELD_TEAM_ACTION_POLICY,
   [SystemRole.PURCHASING]: Object.freeze({
     MaterialBudgetItem: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
     PurchaseOrderItem: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),

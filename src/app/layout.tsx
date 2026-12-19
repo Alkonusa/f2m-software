@@ -21,7 +21,7 @@ export const metadata: Metadata = {
     template: '%s | F2M Schedule MOS & Cash Flow',
   },
   description:
-    'Aplikasi manajemen jadwal MOS dan arus kas proyek multi-proyek: kontrak, pengadaan Split PO, cash flow bulanan, dan tutup periode.',
+    'Aplikasi manajemen jadwal MOS dan arus kas proyek multi-proyek: kontrak, pengadaan multi-PO, termin pembayaran, cash flow bulanan, dan tutup periode.',
 };
 
 export default function RootLayout({ children }: LayoutProps<'/'>) {

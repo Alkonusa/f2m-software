@@ -33,6 +33,7 @@ import {
 
 import {
   FinancePoActionDialog,
+  TERM_ACTION_LABELS,
   availableTermActions,
   type TermAction,
 } from './finance-po-action-dialog';
@@ -715,11 +716,7 @@ export function FinancePoView({
                                 >
                                   {action === 'bayar'
                                     ? 'Bayar'
-                                    : action === 'serahkan-giro'
-                                      ? 'Serahkan Giro'
-                                      : action === 'cairkan-giro'
-                                        ? 'Cairkan Giro'
-                                        : 'Batalkan'}
+                                    : TERM_ACTION_LABELS[action]}
                                 </Button>
                               ))}
                             </div>

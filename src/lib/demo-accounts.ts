@@ -1,6 +1,6 @@
 export interface DemoAccount {
   username: string;
-  role: 'ADMIN' | 'DIREKSI' | 'LAPANGAN' | 'PURCHASING' | 'KEUANGAN';
+  role: 'ADMIN' | 'DIREKSI' | 'PIC_PROYEK' | 'PM_PROYEK' | 'PURCHASING' | 'KEUANGAN';
   name: string;
 }
 
@@ -12,7 +12,8 @@ export interface DemoAccount {
 export const DEMO_ACCOUNTS: readonly DemoAccount[] = [
   { username: 'admin', role: 'ADMIN', name: 'Administrator Sistem' },
   { username: 'direksi', role: 'DIREKSI', name: 'Direksi F2M' },
-  { username: 'lapangan', role: 'LAPANGAN', name: 'Petugas Lapangan' },
+  { username: 'pic', role: 'PIC_PROYEK', name: 'PIC Proyek' },
+  { username: 'pm', role: 'PM_PROYEK', name: 'PM Proyek' },
   { username: 'purchasing', role: 'PURCHASING', name: 'Staf Purchasing' },
   { username: 'keuangan', role: 'KEUANGAN', name: 'Staf Keuangan' },
 ] as const;

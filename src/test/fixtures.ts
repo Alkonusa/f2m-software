@@ -68,11 +68,11 @@ export function makeProject(overrides: Partial<ProjectDetailDTO> = {}): ProjectD
     members: [
       {
         id: 'member-1',
-        userId: 'user-lapangan',
-        name: 'Petugas Lapangan',
-        username: 'lapangan',
-        email: 'lapangan@f2m.local',
-        role: 'LAPANGAN',
+        userId: 'user-pic',
+        name: 'PIC Proyek',
+        username: 'pic',
+        email: 'pic@f2m.local',
+        role: 'PIC_PROYEK',
         projectRole: null,
       },
     ],
@@ -457,11 +457,11 @@ export function makeProjectActivityLog(overrides: Partial<ActivityLogDTO> = {}):
 
 export function makeAdminUser(overrides: Partial<AdminUserDTO> = {}): AdminUserDTO {
   return {
-    id: 'user-lapangan',
-    name: 'Petugas Lapangan',
-    username: 'lapangan',
-    email: 'lapangan@f2m.local',
-    role: 'LAPANGAN',
+    id: 'user-pic',
+    name: 'PIC Proyek',
+    username: 'pic',
+    email: 'pic@f2m.local',
+    role: 'PIC_PROYEK',
     isActive: true,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
@@ -549,11 +549,11 @@ export function makePortfolio(overrides: Partial<PortfolioSummaryDTO> = {}): Por
 
 export const ASSIGNABLE_USERS = [
   {
-    id: 'user-lapangan',
-    name: 'Petugas Lapangan',
-    username: 'lapangan',
-    email: 'lapangan@f2m.local',
-    role: 'LAPANGAN' as const,
+    id: 'user-pic',
+    name: 'PIC Proyek',
+    username: 'pic',
+    email: 'pic@f2m.local',
+    role: 'PIC_PROYEK' as const,
   },
   {
     id: 'user-purchasing',

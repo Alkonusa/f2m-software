@@ -2,6 +2,7 @@ import { SystemRole } from '@prisma/client';
 import { describe, expect, it } from 'vitest';
 
 import { ForbiddenError } from '../errors';
+import { ENTITY_FIELDS, SYSTEM_MANAGED_FIELDS } from '../rbac/constants';
 import {
   assertActionAllowed,
   assertFieldPermissions,
@@ -58,35 +59,57 @@ describe('RBAC field-level: matriks 5 role', () => {
     );
   });
 
-  it('LAPANGAN hanya boleh mengubah mosTargetDate', () => {
-    expect(() =>
-      assertFieldPermissions(
-        SystemRole.LAPANGAN,
-        'PurchaseOrderItem',
-        { mosTargetDate: '2026-08-01' },
-        'UPDATE',
-      ),
-    ).not.toThrow();
+  it.each([SystemRole.PIC_PROYEK, SystemRole.PM_PROYEK])(
+    '%s hanya boleh mengubah mosTargetDate',
+    (role) => {
+      expect(() =>
+        assertFieldPermissions(
+          role,
+          'PurchaseOrderItem',
+          { mosTargetDate: '2026-08-01' },
+          'UPDATE',
+        ),
+      ).not.toThrow();
 
-    const error = expectForbidden(() =>
-      assertFieldPermissions(
-        SystemRole.LAPANGAN,
-        'PurchaseOrderItem',
-        { mosTargetDate: '2026-08-01', poValue: '999.00' },
-        'UPDATE',
-      ),
-    );
+      const error = expectForbidden(() =>
+        assertFieldPermissions(
+          role,
+          'PurchaseOrderItem',
+          { mosTargetDate: '2026-08-01', poValue: '999.00' },
+          'UPDATE',
+        ),
+      );
 
-    expect(error.details).toMatchObject({ fields: [{ field: 'poValue' }] });
-  });
+      expect(error.details).toMatchObject({ fields: [{ field: 'poValue' }] });
+    },
+  );
 
-  it('LAPANGAN tidak boleh membuat/menghapus PO', () => {
-    expect(() => assertActionAllowed(SystemRole.LAPANGAN, 'PurchaseOrderItem', 'CREATE')).toThrow(
-      ForbiddenError,
-    );
-    expect(() => assertActionAllowed(SystemRole.LAPANGAN, 'PurchaseOrderItem', 'DELETE')).toThrow(
-      ForbiddenError,
-    );
+  it.each([SystemRole.PIC_PROYEK, SystemRole.PM_PROYEK])(
+    '%s tidak boleh membuat/menghapus PO',
+    (role) => {
+      expect(() => assertActionAllowed(role, 'PurchaseOrderItem', 'CREATE')).toThrow(
+        ForbiddenError,
+      );
+      expect(() => assertActionAllowed(role, 'PurchaseOrderItem', 'DELETE')).toThrow(
+        ForbiddenError,
+      );
+    },
+  );
+
+  it('PIC_PROYEK dan PM_PROYEK memiliki hak akses identik untuk sementara', () => {
+    for (const entity of Object.keys(ENTITY_FIELDS) as Array<keyof typeof ENTITY_FIELDS>) {
+      for (const field of ENTITY_FIELDS[entity]) {
+        expect(canWriteField(SystemRole.PIC_PROYEK, entity, field)).toBe(
+          canWriteField(SystemRole.PM_PROYEK, entity, field),
+        );
+      }
+    }
+
+    for (const action of ['CREATE', 'UPDATE', 'DELETE'] as const) {
+      expect(canPerformAction(SystemRole.PIC_PROYEK, 'PurchaseOrderItem', action)).toBe(
+        canPerformAction(SystemRole.PM_PROYEK, 'PurchaseOrderItem', action),
+      );
+    }
   });
 
   it('PURCHASING boleh mengelola field pengadaan dan nilai PB', () => {
@@ -179,6 +202,61 @@ describe('RBAC field-level: matriks 5 role', () => {
     expect(error.details).toMatchObject({ fields: [{ field: 'maxPoDate', reason: 'FIELD_SISTEM' }] });
   });
 
+  it('tidak ada field entity yang juga terdaftar sebagai field sistem global', () => {
+    const overlaps = Object.entries(ENTITY_FIELDS).flatMap(([entity, fields]) =>
+      fields
+        .filter((field) => SYSTEM_MANAGED_FIELDS.includes(field))
+        .map((field) => `${entity}.${field}`),
+    );
+
+    expect(overlaps).toEqual([]);
+  });
+
+  it('ADMIN dan KEUANGAN boleh mengisi dueDate pada tagihan kontrak', () => {
+    const payload = {
+      periodYear: 2026,
+      periodMonth: 12,
+      invoiceNumber: 'INV/001',
+      submittedDate: '2026-12-01',
+      dueDate: '2026-12-31',
+      amountNetto: '1000000.00',
+      billedProgressPct: '10.0000',
+      status: 'DIAJUKAN',
+    };
+
+    expect(() =>
+      assertFieldPermissions(SystemRole.ADMIN, 'ContractBilling', payload, 'CREATE'),
+    ).not.toThrow();
+    expect(() =>
+      assertFieldPermissions(SystemRole.KEUANGAN, 'ContractBilling', payload, 'CREATE'),
+    ).not.toThrow();
+  });
+
+  it('ADMIN dan PURCHASING boleh mengisi nominal termin pembayaran PO', () => {
+    const payload = { label: 'DP', sortOrder: 0, amount: '2000000.00' };
+
+    expect(() =>
+      assertFieldPermissions(SystemRole.ADMIN, 'PoPaymentTerm', payload, 'CREATE'),
+    ).not.toThrow();
+    expect(() =>
+      assertFieldPermissions(SystemRole.PURCHASING, 'PoPaymentTerm', payload, 'CREATE'),
+    ).not.toThrow();
+  });
+
+  it('CashOutSchedule tetap menolak amount dan dueDate meski bukan lagi field sistem global', () => {
+    expect(() =>
+      assertFieldPermissions(SystemRole.ADMIN, 'CashOutSchedule', { amount: '1.00' }, 'UPDATE'),
+    ).toThrow(ForbiddenError);
+    expect(() =>
+      assertFieldPermissions(
+        SystemRole.ADMIN,
+        'CashOutSchedule',
+        { dueDate: '2026-01-01' },
+        'UPDATE',
+      ),
+    ).toThrow(ForbiddenError);
+  });
+
   it('field tak dikenal ditolak', () => {
     const error = expectForbidden(() =>
       assertFieldPermissions(SystemRole.ADMIN, 'Project', { fooBar: 1 }, 'UPDATE'),
@@ -192,7 +270,7 @@ describe('RBAC field-level: matriks 5 role', () => {
   it('melaporkan seluruh field pelanggar sekaligus', () => {
     const error = expectForbidden(() =>
       assertFieldPermissions(
-        SystemRole.LAPANGAN,
+        SystemRole.PIC_PROYEK,
         'PurchaseOrderItem',
         { poValue: '1.00', brand: 'X', mosTargetDate: '2026-08-01' },
         'UPDATE',
@@ -206,15 +284,16 @@ describe('RBAC field-level: matriks 5 role', () => {
   });
 
   it('helper canWriteField/pickAllowedFields konsisten dengan matriks', () => {
-    expect(canWriteField(SystemRole.LAPANGAN, 'PurchaseOrderItem', 'mosTargetDate')).toBe(true);
-    expect(canWriteField(SystemRole.LAPANGAN, 'PurchaseOrderItem', 'poValue')).toBe(false);
+    expect(canWriteField(SystemRole.PIC_PROYEK, 'PurchaseOrderItem', 'mosTargetDate')).toBe(true);
+    expect(canWriteField(SystemRole.PIC_PROYEK, 'PurchaseOrderItem', 'poValue')).toBe(false);
+    expect(canWriteField(SystemRole.PM_PROYEK, 'PurchaseOrderItem', 'mosTargetDate')).toBe(true);
     expect(canPerformAction(SystemRole.KEUANGAN, 'PeriodSnapshot', 'CREATE')).toBe(true);
     expect(canPerformAction(SystemRole.KEUANGAN, 'PeriodSnapshot', 'DELETE')).toBe(false);
     expect(canPerformAction(SystemRole.KEUANGAN, 'PeriodSnapshot', 'UPDATE')).toBe(false);
     expect(canPerformAction(SystemRole.DIREKSI, 'Project', 'UPDATE')).toBe(false);
 
     expect(
-      pickAllowedFields(SystemRole.LAPANGAN, 'PurchaseOrderItem', {
+      pickAllowedFields(SystemRole.PIC_PROYEK, 'PurchaseOrderItem', {
         mosTargetDate: '2026-08-01',
         poValue: '1.00',
       }),

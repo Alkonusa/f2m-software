@@ -159,6 +159,9 @@ dan mutasi tercatat di `ActivityLog`.
 
 - Entity `PoPaymentTerm`: baca untuk role yang punya akses proyek;
   tulis (`replacePoPaymentTerms`) hanya `ADMIN` dan `PURCHASING`.
+  `amount` adalah field sah entity ini (bukan `SYSTEM_MANAGED_FIELDS` global),
+  sehingga termin berbasis nominal dapat disimpan; `CashOutSchedule` tetap
+  menolak `amount` karena hanya mengizinkan `isPaid`.
 - Transisi status/pembayaran (`transitionPaymentTerm`) hanya `ADMIN` dan
   `KEUANGAN` pada proyek yang ditugaskan (`ProjectMember`); role lain mendapat
   `403 Forbidden`.
@@ -187,15 +190,32 @@ dan mutasi tercatat di `ActivityLog`.
   terintegrasi di `purchase-order-dialog.tsx` untuk PO yang sudah tersimpan
   (khusus `ADMIN`/`PURCHASING`): tambah/hapus baris, pilih dasar persentase atau
   nominal, tanggal rencana, metode, catatan, **Simpan Termin**, dan **Hapus
-  Semua Termin** (konfirmasi, kembali ke jadwal MOS). Status pembayaran/giro
-  dikelola KEUANGAN/ADMIN di halaman Semua PO.
+  Semua Termin** (konfirmasi, kembali ke jadwal MOS). Saat termin diaktifkan,
+  baris DP diisi `dpPercentage` dan sisanya, dengan tanggal prefill dari MOS
+  (`dpDueDate` → `settlementDueDate`). Kontrol **Bagi sisa menjadi N termin**
+  (2–10) + **Bagi Rata** membagi sisa merata (pembulatan ke termin terakhir) dan
+  menginterpolasi tanggal per bulan dari MOS; semua tanggal tetap bisa diedit.
+  Status pembayaran/giro dikelola KEUANGAN/ADMIN di halaman Semua PO.
 - **Tab Pengadaan** (`procurement-tab.tsx`) menampilkan badge jumlah termin
-  fleksibel per PO.
+  fleksibel per PO dan hirarki **PO → baris termin** (chevron buka/tutup,
+  default terbuka). Baris termin memuat label, persentase, nominal, rencana
+  bayar, metode, status, giro, tanggal bayar, dan catatan (`po-tree.tsx`:
+  `flattenPoTermRows`, `PoTermToggleCell`).
+- **Split PO hierarkis dihapus (2026-12-19):** termin fleksibel adalah
+  mekanisme utama untuk pembayaran bertahap; kolom `parentId`/`splitOrder`,
+  service, API `/split` per PO, dialog, dan badge PO induk/turunan dihapus.
+  Endpoint split level item anggaran (`POST /api/projects/[id]/procurement/split`)
+  tetap tersedia di backend karena merupakan mekanisme berbeda (1 PB → banyak
+  PO sejajar).
 - **Tab Cash Flow** (`cash-flow-tab.tsx`) menampilkan baris termin dengan
-  label/metode/status, dan **tidak** memanggil `set-paid` legacy untuk baris
-  termin (`termId`); status termin dikelola lewat halaman Semua PO. Baris
-  `CashOutSchedule` legacy tetap memakai tombol **Tandai Lunas** seperti
-  sebelumnya.
+  label/metode/status serta tombol aksi pembayaran untuk `ADMIN`/`KEUANGAN`
+  (**Bayar Termin**, **Serahkan Giro**, **Cairkan Giro**, **Batalkan Status
+  Pembayaran**) melalui dialog bersama `FinancePoActionDialog`
+  (`PATCH /api/finance/po/terms/[termId]`). Baris termin **tidak** memanggil
+  `set-paid` legacy (`termId`); baris `CashOutSchedule` legacy tetap memakai
+  tombol **Tandai Lunas** seperti sebelumnya. Termin terkunci Snapshot tidak
+  menampilkan aksi. DTO periode memuat `giroNumber`/`giroDueDate` agar dialog
+  memiliki konteks giro.
 
 ## Pengujian
 

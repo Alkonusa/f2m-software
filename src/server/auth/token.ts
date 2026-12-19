@@ -22,7 +22,14 @@ export interface SessionUserInput {
   role: SystemRole;
 }
 
-const SYSTEM_ROLES: readonly SystemRole[] = ['ADMIN', 'DIREKSI', 'LAPANGAN', 'PURCHASING', 'KEUANGAN'];
+const SYSTEM_ROLES: readonly SystemRole[] = [
+  'ADMIN',
+  'DIREKSI',
+  'PIC_PROYEK',
+  'PM_PROYEK',
+  'PURCHASING',
+  'KEUANGAN',
+];
 
 export function resolveSessionTtlSeconds(): number {
   const raw = process.env.AUTH_SESSION_TTL_HOURS?.trim();

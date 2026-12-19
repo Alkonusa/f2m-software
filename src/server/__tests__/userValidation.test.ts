@@ -50,7 +50,7 @@ describe('Validasi form anggota', () => {
         name: 'Budi Santoso',
         username: 'budi',
         password: 'pendek',
-        role: 'LAPANGAN',
+        role: 'PIC_PROYEK',
       }),
     ).toThrow();
   });

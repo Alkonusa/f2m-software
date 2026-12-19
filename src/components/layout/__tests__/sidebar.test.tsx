@@ -73,8 +73,8 @@ describe('Sidebar', () => {
     },
   );
 
-  it('LAPANGAN tidak melihat grup Finance maupun menu admin', () => {
-    render(<Sidebar user={makeUser('LAPANGAN')} />);
+  it('PIC/PM Proyek tidak melihat grup Finance maupun menu admin', () => {
+    render(<Sidebar user={makeUser('PIC_PROYEK')} />);
 
     expect(screen.queryByText('Finance')).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Semua PO' })).not.toBeInTheDocument();

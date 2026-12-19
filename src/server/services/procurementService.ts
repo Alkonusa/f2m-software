@@ -500,7 +500,10 @@ async function loadPurchaseOrder(
 ): Promise<{ po: PurchaseOrderWithSchedules; budget: BudgetItemWithOrders }> {
   const po = await client.purchaseOrderItem.findFirst({
     where: { id: purchaseOrderItemId, budgetItem: { projectId } },
-    include: { cashOutSchedules: true, paymentTerms: true },
+    include: {
+      cashOutSchedules: true,
+      paymentTerms: true,
+    },
   });
 
   if (!po) {
@@ -552,7 +555,9 @@ async function upsertPurchaseOrderInTransaction(
     where: budgetWhere,
     include: {
       division: true,
-      purchaseOrders: { include: { cashOutSchedules: true, paymentTerms: true } },
+      purchaseOrders: {
+        include: { cashOutSchedules: true, paymentTerms: true },
+      },
     },
   });
 
@@ -668,7 +673,10 @@ async function upsertPurchaseOrderInTransaction(
     purchaseOrderItemId = updated.id;
   } else {
     const created = await tx.purchaseOrderItem.create({
-      data: { ...poData, budgetItemId: budget.id },
+      data: {
+        ...poData,
+        budgetItemId: budget.id,
+      },
     });
     purchaseOrderItemId = created.id;
   }
@@ -749,12 +757,13 @@ export async function upsertPurchaseOrderItem(
   projectId: string,
   input: PurchaseOrderUpsertInput,
 ): Promise<UpsertPurchaseOrderResult> {
-  // LAPANGAN diizinkan masuk lewat field-level guard (hanya `mosTargetDate`),
-  // sedangkan PURCHASING/ADMIN mengelola seluruh atribut pengadaan.
+  // Tim lapangan (PIC/PM Proyek) diizinkan masuk lewat field-level guard
+  // (hanya `mosTargetDate`), sedangkan PURCHASING/ADMIN mengelola seluruh
+  // atribut pengadaan.
   const access = await authorizeProjectAccess(
     userId,
     projectId,
-    ["ADMIN", "PURCHASING", "LAPANGAN"],
+    ["ADMIN", "PURCHASING", "PIC_PROYEK", "PM_PROYEK"],
     { mode: "write" },
   );
   const parsed = purchaseOrderUpsertSchema.parse(input);
@@ -915,8 +924,15 @@ export async function deletePurchaseOrderItem(
 
   if (po.cashOutSchedules.some((schedule) => isScheduleLocked(schedule, closedPeriodKeys))) {
     throw new ConflictError(LOCKED_PERIOD_MESSAGE, {
-      purchaseOrderItemId,
+      purchaseOrderItemId: po.id,
     });
+  }
+
+  if (po.paymentTerms.some((term) => term.status !== "BELUM_BAYAR")) {
+    throw new ConflictError(
+      "PO ini memiliki termin yang sudah diproses pembayarannya sehingga tidak dapat dihapus.",
+      { purchaseOrderItemId: po.id },
+    );
   }
 
   await withTransaction(async (tx) => {
@@ -1406,6 +1422,16 @@ export async function regenerateProjectCashOut(
     const closedPeriodKeys = await getClosedPeriodKeys(projectId, tx);
 
     for (const order of orders) {
+      // PO induk dengan sisa nilai 0 (seluruhnya sudah dipecah) tidak punya cash out.
+      if (new Decimal(order.poValue.toString()).isZero()) {
+        if (order.cashOutSchedules.length > 0) {
+          await tx.cashOutSchedule.deleteMany({
+            where: { purchaseOrderItemId: order.id },
+          });
+        }
+        continue;
+      }
+
       const plan = buildDistributionPlan({
         poValue: order.poValue.toString(),
         dpPercentage: order.dpPercentage.toString(),

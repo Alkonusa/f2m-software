@@ -109,12 +109,12 @@ async function main(): Promise<void> {
     name: 'Pengguna Verifikasi',
     username: `  ${TEST_USERNAME.toUpperCase()} `,
     password: TEST_PASSWORD,
-    role: 'LAPANGAN',
+    role: 'PIC_PROYEK',
   });
 
   record(
     'Tambah anggota (username dinormalisasi)',
-    created.username === TEST_USERNAME && created.role === 'LAPANGAN' && created.isActive,
+    created.username === TEST_USERNAME && created.role === 'PIC_PROYEK' && created.isActive,
     `${created.username} • ${created.role} • aktif=${created.isActive}`,
   );
 

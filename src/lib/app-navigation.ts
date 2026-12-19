@@ -22,7 +22,8 @@ export interface NavGroup {
 const ALL_ROLES: readonly Role[] = [
   'ADMIN',
   'DIREKSI',
-  'LAPANGAN',
+  'PIC_PROYEK',
+  'PM_PROYEK',
   'PURCHASING',
   'KEUANGAN',
 ];

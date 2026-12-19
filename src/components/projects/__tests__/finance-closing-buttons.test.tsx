@@ -45,6 +45,8 @@ vi.mock('@/lib/api', async (importOriginal) => {
   };
 });
 
+import type { CashFlowItemPeriodDTO } from '@/lib/dto';
+
 import { CashFlowTab } from '../cash-flow-tab';
 import { ClosingTab } from '../closing-tab';
 import { ToastProvider } from '@/components/ui/toast';
@@ -355,6 +357,107 @@ describe('CashFlowTab', () => {
     await user.click(screen.getByRole('button', { name: 'Simpan Progres' }));
     expect(notify).toHaveBeenCalledWith('danger', 'Isi minimal satu bulan progres sebelum menyimpan.');
     expect(apiRequestMock).not.toHaveBeenCalled();
+  });
+
+  function makeTermCashFlow(
+    status: 'BELUM_BAYAR' | 'GIRO_BEREDAR' | 'LUNAS' = 'BELUM_BAYAR',
+    overrides: Partial<CashFlowItemPeriodDTO> = {},
+  ) {
+    const flow = makeCashFlow();
+    flow.items[0].periods = [
+      {
+        scheduleId: 'term-1',
+        paymentType: 'DP',
+        termId: 'term-1',
+        label: 'DP',
+        paymentMethod: status === 'GIRO_BEREDAR' ? 'GIRO' : 'TRANSFER',
+        termStatus: status,
+        giroNumber: status === 'GIRO_BEREDAR' ? 'BG-001' : null,
+        giroDueDate: status === 'GIRO_BEREDAR' ? '2026-03-31' : null,
+        dueDate: '2026-01-31',
+        periodYear: 2026,
+        periodMonth: 1,
+        amount: '2000000.00',
+        isPaid: status === 'LUNAS',
+        paidAt: null,
+        isLocked: false,
+        isClosedPeriod: false,
+        ...overrides,
+      },
+    ];
+    return flow;
+  }
+
+  it('ADMIN bisa menandai termin lunas lewat dialog aksi di tab Cash Flow', async () => {
+    const user = userEvent.setup();
+    apiRequestMock.mockResolvedValue(undefined);
+    render(
+      <ToastProvider>
+        <CashFlowTab
+          project={makeProject()}
+          cashFlow={makeTermCashFlow()}
+          effectiveRole="ADMIN"
+          notify={vi.fn()}
+        />
+      </ToastProvider>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Bayar Termin' }));
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText(/Aksi Termin — DP/)).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Bayar Termin' }));
+
+    await waitFor(() =>
+      expect(apiRequestMock).toHaveBeenCalledWith('/api/finance/po/terms/term-1', {
+        method: 'PATCH',
+        body: JSON.stringify({ action: 'bayar', paymentMethod: 'TRANSFER' }),
+      }),
+    );
+    expect(routerMock.refresh).toHaveBeenCalled();
+  });
+
+  it('termin GIRO_BEREDAR menampilkan aksi Cairkan Giro', () => {
+    render(
+      <CashFlowTab
+        project={makeProject()}
+        cashFlow={makeTermCashFlow('GIRO_BEREDAR')}
+        effectiveRole="ADMIN"
+        notify={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Cairkan Giro' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Batalkan Status Pembayaran' })).toBeInTheDocument();
+  });
+
+  it('termin terkunci Snapshot tidak menampilkan aksi pembayaran', () => {
+    render(
+      <CashFlowTab
+        project={makeProject()}
+        cashFlow={makeTermCashFlow('BELUM_BAYAR', { isLocked: true })}
+        effectiveRole="ADMIN"
+        notify={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: 'Bayar Termin' })).not.toBeInTheDocument();
+    expect(screen.getByText('Terkunci')).toBeInTheDocument();
+  });
+
+  it('role di luar ADMIN/KEUANGAN hanya melihat status termin', () => {
+    render(
+      <CashFlowTab
+        project={makeProject()}
+        cashFlow={makeTermCashFlow()}
+        effectiveRole="PURCHASING"
+        notify={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: 'Bayar Termin' })).not.toBeInTheDocument();
+    expect(screen.getByText('Hanya lihat')).toBeInTheDocument();
   });
 });
 

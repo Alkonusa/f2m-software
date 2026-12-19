@@ -1,4 +1,4 @@
-import type Decimal from 'decimal.js';
+import Decimal from 'decimal.js';
 
 import {
   assertPercentageRange,
@@ -323,3 +323,4 @@ export function aggregateSplitPoGroups(rows: readonly SplitPoRow[]): SplitPoAggr
     },
   };
 }
+

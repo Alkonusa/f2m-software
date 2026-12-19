@@ -40,7 +40,14 @@ import { AppShell } from '../app-shell';
 import type { AuthUser } from '@/server/auth';
 import type { Role } from '@/lib/roles';
 
-const ROLES: Role[] = ['ADMIN', 'DIREKSI', 'LAPANGAN', 'PURCHASING', 'KEUANGAN'];
+const ROLES: Role[] = [
+  'ADMIN',
+  'DIREKSI',
+  'PIC_PROYEK',
+  'PM_PROYEK',
+  'PURCHASING',
+  'KEUANGAN',
+];
 
 function makeUser(role: Role): AuthUser {
   return {

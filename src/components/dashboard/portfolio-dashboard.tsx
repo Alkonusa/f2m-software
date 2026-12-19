@@ -89,7 +89,7 @@ export function PortfolioDashboard({
         <KpiCard
           label="Total Komitmen PO"
           value={formatCurrency(totals.totalPoValue)}
-          hint="Termasuk PO forecast & Split PO"
+          hint="Termasuk PO forecast & multi-PO"
           tone="info"
           icon={<BadgeCheck className="size-4" />}
         />

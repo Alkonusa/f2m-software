@@ -5,6 +5,15 @@ import { ArrowLeftRight, Check, Lock, Save, TriangleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, type ReactNode } from "react";
 
+import {
+  FinancePoActionDialog,
+  TERM_ACTION_LABELS,
+  availableTermActions,
+  toTermActionTarget,
+  type TermAction,
+  type TermActionCandidate,
+  type TermActionTarget,
+} from "@/components/finance/finance-po-action-dialog";
 import { Alert, EmptyState } from "@/components/ui/alert";
 import { Badge, PoStatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -288,6 +297,11 @@ export function CashFlowTab({
     string | null
   >(null);
   const [pendingSchedule, setPendingSchedule] = useState<string | null>(null);
+  const [termAction, setTermAction] = useState<{
+    open: boolean;
+    term: TermActionTarget | null;
+    action?: TermAction;
+  }>({ open: false, term: null });
 
   const setProgressValue = (contractId: string, key: string, value: string) => {
     setProgress((current) => ({
@@ -1343,7 +1357,33 @@ export function CashFlowTab({
                         </tr>
                       </thead>
                       <tbody>
-                        {item.periods.map((period) => (
+                        {item.periods.map((period) => {
+                          const termCandidate: TermActionCandidate | null = period.termId
+                            ? {
+                                termId: period.termId,
+                                label: period.label ?? "Termin",
+                                status:
+                                  period.termStatus ??
+                                  (period.isPaid ? "LUNAS" : "BELUM_BAYAR"),
+                                amount: period.amount,
+                                paymentMethod: period.paymentMethod ?? null,
+                                poNumber: item.poNumber,
+                                projectCode: project.code,
+                                projectName: project.name,
+                                giroNumber: period.giroNumber ?? null,
+                                giroDueDate: period.giroDueDate ?? null,
+                                effectiveDate: period.dueDate,
+                                source: "TERM",
+                              }
+                            : null;
+                          const termTarget = termCandidate
+                            ? toTermActionTarget(termCandidate)
+                            : null;
+                          const termActions = termTarget
+                            ? availableTermActions(termTarget)
+                            : [];
+
+                          return (
                           <tr
                             key={period.scheduleId}
                             className="border-b border-slate-100 last:border-0 odd:bg-white even:bg-slate-50/60"
@@ -1427,9 +1467,49 @@ export function CashFlowTab({
                                       </Badge>
                                     ) : null}
                                   </span>
-                                  <span className="text-xs text-slate-500">
-                                    Kelola aksi termin di menu Semua PO
-                                  </span>
+                                  {period.isLocked ? null : canManageFinance &&
+                                    termTarget &&
+                                    termActions.length > 0 ? (
+                                    <div className="flex flex-wrap items-center justify-end gap-1">
+                                      {termActions.map((action) => (
+                                        <Button
+                                          key={action}
+                                          type="button"
+                                          size="sm"
+                                          variant={
+                                            action === "batalkan"
+                                              ? "ghost"
+                                              : action === "bayar"
+                                                ? "primary"
+                                                : "outline"
+                                          }
+                                          className={
+                                            action === "batalkan"
+                                              ? "text-rose-700 hover:bg-rose-50"
+                                              : undefined
+                                          }
+                                          onClick={() =>
+                                            termTarget &&
+                                            setTermAction({
+                                              open: true,
+                                              term: termTarget,
+                                              action,
+                                            })
+                                          }
+                                        >
+                                          {TERM_ACTION_LABELS[action]}
+                                        </Button>
+                                      ))}
+                                    </div>
+                                  ) : canManageFinance ? (
+                                    <span className="text-xs text-slate-500">
+                                      Tidak ada aksi tersedia
+                                    </span>
+                                  ) : (
+                                    <span className="text-xs text-slate-500">
+                                      Hanya lihat
+                                    </span>
+                                  )}
                                 </div>
                               ) : period.isLocked ? (
                                 <span className="inline-flex flex-wrap items-center justify-end gap-1.5">
@@ -1478,7 +1558,8 @@ export function CashFlowTab({
                               )}
                             </td>
                           </tr>
-                        ))}
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -1488,6 +1569,16 @@ export function CashFlowTab({
           )}
         </CardBody>
       </Card>
+
+      {termAction.open ? (
+        <FinancePoActionDialog
+          open
+          term={termAction.term}
+          initialAction={termAction.action}
+          onClose={() => setTermAction({ open: false, term: null })}
+          onSuccess={() => router.refresh()}
+        />
+      ) : null}
     </div>
   );
 }

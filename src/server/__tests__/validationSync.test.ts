@@ -41,7 +41,7 @@ describe('Sinkronisasi validation ↔ service', () => {
     expect(parsed.retentionPercentage).toBeUndefined();
   });
 
-  it('menerima PATCH PO hanya dengan id + mosTargetDate (kasus role LAPANGAN)', () => {
+  it('menerima PATCH PO hanya dengan id + mosTargetDate (kasus role PIC/PM Proyek)', () => {
     const parsed = purchaseOrderUpsertSchema.parse({
       id: 'po-1',
       mosTargetDate: '2026-03-01',

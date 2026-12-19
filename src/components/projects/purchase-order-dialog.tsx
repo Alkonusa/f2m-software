@@ -12,22 +12,9 @@ import { apiRequest, errorMessage, fieldErrorMessage } from "@/lib/api";
 import type { ProcurementBudgetItemDTO } from "@/lib/dto";
 import { formatDate } from "@/lib/format";
 import { PoPaymentTermsEditor } from "./po-payment-terms-editor";
+import { sanitizeDecimalInput } from "@/lib/decimal-input";
 
 type PurchaseOrderRow = ProcurementBudgetItemDTO["purchaseOrders"][number];
-
-function sanitizeDecimalInput(raw: string): string {
-  const trimmed = raw.trim().replace(/\s+/g, "");
-  if (!trimmed) return "";
-  // Hapus pemisah ribuan titik jika format ribuan Indonesia (misal 15.000.000 -> 15000000)
-  // dan ubah koma desimal menjadi titik (misal 20,5 -> 20.5)
-  if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(trimmed)) {
-    return trimmed.replace(/\./g, "").replace(",", ".");
-  }
-  if (/^\d+,\d+$/.test(trimmed)) {
-    return trimmed.replace(",", ".");
-  }
-  return trimmed.replace(/,/g, "");
-}
 
 export function PurchaseOrderDialog({
   open,
@@ -213,7 +200,7 @@ export function PurchaseOrderDialog({
       title={title}
       description={
         detailsOnly
-          ? "Role LAPANGAN hanya diizinkan mengubah tanggal target MOS."
+          ? "Role PIC/PM Proyek hanya diizinkan mengubah tanggal target MOS."
           : "Milestone dan jadwal cash out dihitung otomatis saat target MOS disimpan. Setelah PO tersimpan, termin pembayaran fleksibel dapat diatur pada bagian Termin Pembayaran."
       }
     >
@@ -338,7 +325,7 @@ export function PurchaseOrderDialog({
             hint={
               canEditMos
                 ? "Menentukan 5 milestone backward scheduling."
-                : "Hanya role LAPANGAN/ADMIN yang dapat mengubah tanggal ini."
+                : "Hanya role PIC/PM Proyek atau ADMIN yang dapat mengubah tanggal ini."
             }
             error={fieldErrorMessage(error, "mosTargetDate")}
           >

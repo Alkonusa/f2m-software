@@ -48,7 +48,8 @@ interface DemoUser {
 const DEMO_USERS: readonly DemoUser[] = [
   { username: 'admin', email: 'admin@f2m.co.id', name: 'Administrator Sistem', role: 'ADMIN' },
   { username: 'direksi', email: 'direksi@f2m.co.id', name: 'Direksi F2M', role: 'DIREKSI' },
-  { username: 'lapangan', email: 'lapangan@f2m.co.id', name: 'Petugas Lapangan', role: 'LAPANGAN' },
+  { username: 'pic', email: 'pic@f2m.co.id', name: 'PIC Proyek', role: 'PIC_PROYEK' },
+  { username: 'pm', email: 'pm@f2m.co.id', name: 'PM Proyek', role: 'PM_PROYEK' },
   { username: 'purchasing', email: 'purchasing@f2m.co.id', name: 'Staf Purchasing', role: 'PURCHASING' },
   { username: 'keuangan', email: 'keuangan@f2m.co.id', name: 'Staf Keuangan', role: 'KEUANGAN' },
 ];

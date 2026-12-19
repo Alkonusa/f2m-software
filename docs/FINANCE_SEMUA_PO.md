@@ -33,12 +33,12 @@ URL lama **tidak berubah**: `/`, `/projects/[id]`, `/admin/users`,
 
 ### Matriks akses menu
 
-| Menu | ADMIN | DIREKSI | LAPANGAN | PURCHASING | KEUANGAN |
-| --- | --- | --- | --- | --- | --- |
-| Portfolio Eksekutif (`/`) | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Kelola Anggota (`/admin/users`) | ✅ | – | – | – | – |
-| Activity Log (`/admin/activity-logs`) | ✅ | – | – | – | – |
-| Semua PO (`/finance/po`) | ✅ | ✅ | – | ✅ | ✅ |
+| Menu | ADMIN | DIREKSI | PIC_PROYEK | PM_PROYEK | PURCHASING | KEUANGAN |
+| --- | --- | --- | --- | --- | --- | --- |
+| Portfolio Eksekutif (`/`) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Kelola Anggota (`/admin/users`) | ✅ | – | – | – | – | – |
+| Activity Log (`/admin/activity-logs`) | ✅ | – | – | – | – | – |
+| Semua PO (`/finance/po`) | ✅ | ✅ | – | – | ✅ | ✅ |
 
 Penyembunyian menu **bukan** pengaman tunggal: halaman dan API menolak role di
 luar daftar tersebut (`403 Forbidden`).

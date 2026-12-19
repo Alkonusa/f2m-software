@@ -20,7 +20,8 @@ datasource db {
 enum SystemRole {
   ADMIN
   DIREKSI
-  LAPANGAN
+  PIC_PROYEK
+  PM_PROYEK
   PURCHASING
   KEUANGAN
 }
@@ -86,7 +87,7 @@ model User {
   email        String?    @unique
   name         String
   passwordHash String
-  role         SystemRole @default(LAPANGAN)
+  role         SystemRole @default(PIC_PROYEK)
   isActive     Boolean    @default(true)
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt

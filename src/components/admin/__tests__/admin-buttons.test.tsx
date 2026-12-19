@@ -150,21 +150,21 @@ describe('UserManagement & UserDialog', () => {
     const user = userEvent.setup();
     renderUserManagement();
 
-    await user.click(within(rowFor('lapangan')).getByRole('button', { name: 'Edit' }));
+    await user.click(within(rowFor('pic')).getByRole('button', { name: 'Edit' }));
     const dialog = screen.getByRole('dialog');
     expect(dialog).toHaveTextContent('Ubah Anggota');
 
     fireEvent.change(within(dialog).getByLabelText(/Nama Lengkap/i), {
-      target: { value: 'Petugas Lapangan Baru' },
+      target: { value: 'PIC Proyek Baru' },
     });
     await user.click(within(dialog).getByRole('button', { name: 'Simpan Perubahan' }));
 
-    expect(apiRequestMock).toHaveBeenCalledWith('/api/admin/users/user-lapangan', {
+    expect(apiRequestMock).toHaveBeenCalledWith('/api/admin/users/user-pic', {
       method: 'PATCH',
       body: JSON.stringify({
-        name: 'Petugas Lapangan Baru',
-        username: 'lapangan',
-        role: 'LAPANGAN',
+        name: 'PIC Proyek Baru',
+        username: 'pic',
+        role: 'PIC_PROYEK',
         isActive: true,
       }),
     });
@@ -183,13 +183,13 @@ describe('UserManagement & UserDialog', () => {
     const user = userEvent.setup();
     renderUserManagement();
 
-    const toggle = within(rowFor('lapangan')).getByRole('button', { name: 'Nonaktifkan' });
+    const toggle = within(rowFor('pic')).getByRole('button', { name: 'Nonaktifkan' });
     expect(toggle).toHaveAttribute('type', 'button');
     await user.click(toggle);
 
     expect(toggle).toBeDisabled();
     expect(toggle).toHaveAttribute('aria-busy', 'true');
-    expect(apiRequestMock).toHaveBeenCalledWith('/api/admin/users/user-lapangan', {
+    expect(apiRequestMock).toHaveBeenCalledWith('/api/admin/users/user-pic', {
       method: 'PATCH',
       body: JSON.stringify({ isActive: false }),
     });
@@ -200,7 +200,7 @@ describe('UserManagement & UserDialog', () => {
         'Admin terakhir tidak dapat dinonaktifkan.',
       );
     });
-    const restored = within(rowFor('lapangan')).getByRole('button', { name: 'Nonaktifkan' });
+    const restored = within(rowFor('pic')).getByRole('button', { name: 'Nonaktifkan' });
     expect(restored).toBeEnabled();
     expect(restored).not.toHaveAttribute('aria-busy');
     expect(routerMock.refresh).not.toHaveBeenCalled();
@@ -212,14 +212,14 @@ describe('UserManagement & UserDialog', () => {
     const user = userEvent.setup();
     renderUserManagement();
 
-    await user.click(within(rowFor('lapangan')).getByRole('button', { name: 'Nonaktifkan' }));
+    await user.click(within(rowFor('pic')).getByRole('button', { name: 'Nonaktifkan' }));
     pending.resolve(undefined);
 
     await waitFor(() => {
-      expect(screen.getAllByText('Akun "lapangan" dinonaktifkan.').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('Akun "pic" dinonaktifkan.').length).toBeGreaterThan(0);
     });
     expect(routerMock.refresh).toHaveBeenCalled();
-    expect(within(rowFor('lapangan')).getByRole('button', { name: 'Nonaktifkan' })).toBeEnabled();
+    expect(within(rowFor('pic')).getByRole('button', { name: 'Nonaktifkan' })).toBeEnabled();
   });
 
   it('tombol Reset Password meminta konfirmasi, menampilkan password sementara, dan bisa menyalin', async () => {
@@ -234,21 +234,21 @@ describe('UserManagement & UserDialog', () => {
     });
     renderUserManagement();
 
-    const reset = within(rowFor('lapangan')).getByRole('button', { name: 'Reset Password' });
+    const reset = within(rowFor('pic')).getByRole('button', { name: 'Reset Password' });
     expect(reset).toHaveAttribute('type', 'button');
     await user.click(reset);
     expect(reset).toBeDisabled();
     expect(reset).toHaveAttribute('aria-busy', 'true');
     expect(confirmSpy).toHaveBeenCalledWith(
-      expect.stringContaining('Reset password akun "lapangan"'),
+      expect.stringContaining('Reset password akun "pic"'),
     );
     expect(apiRequestMock).toHaveBeenCalledWith(
-      '/api/admin/users/user-lapangan/reset-password',
+      '/api/admin/users/user-pic/reset-password',
       { method: 'POST' },
     );
 
     pending.resolve({
-      user: { username: 'lapangan' },
+      user: { username: 'pic' },
       temporaryPassword: 'TempPass123!',
     });
 
@@ -256,7 +256,7 @@ describe('UserManagement & UserDialog', () => {
       expect(screen.getByRole('dialog')).toHaveTextContent('Password Sementara');
     });
     expect(screen.getByText('TempPass123!')).toBeInTheDocument();
-    expect(within(rowFor('lapangan')).getByRole('button', { name: 'Reset Password' })).toBeEnabled();
+    expect(within(rowFor('pic')).getByRole('button', { name: 'Reset Password' })).toBeEnabled();
 
     const copy = screen.getByRole('button', { name: 'Salin Password' });
     expect(copy).toHaveAttribute('type', 'button');
@@ -277,7 +277,7 @@ describe('UserManagement & UserDialog', () => {
     const user = userEvent.setup();
     renderUserManagement();
 
-    await user.click(within(rowFor('lapangan')).getByRole('button', { name: 'Reset Password' }));
+    await user.click(within(rowFor('pic')).getByRole('button', { name: 'Reset Password' }));
     expect(confirmSpy).toHaveBeenCalled();
     expect(apiRequestMock).not.toHaveBeenCalled();
     confirmSpy.mockRestore();
@@ -285,13 +285,13 @@ describe('UserManagement & UserDialog', () => {
     const confirmAgain = vi.spyOn(window, 'confirm').mockReturnValue(true);
     const pending = deferred<unknown>();
     apiRequestMock.mockReturnValue(pending.promise);
-    await user.click(within(rowFor('lapangan')).getByRole('button', { name: 'Reset Password' }));
+    await user.click(within(rowFor('pic')).getByRole('button', { name: 'Reset Password' }));
     pending.reject(new apiErrorClass('Akses ditolak.', 403, 'FORBIDDEN'));
 
     await waitFor(() => {
       expect(screen.getAllByRole('alert')[0]).toHaveTextContent('Akses ditolak.');
     });
-    expect(within(rowFor('lapangan')).getByRole('button', { name: 'Reset Password' })).toBeEnabled();
+    expect(within(rowFor('pic')).getByRole('button', { name: 'Reset Password' })).toBeEnabled();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     confirmAgain.mockRestore();
   });
@@ -307,7 +307,7 @@ describe('TemporaryPasswordDialog', () => {
     render(
       <TemporaryPasswordDialog
         open
-        username="lapangan"
+        username="pic"
         temporaryPassword="TempPass123!"
         onClose={vi.fn()}
       />,

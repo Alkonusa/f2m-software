@@ -55,7 +55,7 @@ const TABS: Array<{ key: TabKey; step: number; label: string; caption: string }>
     key: 'procurement',
     step: 2,
     label: 'Schedule MOS & Pengadaan',
-    caption: 'Divisi A–E, Split PO, milestone',
+    caption: 'Divisi A–E, termin PO, milestone',
   },
   {
     key: 'cashflow',
@@ -97,14 +97,14 @@ const TAB_HELPERS: Record<
       'Satu item anggaran (PB) boleh dipecah menjadi beberapa PO. Nilai PB tetap dihitung satu kali agar tidak terjadi double-counting.',
     steps: [
       'Buat item anggaran pada Divisi A–E yang sesuai.',
-      'Tambahkan PO atau gunakan Split PO untuk beberapa supplier.',
+      'Tambahkan PO dan atur termin pembayaran bila supplier menagih bertahap.',
       'Isi target MOS agar 5 milestone dan jadwal bayar terbentuk.',
     ],
   },
   cashflow: {
     title: 'Langkah 3 — Isi progres & verifikasi pembayaran',
     description:
-      'Cash In dihitung dari kenaikan progres kumulatif; Cash Out berasal dari jadwal DP dan pelunasan PO. Baris defisit ditandai merah.',
+      'Cash In dihitung dari kenaikan progres kumulatif; Cash Out berasal dari termin fleksibel PO atau jadwal DP/pelunasan MOS. Baris defisit ditandai merah.',
     steps: [
       'Isi persentase progres kumulatif setiap bulan.',
       'Tekan Simpan Progres pada kontrak yang sudah diisi.',

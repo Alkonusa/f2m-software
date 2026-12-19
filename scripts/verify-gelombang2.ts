@@ -27,7 +27,8 @@ async function main(): Promise<void> {
   const expectedUsers: Array<{ username: string; role: SystemRole }> = [
     { username: 'admin', role: 'ADMIN' },
     { username: 'direksi', role: 'DIREKSI' },
-    { username: 'lapangan', role: 'LAPANGAN' },
+    { username: 'pic', role: 'PIC_PROYEK' },
+    { username: 'pm', role: 'PM_PROYEK' },
     { username: 'purchasing', role: 'PURCHASING' },
     { username: 'keuangan', role: 'KEUANGAN' },
   ];

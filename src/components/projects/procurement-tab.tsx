@@ -8,7 +8,6 @@ import {
   FileSpreadsheet,
   Pencil,
   Plus,
-  Split,
   TriangleAlert,
   X,
 } from 'lucide-react';
@@ -21,13 +20,22 @@ import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { KpiCard } from '@/components/ui/kpi-card';
 import { apiRequest, errorMessage } from '@/lib/api';
-import type { ProcurementBudgetItemDTO, ProcurementMatrixDTO, ProjectDetailDTO } from '@/lib/dto';
+import type {
+  ProcurementBudgetItemDTO,
+  ProcurementMatrixDTO,
+  ProjectDetailDTO,
+  PurchaseOrderDTO,
+} from '@/lib/dto';
 import { formatCurrency, formatDate } from '@/lib/format';
-import type { Role } from '@/lib/roles';
+import {
+  PO_PAYMENT_METHOD_LABELS,
+  PO_PAYMENT_TERM_STATUS_LABELS,
+  type Role,
+} from '@/lib/roles';
 import type { NotifyFn } from './project-workspace';
 import { BudgetItemDialog } from './budget-item-dialog';
+import { flattenPoTermRows, PoTermToggleCell, type PoTermRow } from './po-tree';
 import { PurchaseOrderDialog } from './purchase-order-dialog';
-import { SplitPoDialog } from './split-po-dialog';
 
 const DIVISION_STYLES: Record<string, { bar: string; tile: string }> = {
   A: { bar: 'border-l-sky-500', tile: 'bg-sky-100 text-sky-900 ring-sky-300' },
@@ -55,7 +63,10 @@ export function ProcurementTab({
 }) {
   const router = useRouter();
   const canManage = effectiveRole === 'ADMIN' || effectiveRole === 'PURCHASING';
-  const canEditMos = effectiveRole === 'ADMIN' || effectiveRole === 'LAPANGAN';
+  const canEditMos =
+    effectiveRole === 'ADMIN' ||
+    effectiveRole === 'PIC_PROYEK' ||
+    effectiveRole === 'PM_PROYEK';
   const [budgetDialog, setBudgetDialog] = useState<{
     open: boolean;
     budgetItemId?: string;
@@ -66,16 +77,15 @@ export function ProcurementTab({
     budgetItemId?: string;
     poId?: string;
   }>({ open: false });
-  const [splitDialog, setSplitDialog] = useState<{ open: boolean; budgetItemId?: string }>({
-    open: false,
-  });
+  const [collapsedPoIds, setCollapsedPoIds] = useState<ReadonlySet<string>>(
+    () => new Set<string>(),
+  );
   const [deletingBudgetId, setDeletingBudgetId] = useState<string | null>(null);
   const [deletingPoId, setDeletingPoId] = useState<string | null>(null);
 
   const activeBudgetItem = procurement.items.find((item) => item.id === poDialog.budgetItemId);
   const editingBudgetItem = procurement.items.find((item) => item.id === budgetDialog.budgetItemId);
   const editingPo = activeBudgetItem?.purchaseOrders.find((order) => order.id === poDialog.poId);
-  const splitBudgetItem = procurement.items.find((item) => item.id === splitDialog.budgetItemId);
 
   const deleteBudgetItem = async (item: ProcurementBudgetItemDTO) => {
     if (deletingBudgetId) return;
@@ -104,16 +114,22 @@ export function ProcurementTab({
     }
   };
 
-  const deletePo = async (poId: string, label: string) => {
+  const deletePo = async (order: PurchaseOrderDTO) => {
     if (deletingPoId) return;
-    if (!window.confirm(`Hapus ${label} beserta jadwal pembayarannya?`)) {
+
+    const label = order.poNumber ?? 'PO tanpa nomor';
+    const message = `Hapus ${label} beserta seluruh termin/jadwal pembayarannya?`;
+
+    if (!window.confirm(message)) {
       return;
     }
 
-    setDeletingPoId(poId);
+    setDeletingPoId(order.id);
 
     try {
-      await apiRequest(`/api/projects/${project.id}/procurement/${poId}`, { method: 'DELETE' });
+      await apiRequest(`/api/projects/${project.id}/procurement/${order.id}`, {
+        method: 'DELETE',
+      });
       notify('success', 'Item PO dihapus.');
       router.refresh();
     } catch (error) {
@@ -127,6 +143,25 @@ export function ProcurementTab({
     division,
     items: procurement.items.filter((item) => item.divisionId === division.id),
   }));
+
+  const togglePoExpanded = (poId: string) => {
+    setCollapsedPoIds((current) => {
+      const next = new Set(current);
+      if (next.has(poId)) {
+        next.delete(poId);
+      } else {
+        next.add(poId);
+      }
+      return next;
+    });
+  };
+
+  // Semua PO terbuka secara default; yang ditutup pengguna disimpan di state.
+  const expandedPoIds: ReadonlySet<string> = new Set(
+    procurement.items
+      .flatMap((item) => item.purchaseOrders.map((order) => order.id))
+      .filter((id) => !collapsedPoIds.has(id)),
+  );
 
   const forecastCount = countForecast(procurement);
   const varianceNegative = Number(procurement.totals.totalVariance) < 0;
@@ -143,7 +178,7 @@ export function ProcurementTab({
         <KpiCard
           label="Total Komitmen PO"
           value={formatCurrency(procurement.totals.totalPoValue)}
-          hint={`${procurement.totals.poCount} item PO termasuk Split PO`}
+          hint={`${procurement.totals.poCount} item PO termasuk multi-PO`}
           tone="info"
           icon={<Banknote className="size-4" />}
         />
@@ -178,8 +213,8 @@ export function ProcurementTab({
           PO bernomor final
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <Badge tone="violet">SPLIT PO</Badge>
-          satu PB dipecah beberapa PO
+          <Badge tone="violet">TERMIN</Badge>
+          pembayaran PO dipecah per termin
         </span>
         <span className="inline-flex items-center gap-1.5">
           <Badge tone="neutral">Milestone</Badge>
@@ -266,7 +301,7 @@ export function ProcurementTab({
                 </p>
               ) : (
                 items.map((item) => {
-                  const split = item.purchaseOrders.length > 1;
+                  const multiPo = item.purchaseOrders.length > 1;
 
                   return (
                     <div key={item.id} className="overflow-hidden rounded-lg border border-slate-200">
@@ -293,8 +328,8 @@ export function ProcurementTab({
                                 Sisa anggaran
                               </Badge>
                             )}
-                            {split ? (
-                              <Badge tone="violet">SPLIT PO · {item.purchaseOrders.length} PO</Badge>
+                            {multiPo ? (
+                              <Badge tone="violet">MULTI-PO · {item.purchaseOrders.length} PO</Badge>
                             ) : null}
                           </div>
                           <p className="mt-1 text-sm text-slate-700">
@@ -323,14 +358,6 @@ export function ProcurementTab({
                                 leadingIcon={<Plus aria-hidden className="size-4" />}
                               >
                                 Tambah PO
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => setSplitDialog({ open: true, budgetItemId: item.id })}
-                                leadingIcon={<Split aria-hidden className="size-4" />}
-                              >
-                                Split PO
                               </Button>
                               <Button
                                 size="sm"
@@ -382,34 +409,45 @@ export function ProcurementTab({
                               </tr>
                             </thead>
                             <tbody>
-                              {item.purchaseOrders.map((order, index) => (
+                              {flattenPoTermRows(item.purchaseOrders, expandedPoIds).map((row) => {
+                                if (row.kind === 'term') {
+                                  return (
+                                    <PoTermDetailRow
+                                      key={`term-${row.order.id}-${row.term.id}`}
+                                      row={row}
+                                    />
+                                  );
+                                }
+
+                                const order = row.order;
+
+                                return (
                                 <tr
                                   key={order.id}
-                                  className="border-b border-slate-100 last:border-0 odd:bg-white even:bg-slate-50/60"
+                                  className="border-b border-slate-100 odd:bg-white even:bg-slate-50/60 last:border-0"
                                 >
                                   <td className="px-3 py-2.5 align-top">
-                                    <div className="flex flex-col gap-1">
-                                      <PoStatusBadge isForecast={order.isForecast} split={split} />
-                                      <span className="font-mono text-xs font-medium text-slate-700">
-                                        {order.poNumber ?? 'tanpa nomor'}
-                                      </span>
-                                      {split ? (
-                                        <span className="text-xs text-slate-600">
-                                          PO {index + 1} dari {item.purchaseOrders.length}
+                                    <PoTermToggleCell row={row} onToggle={togglePoExpanded}>
+                                      <div className="flex flex-col gap-1">
+                                        <div className="flex flex-wrap items-center gap-1">
+                                          <PoStatusBadge isForecast={order.isForecast} />
+                                        </div>
+                                        <span className="font-mono text-xs font-medium text-slate-700">
+                                          {order.poNumber ?? 'tanpa nomor'}
                                         </span>
-                                      ) : null}
-                                      {order.heldSchedules.held ? (
-                                        <Badge tone="warning">
-                                          <TriangleAlert aria-hidden className="size-3.5" />
-                                          Jadwal ditahan
-                                        </Badge>
-                                      ) : null}
-                                      {order.hasPaymentTerms ? (
-                                        <Badge tone="violet">
-                                          {order.paymentTerms.length} termin fleksibel
-                                        </Badge>
-                                      ) : null}
-                                    </div>
+                                        {order.heldSchedules.held ? (
+                                          <Badge tone="warning">
+                                            <TriangleAlert aria-hidden className="size-3.5" />
+                                            Jadwal ditahan
+                                          </Badge>
+                                        ) : null}
+                                        {order.hasPaymentTerms ? (
+                                          <Badge tone="violet">
+                                            {order.paymentTerms.length} termin fleksibel
+                                          </Badge>
+                                        ) : null}
+                                      </div>
+                                    </PoTermToggleCell>
                                   </td>
                                   <td className="px-2 py-2.5 align-top text-slate-800">
                                     <span className="block font-medium">{order.brand ?? '—'}</span>
@@ -482,10 +520,10 @@ export function ProcurementTab({
                                           variant="ghost"
                                           className="text-rose-700 hover:bg-rose-50"
                                           loading={deletingPoId === order.id}
-                                          disabled={deletingPoId !== null && deletingPoId !== order.id}
-                                          onClick={() =>
-                                            void deletePo(order.id, order.poNumber ?? 'PO tanpa nomor')
+                                          disabled={
+                                            deletingPoId !== null && deletingPoId !== order.id
                                           }
+                                          onClick={() => void deletePo(order)}
                                           leadingIcon={<X aria-hidden className="size-4" />}
                                         >
                                           Hapus
@@ -494,7 +532,8 @@ export function ProcurementTab({
                                     </div>
                                   </td>
                                 </tr>
-                              ))}
+                                );
+                              })}
                             </tbody>
                             <tfoot>
                               <tr className="bg-slate-100 text-xs font-semibold text-slate-800">
@@ -546,16 +585,6 @@ export function ProcurementTab({
               onSaved={(message) => notify('success', message)}
             />
           ) : null}
-          {splitBudgetItem ? (
-            <SplitPoDialog
-              key={`split-${splitBudgetItem.id}-${splitDialog.open}`}
-              open={splitDialog.open}
-              onClose={() => setSplitDialog({ open: false })}
-              projectId={project.id}
-              budgetItem={splitBudgetItem}
-              onSaved={(message) => notify('success', message)}
-            />
-          ) : null}
         </>
       ) : canEditMos ? (
         activeBudgetItem ? (
@@ -580,5 +609,49 @@ function countForecast(procurement: ProcurementMatrixDTO): number {
   return procurement.items.reduce(
     (total, item) => total + item.purchaseOrders.filter((order) => order.isForecast).length,
     0,
+  );
+}
+
+/** Baris rincian termin di bawah PO pada tabel pengadaan. */
+function PoTermDetailRow({ row }: { row: PoTermRow }) {
+  const { term } = row;
+
+  return (
+    <tr className="border-b border-slate-100 bg-violet-50/40 last:border-0">
+      <td colSpan={11} className="px-3 py-2">
+        <div className="ml-5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-700">
+          <span className="font-mono text-[11px] text-slate-500">
+            Termin {row.index + 1}/{row.count}
+          </span>
+          <span className="font-semibold text-slate-900">{term.label}</span>
+          {term.percentage !== null ? (
+            <span className="tabular-nums">{Number(term.percentage)}%</span>
+          ) : null}
+          <span className="font-semibold tabular-nums">{formatCurrency(term.amount)}</span>
+          <span>Rencana bayar: {formatDate(term.plannedDate)}</span>
+          <Badge tone="neutral">
+            {PO_PAYMENT_METHOD_LABELS[term.paymentMethod] ?? term.paymentMethod}
+          </Badge>
+          <Badge
+            tone={
+              term.status === 'LUNAS'
+                ? 'success'
+                : term.status === 'GIRO_BEREDAR'
+                  ? 'info'
+                  : 'neutral'
+            }
+          >
+            {PO_PAYMENT_TERM_STATUS_LABELS[term.status] ?? term.status}
+          </Badge>
+          {term.giroNumber ? (
+            <span>
+              Giro {term.giroNumber} · cair {formatDate(term.giroDueDate)}
+            </span>
+          ) : null}
+          {term.paidDate ? <span>Dibayar {formatDate(term.paidDate)}</span> : null}
+          {term.notes ? <span className="text-slate-500">{term.notes}</span> : null}
+        </div>
+      </td>
+    </tr>
   );
 }

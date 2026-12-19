@@ -89,7 +89,7 @@ Baris matriks per periode:
 ```
 
 - `periodYear`/`periodMonth` dipilih eksplisit di form (bukan diturunkan dari tanggal ajuan).
-- `dueDate` otomatis `submittedDate + billingTopDays` bila kosong.
+- `dueDate` otomatis `submittedDate + billingTopDays` bila kosong. `dueDate` adalah field sah `ContractBilling` di `ENTITY_FIELDS` (bukan `SYSTEM_MANAGED_FIELDS`), sehingga `ADMIN`/`KEUANGAN` dapat menyimpan tagihan; penolakan masa lalu "tidak diizinkan untuk role ADMIN: dueDate" sudah diperbaiki lewat test invarian RBAC.
 - Semua mutasi mencatat `ActivityLog` entity `ContractBilling`.
 - Periode yang sudah ditutup (Snapshot) ditolak `409`.
 - Tulis: `ADMIN`/`KEUANGAN`; hapus: `ADMIN`.

@@ -50,7 +50,7 @@ Memastikan seluruh tombol (`Button` bersama dan `<button>` native) di aplikasi:
 | Cash Flow & Tutup Periode | **Tandai Lunas** / **Lunas** (`isPaid` true/false, error loading, periode terkunci nonaktif), **Simpan Progres** (payload & validasi kosong, tanpa aksi approval realisasi), **Bekukan Periode** (create-snapshot), **Lihat** snapshot + **Tutup**, **Buka Kembali Periode** (reopen-period), role read-only | `src/components/projects/__tests__/finance-closing-buttons.test.tsx` |
 | Workspace | **Export Excel (.xlsx)** (type button, unduh `/api/projects/:id/export`, tidak mengunci tombol lain), tab workspace, kartu Activity Log khusus ADMIN | `src/components/projects/__tests__/finance-closing-buttons.test.tsx` |
 | Admin | **Tambah Anggota** / **Edit** / **Simpan Perubahan** (POST/PATCH, error loading), **Nonaktifkan**/Aktifkan, **Reset Password** (konfirmasi, error, password sementara), **Salin Password**, **Tutup**, filter cepat **Hari Ini**/**Kemarin**, **Reset Filter**, **Sebelumnya**/**Berikutnya** | `src/components/admin/__tests__/admin-buttons.test.tsx` |
-| Navigasi RBAC | Link **Kelola Anggota** dan **Activity Log** hanya tampil untuk `ADMIN`; tersembunyi untuk `DIREKSI`, `LAPANGAN`, `PURCHASING`, `KEUANGAN`; **Ganti Password** dan **Keluar** bertipe button | `src/components/layout/__tests__/rbac-navigation.test.tsx` |
+| Navigasi RBAC | Link **Kelola Anggota** dan **Activity Log** hanya tampil untuk `ADMIN`; tersembunyi untuk `DIREKSI`, `PIC_PROYEK`, `PM_PROYEK`, `PURCHASING`, `KEUANGAN`; **Ganti Password** dan **Keluar** bertipe button | `src/components/layout/__tests__/rbac-navigation.test.tsx` |
 
 ## Aturan Terbaru
 

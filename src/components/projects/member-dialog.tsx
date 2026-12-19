@@ -12,7 +12,14 @@ import { apiRequest, errorMessage } from '@/lib/api';
 import type { AssignableUserDTO } from '@/lib/dto';
 import { ROLE_LABELS, type Role } from '@/lib/roles';
 
-const ROLES: Role[] = ['ADMIN', 'DIREKSI', 'LAPANGAN', 'PURCHASING', 'KEUANGAN'];
+const ROLES: Role[] = [
+  'ADMIN',
+  'DIREKSI',
+  'PIC_PROYEK',
+  'PM_PROYEK',
+  'PURCHASING',
+  'KEUANGAN',
+];
 
 export function MemberDialog({
   open,

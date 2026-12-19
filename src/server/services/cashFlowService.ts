@@ -133,6 +133,10 @@ export interface CashFlowItemPeriodDTO {
   paymentMethod?: string | null;
   /** Status termin (`BELUM_BAYAR` / `GIRO_BEREDAR` / `LUNAS`). */
   termStatus?: string | null;
+  /** Nomor bilyet giro (bila termin memakai giro). */
+  giroNumber?: string | null;
+  /** Tanggal jatuh tempo / cair giro. */
+  giroDueDate?: string | null;
   dueDate: string | null;
   periodYear: number;
   periodMonth: number;
@@ -779,6 +783,8 @@ export async function computeProjectCashFlow(
                   label: row.label,
                   paymentMethod: row.paymentMethod,
                   termStatus: row.status,
+                  giroNumber: row.giroNumber,
+                  giroDueDate: formatIsoDate(row.giroDueDate),
                   dueDate: formatIsoDate(row.effectiveDate),
                   periodYear,
                   periodMonth,
@@ -807,6 +813,8 @@ export async function computeProjectCashFlow(
                 label: null,
                 paymentMethod: null,
                 termStatus: null,
+                giroNumber: null,
+                giroDueDate: null,
                 dueDate: formatDatabaseDate(schedule.dueDate),
                 periodYear: schedule.periodYear,
                 periodMonth: schedule.periodMonth,

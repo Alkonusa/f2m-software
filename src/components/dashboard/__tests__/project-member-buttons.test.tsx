@@ -195,7 +195,7 @@ describe('MemberDialog', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(apiRequestMock).toHaveBeenCalledWith('/api/projects/project-1/members', {
       method: 'POST',
-      body: JSON.stringify({ userId: 'user-lapangan', projectRole: 'PURCHASING' }),
+      body: JSON.stringify({ userId: 'user-pic', projectRole: 'PURCHASING' }),
     });
     expect(onSaved).toHaveBeenCalledWith('Anggota proyek berhasil ditambahkan.');
     expect(routerMock.refresh).toHaveBeenCalled();
@@ -310,10 +310,10 @@ describe('MasterTab & ContractDialog', () => {
         method: 'DELETE',
       });
     });
-    expect(confirmSpy).toHaveBeenCalledWith('Keluarkan Petugas Lapangan dari proyek ini?');
+    expect(confirmSpy).toHaveBeenCalledWith('Keluarkan PIC Proyek dari proyek ini?');
     expect(notify).toHaveBeenCalledWith(
       'success',
-      'Anggota "Petugas Lapangan" berhasil dikeluarkan dari proyek.',
+      'Anggota "PIC Proyek" berhasil dikeluarkan dari proyek.',
     );
     expect(routerMock.refresh).toHaveBeenCalled();
     confirmSpy.mockRestore();

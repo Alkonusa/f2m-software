@@ -8,13 +8,33 @@ import { Field, Input, Select, Textarea } from '@/components/ui/field';
 import { Modal } from '@/components/ui/modal';
 import { useToast } from '@/components/ui/toast';
 import { apiRequest, errorMessage } from '@/lib/api';
-import type { FinancePoTermRowDTO } from '@/lib/dto';
 import { formatCurrency } from '@/lib/format';
 import { PO_PAYMENT_METHOD_LABELS } from '@/lib/roles';
 
-type TermAction = 'bayar' | 'serahkan-giro' | 'cairkan-giro' | 'batalkan';
+export type TermAction = 'bayar' | 'serahkan-giro' | 'cairkan-giro' | 'batalkan';
 
-const ACTION_LABELS: Record<TermAction, string> = {
+/** Data minimum untuk menampilkan dialog aksi termin dari halaman/komponen mana pun. */
+export interface TermActionTarget {
+  termId: string;
+  label: string;
+  status: string;
+  amount: string;
+  paymentMethod: string | null;
+  poNumber?: string | null;
+  projectCode?: string | null;
+  projectName?: string | null;
+  giroNumber?: string | null;
+  giroDueDate?: string | null;
+  effectiveDate?: string | null;
+}
+
+/** Kandidat dari DTO (Finance maupun Cash Flow) yang mungkin belum punya `termId`. */
+export type TermActionCandidate = Omit<TermActionTarget, 'termId'> & {
+  termId?: string | null;
+  source?: string;
+};
+
+export const TERM_ACTION_LABELS: Record<TermAction, string> = {
   bayar: 'Bayar Termin',
   'serahkan-giro': 'Serahkan Giro',
   'cairkan-giro': 'Cairkan Giro',
@@ -28,8 +48,35 @@ const ACTION_SUCCESS: Record<TermAction, string> = {
   batalkan: 'Status pembayaran termin berhasil dikembalikan ke Belum Bayar.',
 };
 
-export function availableTermActions(term: FinancePoTermRowDTO): TermAction[] {
-  if (term.source !== 'TERM' || !term.termId) {
+/** Normalisasi kandidat DTO menjadi target dialog; null untuk jadwal MOS/legacy. */
+export function toTermActionTarget(
+  term: TermActionCandidate | null,
+): TermActionTarget | null {
+  if (!term || !term.termId) {
+    return null;
+  }
+
+  if (term.source !== undefined && term.source !== 'TERM') {
+    return null;
+  }
+
+  return {
+    termId: term.termId,
+    label: term.label,
+    status: term.status,
+    amount: term.amount,
+    paymentMethod: term.paymentMethod,
+    poNumber: term.poNumber,
+    projectCode: term.projectCode,
+    projectName: term.projectName,
+    giroNumber: term.giroNumber,
+    giroDueDate: term.giroDueDate,
+    effectiveDate: term.effectiveDate,
+  };
+}
+
+export function availableTermActions(term: TermActionCandidate): TermAction[] {
+  if (!toTermActionTarget(term)) {
     return [];
   }
 
@@ -51,8 +98,9 @@ export function availableTermActions(term: FinancePoTermRowDTO): TermAction[] {
 /**
  * Dialog aksi pembayaran termin PO (khusus ADMIN/KEUANGAN).
  *
- * Semua nominal & tanggal dibaca dari server; dialog hanya mengirim aksi
- * transisi status ke `PATCH /api/finance/po/terms/[termId]`.
+ * Dipakai halaman Semua PO dan tab Cash Flow proyek. Semua nominal & tanggal
+ * dibaca dari server; dialog hanya mengirim aksi transisi status ke
+ * `PATCH /api/finance/po/terms/[termId]`.
  */
 export function FinancePoActionDialog({
   open,
@@ -63,7 +111,7 @@ export function FinancePoActionDialog({
 }: {
   open: boolean;
   onClose: () => void;
-  term: FinancePoTermRowDTO | null;
+  term: TermActionCandidate | null;
   initialAction?: TermAction;
   onSuccess?: () => void;
 }) {
@@ -77,7 +125,8 @@ export function FinancePoActionDialog({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const actions = term ? availableTermActions(term) : [];
+  const target = toTermActionTarget(term);
+  const actions = target ? availableTermActions(target) : [];
 
   // Sinkronkan ulang state setiap kali dialog dibuka atau baris termin berubah.
   useEffect(() => {
@@ -85,7 +134,8 @@ export function FinancePoActionDialog({
       return;
     }
 
-    const nextActions = term ? availableTermActions(term) : [];
+    const nextTarget = toTermActionTarget(term);
+    const nextActions = nextTarget ? availableTermActions(nextTarget) : [];
     const preferred =
       initialAction && nextActions.includes(initialAction)
         ? initialAction
@@ -94,14 +144,14 @@ export function FinancePoActionDialog({
     setAction(preferred ?? 'bayar');
     setPaidDate('');
     setPaymentMethod(
-      term?.paymentMethod === 'CASH'
+      nextTarget?.paymentMethod === 'CASH'
         ? 'CASH'
-        : term?.paymentMethod === 'GIRO'
+        : nextTarget?.paymentMethod === 'GIRO'
           ? 'TRANSFER'
           : 'TRANSFER',
     );
-    setGiroNumber(term?.giroNumber ?? '');
-    setGiroDueDate(term?.giroDueDate ?? '');
+    setGiroNumber(nextTarget?.giroNumber ?? '');
+    setGiroDueDate(nextTarget?.giroDueDate ?? '');
     setNotes('');
     setError(null);
     setLoading(false);
@@ -110,7 +160,7 @@ export function FinancePoActionDialog({
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (loading || !term?.termId) {
+    if (loading || !target) {
       return;
     }
 
@@ -162,7 +212,7 @@ export function FinancePoActionDialog({
     setLoading(true);
 
     try {
-      await apiRequest(`/api/finance/po/terms/${term.termId}`, {
+      await apiRequest(`/api/finance/po/terms/${target.termId}`, {
         method: 'PATCH',
         body: JSON.stringify(payload),
       });
@@ -179,19 +229,23 @@ export function FinancePoActionDialog({
     }
   };
 
+  const projectPath = target
+    ? [target.projectCode, target.projectName].filter(Boolean).join(' — ')
+    : '';
+
   return (
     <Modal
-      open={open && term !== null}
+      open={open && target !== null}
       onClose={() => {
         if (!loading) {
           onClose();
         }
       }}
       size="md"
-      title={term ? `Aksi Termin — ${term.label}` : 'Aksi Termin'}
+      title={target ? `Aksi Termin — ${target.label}` : 'Aksi Termin'}
       description={
-        term
-          ? `${term.poNumber ?? 'PO tanpa nomor'} • ${term.projectCode} — ${term.projectName}`
+        target
+          ? [target.poNumber ?? 'PO tanpa nomor', projectPath].filter(Boolean).join(' • ')
           : undefined
       }
       footer={
@@ -210,12 +264,12 @@ export function FinancePoActionDialog({
             loading={loading}
             variant={action === 'batalkan' ? 'danger' : 'primary'}
           >
-            {ACTION_LABELS[action]}
+            {TERM_ACTION_LABELS[action]}
           </Button>
         </>
       }
     >
-      {term ? (
+      {target ? (
         <form id="finance-po-action-form" onSubmit={submit} className="space-y-4">
           {error ? (
             <Alert tone="danger" title="Gagal memproses aksi termin">
@@ -226,23 +280,23 @@ export function FinancePoActionDialog({
           <div className="grid grid-cols-2 gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 sm:grid-cols-4">
             <div>
               <p className="text-slate-500">Nominal</p>
-              <p className="font-semibold text-slate-900">{formatCurrency(term.amount)}</p>
+              <p className="font-semibold text-slate-900">{formatCurrency(target.amount)}</p>
             </div>
             <div>
               <p className="text-slate-500">Status saat ini</p>
-              <p className="font-semibold text-slate-900">{term.status}</p>
+              <p className="font-semibold text-slate-900">{target.status}</p>
             </div>
             <div>
               <p className="text-slate-500">Metode</p>
               <p className="font-semibold text-slate-900">
-                {term.paymentMethod
-                  ? (PO_PAYMENT_METHOD_LABELS[term.paymentMethod] ?? term.paymentMethod)
+                {target.paymentMethod
+                  ? (PO_PAYMENT_METHOD_LABELS[target.paymentMethod] ?? target.paymentMethod)
                   : '—'}
               </p>
             </div>
             <div>
               <p className="text-slate-500">Tanggal Efektif</p>
-              <p className="font-semibold text-slate-900">{term.effectiveDate ?? '—'}</p>
+              <p className="font-semibold text-slate-900">{target.effectiveDate ?? '—'}</p>
             </div>
           </div>
 
@@ -255,7 +309,7 @@ export function FinancePoActionDialog({
               >
                 {actions.map((option) => (
                   <option key={option} value={option}>
-                    {ACTION_LABELS[option]}
+                    {TERM_ACTION_LABELS[option]}
                   </option>
                 ))}
               </Select>
@@ -314,7 +368,7 @@ export function FinancePoActionDialog({
           {action === 'cairkan-giro' ? (
             <Field
               label="Tanggal Cair Giro"
-              hint={`Kosongkan untuk memakai tanggal jatuh tempo giro (${term.giroDueDate ?? '—'}).`}
+              hint={`Kosongkan untuk memakai tanggal jatuh tempo giro (${target.giroDueDate ?? '—'}).`}
             >
               <Input
                 type="date"
@@ -348,5 +402,3 @@ export function FinancePoActionDialog({
     </Modal>
   );
 }
-
-export type { TermAction };

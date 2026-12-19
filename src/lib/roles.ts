@@ -1,9 +1,16 @@
-export type Role = 'ADMIN' | 'DIREKSI' | 'LAPANGAN' | 'PURCHASING' | 'KEUANGAN';
+export type Role =
+  | 'ADMIN'
+  | 'DIREKSI'
+  | 'PIC_PROYEK'
+  | 'PM_PROYEK'
+  | 'PURCHASING'
+  | 'KEUANGAN';
 
 export const ROLE_LABELS: Record<Role, string> = {
   ADMIN: 'Administrator',
   DIREKSI: 'Direksi',
-  LAPANGAN: 'Lapangan',
+  PIC_PROYEK: 'PIC Proyek',
+  PM_PROYEK: 'PM Proyek',
   PURCHASING: 'Purchasing',
   KEUANGAN: 'Keuangan',
 };
@@ -45,8 +52,9 @@ export const FINANCE_PO_VIEW_LABELS: Record<string, string> = {
 export const ROLE_DESCRIPTIONS: Record<Role, string> = {
   ADMIN: 'Akses penuh seluruh proyek dan konfigurasi sistem.',
   DIREKSI: 'Akses baca (read-only) seluruh proyek dan laporan.',
-  LAPANGAN: 'Mengubah tanggal MOS pada proyek yang ditugaskan.',
-  PURCHASING: 'Mengelola pengadaan, Split PO, dan nilai anggaran.',
+  PIC_PROYEK: 'Mengubah tanggal MOS pada proyek yang ditugaskan (sementara setara PM Proyek).',
+  PM_PROYEK: 'Mengubah tanggal MOS pada proyek yang ditugaskan (sementara setara PIC Proyek).',
+  PURCHASING: 'Mengelola pengadaan, termin pembayaran PO, dan nilai anggaran.',
   KEUANGAN: 'Mengelola progres rencana, verifikasi bayar, dan tutup periode.',
 };
 
@@ -54,7 +62,8 @@ export const ROLE_DESCRIPTIONS: Record<Role, string> = {
 export const ROLE_BADGE_CLASS: Record<Role, string> = {
   ADMIN: 'bg-indigo-50 text-indigo-700 ring-indigo-200',
   DIREKSI: 'bg-amber-50 text-amber-700 ring-amber-200',
-  LAPANGAN: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+  PIC_PROYEK: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+  PM_PROYEK: 'bg-teal-50 text-teal-700 ring-teal-200',
   PURCHASING: 'bg-sky-50 text-sky-700 ring-sky-200',
   KEUANGAN: 'bg-violet-50 text-violet-700 ring-violet-200',
 };
@@ -68,7 +77,7 @@ export function canManageProject(role: string): boolean {
 }
 
 export function canEditMos(role: string): boolean {
-  return role === 'ADMIN' || role === 'LAPANGAN';
+  return role === 'ADMIN' || role === 'PIC_PROYEK' || role === 'PM_PROYEK';
 }
 
 export function canManageProcurement(role: string): boolean {

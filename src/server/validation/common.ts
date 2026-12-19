@@ -2,7 +2,14 @@ import Decimal from 'decimal.js';
 import { isValid, parseISO } from 'date-fns';
 import { z } from 'zod';
 
-export const SYSTEM_ROLES = ['ADMIN', 'DIREKSI', 'LAPANGAN', 'PURCHASING', 'KEUANGAN'] as const;
+export const SYSTEM_ROLES = [
+  'ADMIN',
+  'DIREKSI',
+  'PIC_PROYEK',
+  'PM_PROYEK',
+  'PURCHASING',
+  'KEUANGAN',
+] as const;
 export const PROJECT_STATUSES = ['PERENCANAAN', 'AKTIF', 'DITUNDA', 'SELESAI', 'ARSIP'] as const;
 export const CONTRACT_TYPES = ['UTAMA', 'ADDENDUM'] as const;
 

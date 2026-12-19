@@ -44,7 +44,7 @@ describe('Session token HMAC', () => {
   });
 
   it('menolak token yang payload-nya diubah', async () => {
-    const token = await signSessionToken({ id: 'user-1', role: SystemRole.LAPANGAN });
+    const token = await signSessionToken({ id: 'user-1', role: SystemRole.PIC_PROYEK });
     const [payloadPart, signaturePart] = token.split('.');
     const decoded = JSON.parse(atob(payloadPart.replace(/-/g, '+').replace(/_/g, '/'))) as {
       sub: string;
