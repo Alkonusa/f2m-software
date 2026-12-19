@@ -233,11 +233,11 @@ export function BillingTab({
         const cashInContract = cashFlow.contracts.find(
           (entry) => entry.contractId === contract.id,
         );
-        const realizationByPeriod: Record<string, string | null> = {};
+        const realizationDeltaByPeriod: Record<string, string | null> = {};
 
         for (const month of cashInContract?.months ?? []) {
-          realizationByPeriod[periodKey(month.periodYear, month.periodMonth)] =
-            month.realizationProgress;
+          realizationDeltaByPeriod[periodKey(month.periodYear, month.periodMonth)] =
+            month.realizedDeltaProgress;
         }
 
         const billedByPeriod: Record<string, string> = {};
@@ -263,7 +263,7 @@ export function BillingTab({
           contractValue: contract.contractValue,
           dpPercentage: contract.dpPercentage,
           retentionPercentage: contract.retentionPercentage,
-          realizationByPeriod,
+          realizationDeltaByPeriod,
           billedByPeriod,
         };
       }),

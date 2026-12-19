@@ -21,6 +21,12 @@ export const ROLE_LABELS: Record<Role, string> = {
  */
 export const FINANCE_PO_ROLES: Role[] = ['ADMIN', 'DIREKSI', 'KEUANGAN', 'PURCHASING'];
 
+/**
+ * Role yang boleh membuka halaman Finance → Semua Tagihan.
+ * PIC Proyek hanya melihat tagihan proyek tempat ia menjadi anggota.
+ */
+export const FINANCE_BILLING_ROLES: Role[] = ['ADMIN', 'DIREKSI', 'KEUANGAN', 'PIC_PROYEK'];
+
 export const FINANCE_PO_STATUS_LABELS: Record<string, string> = {
   FORECAST: 'Forecast',
   LUNAS: 'Lunas',
@@ -47,6 +53,15 @@ export const PO_PAYMENT_METHOD_LABELS: Record<string, string> = {
 export const FINANCE_PO_VIEW_LABELS: Record<string, string> = {
   po: 'Per PO',
   termin: 'Per Termin',
+};
+
+/** Label status tampilan tagihan kontrak (termasuk turunan OVERDUE). */
+export const FINANCE_BILLING_STATUS_LABELS: Record<string, string> = {
+  DRAFT: 'Draft',
+  DIAJUKAN: 'Diajukan',
+  OVERDUE: 'Overdue',
+  LUNAS: 'Lunas',
+  SEMUA: 'Semua Status',
 };
 
 export const ROLE_DESCRIPTIONS: Record<Role, string> = {

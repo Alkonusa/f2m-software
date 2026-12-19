@@ -1,4 +1,4 @@
-import { FINANCE_PO_ROLES, type Role } from './roles';
+import { FINANCE_BILLING_ROLES, FINANCE_PO_ROLES, type Role } from './roles';
 
 /**
  * Konfigurasi navigasi Sidebar aplikasi.
@@ -62,6 +62,12 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         label: 'Semua PO',
         description: 'Daftar Purchase Order lintas proyek beserta status pembayaran.',
         roles: FINANCE_PO_ROLES,
+      },
+      {
+        href: '/finance/tagihan',
+        label: 'Semua Tagihan',
+        description: 'Daftar tagihan kontrak lintas proyek beserta status bayar dan jatuh tempo.',
+        roles: FINANCE_BILLING_ROLES,
       },
     ],
   },

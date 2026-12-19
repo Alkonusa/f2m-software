@@ -42,7 +42,9 @@ export function AppHeader({ user }: { user: AuthUser }) {
             <p className="text-sm font-semibold text-slate-900">{user.name}</p>
             <p className="text-xs text-slate-600">@{user.username}</p>
           </div>
-          {user.role === 'KEUANGAN' || user.role === 'ADMIN' ? (
+          {user.role === 'KEUANGAN' ||
+          user.role === 'ADMIN' ||
+          user.role === 'PIC_PROYEK' ? (
             <NotificationBell role={user.role} userId={user.id} />
           ) : null}
           <RoleBadge role={user.role} title={roleLabel(user.role)} />

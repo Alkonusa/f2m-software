@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildCashFlowChartSeries } from '../cashFlowChart';
+import { buildCashFlowChartSeries, buildCashFlowSeriesAmounts } from '../cashFlowChart';
 
 describe('cashFlowChart.buildCashFlowChartSeries', () => {
   it('memetakan 4 seri per periode dari kontrak, termin, dan flag defisit', () => {
@@ -269,5 +269,53 @@ describe('cashFlowChart.buildCashFlowChartSeries', () => {
 
     expect(points).toHaveLength(1);
     expect(points[0]).toMatchObject({ cashOutRencana: 50_000 });
+  });
+});
+
+describe('cashFlowChart.buildCashFlowSeriesAmounts', () => {
+  it('mengembalikan nominal Decimal per seri tanpa konversi ke number', () => {
+    const amounts = buildCashFlowSeriesAmounts({
+      months: [{ periodYear: 2026, periodMonth: 1 }],
+      contracts: [
+        {
+          months: [
+            {
+              periodYear: 2026,
+              periodMonth: 1,
+              totalCashIn: '100.10',
+              realizedCashIn: '50.05',
+            },
+          ],
+        },
+      ],
+      items: [
+        {
+          periods: [
+            {
+              periodYear: 2026,
+              periodMonth: 1,
+              amount: '10.20',
+              termId: 'term-1',
+              termStatus: 'BELUM_BAYAR',
+            },
+            {
+              periodYear: 2026,
+              periodMonth: 1,
+              amount: '5.05',
+              termId: 'term-2',
+              termStatus: 'LUNAS',
+            },
+          ],
+        },
+      ],
+    });
+
+    const serialize = (rows: typeof amounts.cashInRencana) =>
+      rows.map((row) => [row.periodYear, row.periodMonth, row.amount.toFixed(2)]);
+
+    expect(serialize(amounts.cashInRencana)).toEqual([[2026, 1, '100.10']]);
+    expect(serialize(amounts.cashInRealisasi)).toEqual([[2026, 1, '50.05']]);
+    expect(serialize(amounts.cashOutRencana)).toEqual([[2026, 1, '10.20']]);
+    expect(serialize(amounts.cashOutRealisasi)).toEqual([[2026, 1, '5.05']]);
   });
 });

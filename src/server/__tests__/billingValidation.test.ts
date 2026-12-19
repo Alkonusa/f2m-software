@@ -56,6 +56,21 @@ describe('billing validation', () => {
     expect(parsed.dueDate).toBeNull();
   });
 
+  it('menolak tahun tanggal ajuan yang lebih dari 1 tahun dari periode', () => {
+    expect(() =>
+      createContractBillingSchema.parse({ ...VALID_CREATE, submittedDate: '2024-12-31' }),
+    ).toThrow();
+
+    expect(
+      createContractBillingSchema.parse({ ...VALID_CREATE, submittedDate: '2025-12-31' })
+        .submittedDate,
+    ).toBe('2025-12-31');
+    expect(
+      createContractBillingSchema.parse({ ...VALID_CREATE, submittedDate: '2027-01-01' })
+        .submittedDate,
+    ).toBe('2027-01-01');
+  });
+
   it('membedakan action billing', () => {
     const create = contractBillingActionSchema.parse({
       action: 'create-billing',

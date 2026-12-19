@@ -15,6 +15,8 @@ export * from './liquidityEngine';
 export * from './paymentTerms';
 export * from './financePo';
 export * from './cashFlowChart';
+export * from './portfolioCashFlow';
 export * from './progressComparison';
 export * from './billingMatrix';
 export * from './billingKpi';
+export * from './financeBilling';

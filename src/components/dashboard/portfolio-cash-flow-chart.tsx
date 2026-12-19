@@ -76,9 +76,12 @@ function axisTick(value: number): string {
 export function PortfolioCashFlowChart({ months }: { months: PortfolioMonthDTO[] }) {
   const data = months.map((month) => ({
     label: periodLabel(month.periodYear, month.periodMonth),
-    cashIn: Number(month.totalCashIn),
-    cashOut: Number(month.totalCashOut),
-    saldo: Number(month.cumulativeCashBalance),
+    cashInRencana: Number(month.totalCashIn),
+    cashInRealisasi: Number(month.cashInRealized),
+    cashOutRencana: Number(month.cashOutPlanned),
+    cashOutRealisasi: Number(month.cashOutRealized),
+    saldoProyeksi: Number(month.cumulativeCashBalance),
+    saldoRealisasi: Number(month.cumulativeCashBalanceRealized),
   }));
 
   if (data.length === 0) {
@@ -93,12 +96,6 @@ export function PortfolioCashFlowChart({ months }: { months: PortfolioMonthDTO[]
     <div className="h-72 w-full">
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-          <defs>
-            <linearGradient id="saldoGradient" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#6366f1" stopOpacity={0.35} />
-              <stop offset="100%" stopColor="#6366f1" stopOpacity={0.02} />
-            </linearGradient>
-          </defs>
           <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
           <XAxis
             dataKey="label"
@@ -122,25 +119,49 @@ export function PortfolioCashFlowChart({ months }: { months: PortfolioMonthDTO[]
             iconSize={8}
           />
           <Bar
-            dataKey="cashIn"
-            name="Cash In"
+            dataKey="cashInRencana"
+            name="Cash In Rencana"
             fill="#10b981"
             radius={[3, 3, 0, 0]}
-            barSize={14}
+            barSize={10}
           />
           <Bar
-            dataKey="cashOut"
-            name="Cash Out"
+            dataKey="cashInRealisasi"
+            name="Cash In Realisasi"
+            fill="#6ee7b7"
+            radius={[3, 3, 0, 0]}
+            barSize={10}
+          />
+          <Bar
+            dataKey="cashOutRencana"
+            name="Cash Out Rencana"
             fill="#fb7185"
             radius={[3, 3, 0, 0]}
-            barSize={14}
+            barSize={10}
+          />
+          <Bar
+            dataKey="cashOutRealisasi"
+            name="Cash Out Realisasi"
+            fill="#be123c"
+            radius={[3, 3, 0, 0]}
+            barSize={10}
           />
           <Line
             type="monotone"
-            dataKey="saldo"
-            name="Saldo Kas Kumulatif"
+            dataKey="saldoProyeksi"
+            name="Saldo Proyeksi"
             stroke="#4f46e5"
             strokeWidth={2.5}
+            dot={false}
+            activeDot={{ r: 4 }}
+          />
+          <Line
+            type="monotone"
+            dataKey="saldoRealisasi"
+            name="Saldo Realisasi"
+            stroke="#64748b"
+            strokeWidth={2}
+            strokeDasharray="5 3"
             dot={false}
             activeDot={{ r: 4 }}
           />

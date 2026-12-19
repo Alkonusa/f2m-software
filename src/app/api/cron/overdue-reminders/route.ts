@@ -2,7 +2,10 @@ import { timingSafeEqual } from 'node:crypto';
 
 import { getCurrentUser } from '@/server/auth';
 import { UnauthorizedError, toErrorResponse } from '@/server/errors';
-import { dispatchOverduePaymentReminders } from '@/server/services';
+import {
+  dispatchBillingDueReminders,
+  dispatchOverduePaymentReminders,
+} from '@/server/services';
 
 
 function safeCompare(left: string, right: string): boolean {
@@ -65,17 +68,28 @@ async function runReminderCron(
     const auth = await authorizeCron(request);
     userId = auth.userId;
 
-    const result = await dispatchOverduePaymentReminders();
+    const payment = await dispatchOverduePaymentReminders();
+    const billing = await dispatchBillingDueReminders();
 
     return Response.json({
       ok: true,
       mode: auth.mode,
-      checkedAt: result.checkedAt,
-      schedulesScanned: result.schedulesScanned,
-      overdueSchedules: result.overdueSchedules,
-      remindersCreated: result.remindersCreated,
-      remindersSkipped: result.remindersSkipped,
-      projectIds: result.projectIds,
+      checkedAt: payment.checkedAt,
+      schedulesScanned: payment.schedulesScanned,
+      overdueSchedules: payment.overdueSchedules,
+      remindersCreated: payment.remindersCreated + billing.remindersCreated,
+      remindersSkipped: payment.remindersSkipped + billing.remindersSkipped,
+      projectIds: Array.from(new Set([...payment.projectIds, ...billing.projectIds])),
+      paymentReminders: {
+        remindersCreated: payment.remindersCreated,
+        remindersSkipped: payment.remindersSkipped,
+      },
+      billingReminders: {
+        billingsScanned: billing.billingsScanned,
+        dueBillings: billing.dueBillings,
+        remindersCreated: billing.remindersCreated,
+        remindersSkipped: billing.remindersSkipped,
+      },
     });
   } catch (error) {
     return toErrorResponse(error, {

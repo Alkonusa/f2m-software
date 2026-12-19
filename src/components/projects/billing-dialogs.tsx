@@ -23,8 +23,8 @@ export interface BillingContractOption {
   contractValue: string;
   dpPercentage: string;
   retentionPercentage: string;
-  /** Kunci periode `YYYY-MM` → realisasi kumulatif (%). */
-  realizationByPeriod: Record<string, string | null>;
+  /** Kunci periode `YYYY-MM` → delta realisasi periode (%), bukan kumulatif. */
+  realizationDeltaByPeriod: Record<string, string | null>;
   /** Kunci periode `YYYY-MM` → total persentase yang sudah ditagih. */
   billedByPeriod: Record<string, string>;
 }
@@ -98,7 +98,7 @@ export function BillingSubmitDialog({
       contractValue: firstContract?.contractValue ?? '0',
       dpPercentage: firstContract?.dpPercentage,
       retentionPercentage: firstContract?.retentionPercentage,
-      realizationProgress: firstContract?.realizationByPeriod[firstPeriod?.key ?? ''],
+      realizationProgress: firstContract?.realizationDeltaByPeriod[firstPeriod?.key ?? ''],
       billedProgress: firstContract?.billedByPeriod[firstPeriod?.key ?? ''],
     }).remainingProgress.toFixed(2),
   );
@@ -113,7 +113,7 @@ export function BillingSubmitDialog({
         contractValue: selectedContract?.contractValue ?? '0',
         dpPercentage: selectedContract?.dpPercentage,
         retentionPercentage: selectedContract?.retentionPercentage,
-        realizationProgress: selectedContract?.realizationByPeriod[periodKey],
+        realizationProgress: selectedContract?.realizationDeltaByPeriod[periodKey],
         billedProgress: selectedContract?.billedByPeriod[periodKey],
       }),
     [selectedContract, periodKey],
@@ -150,7 +150,7 @@ export function BillingSubmitDialog({
       contractValue: nextContract?.contractValue ?? '0',
       dpPercentage: nextContract?.dpPercentage,
       retentionPercentage: nextContract?.retentionPercentage,
-      realizationProgress: nextContract?.realizationByPeriod[nextPeriodKey],
+      realizationProgress: nextContract?.realizationDeltaByPeriod[nextPeriodKey],
       billedProgress: nextContract?.billedByPeriod[nextPeriodKey],
     });
 
@@ -187,7 +187,7 @@ export function BillingSubmitDialog({
       onClose={onClose}
       size="lg"
       title="Ajukan Tagihan"
-      description="Persentase default adalah sisa siap tagih; nominal netto dihitung otomatis setelah Pot. DP dan retensi."
+      description="Persentase default adalah sisa delta realisasi periode; nominal netto dihitung otomatis setelah Pot. DP dan retensi."
     >
       <form onSubmit={submit} className="space-y-3">
         {error ? (
@@ -239,7 +239,7 @@ export function BillingSubmitDialog({
         >
           <div>
             <p className="font-semibold uppercase tracking-wide text-slate-500">
-              Realisasi progres
+              Realisasi periode
             </p>
             <p className="num mt-0.5 text-sm font-semibold text-slate-900">
               {context.realizationProgress.toFixed(2)}%
@@ -303,7 +303,7 @@ export function BillingSubmitDialog({
           <Field
             label="Persentase yang Ditagih (%)"
             required
-            hint="Tidak boleh melebihi sisa siap tagih, kecuali override ADMIN."
+            hint="Tidak boleh melebihi sisa delta realisasi periode, kecuali override ADMIN."
           >
             <Input
               type="number"

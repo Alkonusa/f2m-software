@@ -109,7 +109,7 @@ describe('BillingTab', () => {
   it('menampilkan konteks periode dan memblokir persentase melebihi sisa untuk non-admin', async () => {
     const user = userEvent.setup();
     const flow = makeCashFlow();
-    flow.contracts[0].months[0].realizationProgress = '30.00';
+    flow.contracts[0].months[0].realizedDeltaProgress = '30.00';
     flow.contracts[0].months[0].realizedCashIn = '150000000.00';
 
     renderTab({
@@ -136,7 +136,7 @@ describe('BillingTab', () => {
   it('mengizinkan ADMIN override batas sisa siap tagih', async () => {
     const user = userEvent.setup();
     const flow = makeCashFlow();
-    flow.contracts[0].months[0].realizationProgress = '30.00';
+    flow.contracts[0].months[0].realizedDeltaProgress = '30.00';
     flow.contracts[0].months[0].realizedCashIn = '150000000.00';
 
     renderTab({
@@ -153,5 +153,43 @@ describe('BillingTab', () => {
 
     expect(screen.getByText('Override ADMIN')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Simpan Tagihan' })).toBeEnabled();
+  });
+
+  it('menampilkan sisa DELTA periode: Mar 6% ditagih, Apr kumulatif 10% → sisa 4%', async () => {
+    const user = userEvent.setup();
+    const flow = makeCashFlow();
+    const baseMonth = flow.contracts[0].months[0];
+
+    flow.contracts[0].months = [
+      {
+        ...baseMonth,
+        periodMonth: 3,
+        realizationProgress: '6.00',
+        realizedDeltaProgress: '6.00',
+      },
+      {
+        ...baseMonth,
+        periodMonth: 4,
+        realizationProgress: '10.00',
+        realizedDeltaProgress: '4.00',
+      },
+    ];
+    flow.months = [...flow.months, { ...flow.months[2], periodMonth: 4 }];
+
+    renderTab({
+      cashFlow: flow,
+      billings: [makeContractBilling({ periodMonth: 3, billedProgressPct: '6.00' })],
+      effectiveRole: 'KEUANGAN',
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Ajukan Tagihan' }));
+    fireEvent.change(screen.getByLabelText(/Periode Tagihan/), {
+      target: { value: '2026-04' },
+    });
+
+    const context = screen.getByTestId('billing-period-context');
+    expect(context.textContent).toContain('4.00%');
+    expect(context.textContent).not.toContain('10.00%');
+    expect(screen.getByLabelText(/Persentase yang Ditagih/)).toHaveValue(4);
   });
 });

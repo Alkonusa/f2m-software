@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { DbClient } from '../../db';
 import {
+  buildBillingDueReminderPlan,
   buildOverdueReminderPlan,
   computeOverdueCycle,
   dispatchOverduePaymentReminders,
@@ -316,6 +317,81 @@ describe('dispatchOverduePaymentReminders', () => {
 
     expect(result.remindersCreated).toBe(0);
     expect(notifications).toHaveLength(0);
+  });
+});
+
+describe('buildBillingDueReminderPlan', () => {
+  const recipients = [
+    {
+      projectId: PROJECT.projectId,
+      userId: 'user-pic',
+      userName: 'PIC Proyek',
+    },
+  ];
+
+  const baseBilling = {
+    billingId: 'billing-1',
+    ...PROJECT,
+    contractName: 'Kontrak Utama',
+    invoiceNumber: 'INV/001',
+    dueDate: new Date(Date.UTC(2026, 5, 1)),
+    amount: '5000000.00',
+    status: 'DIAJUKAN',
+    paidDate: null,
+  };
+
+  it('belum mengirim pengingat sebelum H+2', () => {
+    const plan = buildBillingDueReminderPlan({
+      billings: [baseBilling],
+      recipients,
+      now: atWibDate(2026, 6, 2),
+    });
+
+    expect(plan).toEqual([]);
+  });
+
+  it('mengirim pengingat H+2 ke PIC Proyek dengan rincian tagihan', () => {
+    const plan = buildBillingDueReminderPlan({
+      billings: [baseBilling],
+      recipients,
+      now: atWibDate(2026, 6, 3),
+    });
+
+    expect(plan).toHaveLength(1);
+    expect(plan[0]).toMatchObject({
+      userId: 'user-pic',
+      billingId: 'billing-1',
+      invoiceNumber: 'INV/001',
+      billingCycle: 1,
+      daysOverdue: 2,
+      projectName: PROJECT.projectName,
+    });
+    expect(plan[0].title).toContain('Jatuh Tempo 2 Hari');
+    expect(plan[0].message).toContain('INV/001');
+    expect(plan[0].message).toContain('KEUANGAN');
+  });
+
+  it('tidak mengirim pengingat bila tagihan sudah lunas atau sudah dibayar', () => {
+    const plan = buildBillingDueReminderPlan({
+      billings: [
+        { ...baseBilling, status: 'LUNAS' },
+        { ...baseBilling, billingId: 'billing-2', paidDate: new Date() },
+      ],
+      recipients,
+      now: atWibDate(2026, 6, 10),
+    });
+
+    expect(plan).toEqual([]);
+  });
+
+  it('tidak membuat duplikat penerima dalam satu pemanggilan', () => {
+    const plan = buildBillingDueReminderPlan({
+      billings: [baseBilling],
+      recipients: [...recipients, ...recipients],
+      now: atWibDate(2026, 6, 3),
+    });
+
+    expect(plan).toHaveLength(1);
   });
 });
 

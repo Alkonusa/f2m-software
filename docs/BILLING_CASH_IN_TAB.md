@@ -98,9 +98,9 @@ Baris matriks per periode:
 
 Saat **Kontrak + Periode** dipilih, form menampilkan:
 
-- **Realisasi progres** bulan itu (`MonthlyProgressRealization.cumulativeProgress`).
-- **Sudah ditagih** = total `ContractBilling.billedProgressPct` pada kontrak+periode yang sama.
-- **Sisa siap tagih (%)** = `max(realisasi − sudah ditagih, 0)` beserta nominal nettonya.
+- **Realisasi periode (delta)** = `kumulatif bulan ini − kumulatif bulan sebelumnya` (bulan pertama / tanpa baris sebelumnya = kumulatif bulan ini, minimal 0). Bukan angka kumulatif, sehingga progres bulan lalu yang sudah ditagih tidak dihitung ulang. Contoh: Mar 26 = 6%, Apr 26 = 10% → delta Apr = 4%.
+- **Sudah ditagih** = total `ContractBilling.billedProgressPct` pada kontrak+periode yang sama (semua status).
+- **Sisa siap tagih (%)** = `max(delta realisasi − sudah ditagih, 0)` beserta nominal nettonya.
 
 Input **Persentase yang Ditagih (%)** default ke sisa tersebut. Perubahan persentase langsung menghitung:
 
@@ -112,8 +112,9 @@ amountNetto = % × nilai kontrak − Pot. DP − Retensi
 Validasi:
 
 - `billedProgressPct` 0–100.
-- Tidak boleh melebihi sisa % realisasi yang belum ditagih pada periode itu.
+- Tidak boleh melebihi sisa delta realisasi yang belum ditagih pada periode itu (tagihan parsial diperbolehkan: delta 6% dapat ditagih 4% lalu 2%).
 - ADMIN dapat override dengan peringatan eksplisit; non-ADMIN ditolak di UI **dan** service.
+- Tahun `submittedDate` maksimal 1 tahun dari `periodYear`; `paidDate` tidak boleh sebelum `submittedDate` (agar baris Cair tidak mendahului Diajukan dan Outstanding tidak minus).
 
 ## 5. UI
 
@@ -134,5 +135,5 @@ Validasi:
 | --- | --- |
 | `npx prisma db push` + `npx prisma generate` | Sukses |
 | `npx tsc --noEmit` | Lulus |
-| `npx vitest run` | 41 file / 382 test lulus |
+| `npx vitest run` | 45 file / 427 test lulus |
 | `npx next build` | Sukses |

@@ -23,7 +23,13 @@ export const createContractBillingSchema = z.object({
   ),
   billedProgressPct: percentageString('Persentase yang ditagih').nullish(),
   notes: optionalText(500, 'Catatan').nullish(),
-});
+}).refine(
+  (input) => Math.abs(Number(input.submittedDate.slice(0, 4)) - input.periodYear) <= 1,
+  {
+    message: 'Tahun tanggal ajuan tagihan maksimal 1 tahun dari periode tagihan.',
+    path: ['submittedDate'],
+  },
+);
 
 export type CreateContractBillingInput = z.infer<typeof createContractBillingSchema>;
 

@@ -57,6 +57,39 @@ export interface ReminderRecipientInput {
   userName: string;
 }
 
+/** Pengingat tagihan dikirim H+2 setelah jatuh tempo. */
+export const BILLING_REMINDER_OFFSET_DAYS = 2;
+
+export interface BillingReminderInput {
+  billingId: string;
+  projectId: string;
+  projectCode: string;
+  projectName: string;
+  contractName: string;
+  invoiceNumber: string;
+  dueDate: Date;
+  amount: Decimal.Value;
+  status: string;
+  paidDate: Date | null;
+}
+
+export interface BillingReminderPlanItem {
+  userId: string;
+  userName: string;
+  projectId: string;
+  projectCode: string;
+  projectName: string;
+  billingId: string;
+  invoiceNumber: string;
+  contractName: string;
+  billingCycle: number;
+  daysOverdue: number;
+  title: string;
+  message: string;
+  dueDate: Date;
+  amount: string;
+}
+
 export interface ReminderPlanItem {
   userId: string;
   userName: string;
@@ -75,6 +108,8 @@ export interface ReminderPlanItem {
   amount: string;
 }
 
+export type NotificationKind = 'PAYMENT_OVERDUE' | 'BILLING_DUE';
+
 export interface NotificationDTO {
   id: string;
   userId: string;
@@ -82,10 +117,15 @@ export interface NotificationDTO {
   projectId: string;
   projectCode: string;
   projectName: string;
-  purchaseOrderId: string;
+  /** Jenis pengingat: jadwal PO lewat tempo atau tagihan kontrak lewat tempo. */
+  kind: NotificationKind;
+  purchaseOrderId: string | null;
   poNumber: string | null;
-  installmentType: ReminderInstallmentType;
+  installmentType: ReminderInstallmentType | null;
   overdueCycle: number;
+  /** ID tagihan kontrak untuk pengingat `BILLING_DUE`. */
+  billingId: string | null;
+  invoiceNumber: string | null;
   daysOverdue: number;
   title: string;
   message: string;
@@ -139,6 +179,16 @@ export interface ReminderDispatchResult {
   checkedAt: string;
   schedulesScanned: number;
   overdueSchedules: number;
+  remindersCreated: number;
+  remindersSkipped: number;
+  projectIds: string[];
+  created: NotificationDTO[];
+}
+
+export interface BillingReminderDispatchResult {
+  checkedAt: string;
+  billingsScanned: number;
+  dueBillings: number;
   remindersCreated: number;
   remindersSkipped: number;
   projectIds: string[];
@@ -283,6 +333,84 @@ export function buildOverdueReminderPlan({
   return plan;
 }
 
+/**
+ * Rencana pengingat tagihan kontrak (murni, tanpa database).
+ *
+ * Aturan: tagihan yang belum `LUNAS` dan belum punya `paidDate` mendapat
+ * pengingat H+2 setelah jatuh tempo. Satu pengingat per tagihan per penerima
+ * (`billingCycle = 1`) agar cron harian tidak membuat duplikat.
+ */
+export function buildBillingDueReminderPlan({
+  billings,
+  recipients,
+  now = new Date(),
+}: {
+  billings: readonly BillingReminderInput[];
+  recipients: readonly ReminderRecipientInput[];
+  now?: Date;
+}): BillingReminderPlanItem[] {
+  const recipientsByProject = new Map<string, ReminderRecipientInput[]>();
+
+  for (const recipient of recipients) {
+    const list = recipientsByProject.get(recipient.projectId) ?? [];
+    list.push(recipient);
+    recipientsByProject.set(recipient.projectId, list);
+  }
+
+  const seen = new Set<string>();
+  const plan: BillingReminderPlanItem[] = [];
+
+  for (const billing of billings) {
+    if (billing.status === 'LUNAS' || billing.paidDate !== null) {
+      continue;
+    }
+
+    const { daysOverdue } = computeOverdueCycle(billing.dueDate, now);
+
+    if (daysOverdue < BILLING_REMINDER_OFFSET_DAYS) {
+      continue;
+    }
+
+    const billingCycle = 1;
+    const amount = decimalToMoneyString(billing.amount);
+    const dateLabel = formatDueDate(billing.dueDate);
+    const title = `Tagihan Jatuh Tempo ${daysOverdue} Hari`;
+    const message =
+      `Tagihan ${billing.invoiceNumber} (${billing.contractName} • ${billing.projectName}) ` +
+      `jatuh tempo ${dateLabel} sebesar ${formatRupiah(amount)} belum dibayar. ` +
+      `Mohon koordinasikan pembayaran dengan bagian KEUANGAN.`;
+
+    for (const recipient of recipientsByProject.get(billing.projectId) ?? []) {
+      const key = [recipient.userId, billing.billingId, billingCycle].join('|');
+
+      if (seen.has(key)) {
+        continue;
+      }
+
+      seen.add(key);
+
+      plan.push({
+        userId: recipient.userId,
+        userName: recipient.userName,
+        projectId: billing.projectId,
+        projectCode: billing.projectCode,
+        projectName: billing.projectName,
+        billingId: billing.billingId,
+        invoiceNumber: billing.invoiceNumber,
+        contractName: billing.contractName,
+        billingCycle,
+        daysOverdue,
+        title,
+        message,
+        dueDate: startOfUtcDay(billing.dueDate),
+        amount,
+      });
+    }
+  }
+
+  return plan;
+}
+
 function planToDTO(
   item: ReminderPlanItem,
   created: { id: string; createdAt: Date; isRead: boolean },
@@ -294,10 +422,41 @@ function planToDTO(
     projectId: item.projectId,
     projectCode: item.projectCode,
     projectName: item.projectName,
+    kind: 'PAYMENT_OVERDUE',
     purchaseOrderId: item.purchaseOrderId,
     poNumber: item.poNumber,
     installmentType: item.installmentType,
     overdueCycle: item.overdueCycle,
+    billingId: null,
+    invoiceNumber: null,
+    daysOverdue: item.daysOverdue,
+    title: item.title,
+    message: item.message,
+    dueDate: item.dueDate.toISOString().slice(0, 10),
+    amount: item.amount,
+    isRead: created.isRead,
+    createdAt: created.createdAt.toISOString(),
+  };
+}
+
+function billingPlanToDTO(
+  item: BillingReminderPlanItem,
+  created: { id: string; createdAt: Date; isRead: boolean },
+): NotificationDTO {
+  return {
+    id: created.id,
+    userId: item.userId,
+    recipientName: item.userName,
+    projectId: item.projectId,
+    projectCode: item.projectCode,
+    projectName: item.projectName,
+    kind: 'BILLING_DUE',
+    purchaseOrderId: null,
+    poNumber: null,
+    installmentType: null,
+    overdueCycle: 0,
+    billingId: item.billingId,
+    invoiceNumber: item.invoiceNumber,
     daysOverdue: item.daysOverdue,
     title: item.title,
     message: item.message,
@@ -525,13 +684,173 @@ export async function dispatchOverduePaymentReminders(
   };
 }
 
+/**
+ * Memindai tagihan kontrak yang belum lunas, lalu membuat notifikasi H+2
+ * setelah jatuh tempo untuk anggota proyek ber-role PIC_PROYEK.
+ * Unique `[userId, contractBillingId, billingCycle]` menjamin idempoten.
+ */
+export async function dispatchBillingDueReminders(
+  options: ReminderDispatchOptions = {},
+): Promise<BillingReminderDispatchResult> {
+  const client = options.client ?? db;
+  const now = options.now ?? new Date();
+  const hooks = options.hooks ?? [];
+
+  const where: Prisma.ContractBillingWhereInput = {
+    status: { not: 'LUNAS' },
+    paidDate: null,
+  };
+
+  if (options.projectId) {
+    where.contract = { projectId: options.projectId };
+  }
+
+  const billings = await client.contractBilling.findMany({
+    where,
+    include: {
+      contract: {
+        include: { project: true },
+      },
+    },
+  });
+
+  const billingInputs: BillingReminderInput[] = billings.map((billing) => ({
+    billingId: billing.id,
+    projectId: billing.contract.projectId,
+    projectCode: billing.contract.project.code,
+    projectName: billing.contract.project.name,
+    contractName: billing.contract.name,
+    invoiceNumber: billing.invoiceNumber,
+    dueDate: billing.dueDate,
+    amount: billing.amountNetto,
+    status: billing.status,
+    paidDate: billing.paidDate,
+  }));
+
+  const projectIds = Array.from(new Set(billingInputs.map((row) => row.projectId)));
+
+  const memberWhere: Prisma.ProjectMemberWhereInput = {
+    projectId: { in: projectIds },
+    user: { isActive: true },
+    OR: [
+      { projectRole: 'PIC_PROYEK' },
+      { projectRole: null, user: { role: 'PIC_PROYEK' } },
+    ],
+  };
+
+  if (options.recipientUserId) {
+    memberWhere.userId = options.recipientUserId;
+  }
+
+  const members =
+    projectIds.length === 0
+      ? []
+      : await client.projectMember.findMany({
+          where: memberWhere,
+          select: {
+            projectId: true,
+            userId: true,
+            user: { select: { name: true } },
+          },
+        });
+
+  const recipients: ReminderRecipientInput[] = members.map((member) => ({
+    projectId: member.projectId,
+    userId: member.userId,
+    userName: member.user.name,
+  }));
+
+  const plan = buildBillingDueReminderPlan({ billings: billingInputs, recipients, now });
+
+  const userIds = Array.from(new Set(plan.map((item) => item.userId)));
+  const billingIds = Array.from(new Set(plan.map((item) => item.billingId)));
+
+  const existing =
+    plan.length === 0
+      ? []
+      : await client.notification.findMany({
+          where: {
+            userId: { in: userIds },
+            contractBillingId: { in: billingIds },
+          },
+          select: { userId: true, contractBillingId: true, billingCycle: true },
+        });
+
+  const existingKeys = new Set(
+    existing.map((row) => [row.userId, row.contractBillingId, row.billingCycle].join('|')),
+  );
+
+  const pending = plan.filter(
+    (item) =>
+      !existingKeys.has([item.userId, item.billingId, item.billingCycle].join('|')),
+  );
+
+  const created: NotificationDTO[] = [];
+  let skipped = 0;
+
+  for (const item of pending) {
+    try {
+      const record = await client.notification.create({
+        data: {
+          userId: item.userId,
+          projectId: item.projectId,
+          contractBillingId: item.billingId,
+          billingCycle: item.billingCycle,
+          overdueCycle: 0,
+          title: item.title,
+          message: item.message,
+          dueDate: item.dueDate,
+          amount: new Prisma.Decimal(item.amount),
+        },
+        select: { id: true, createdAt: true, isRead: true },
+      });
+
+      const dto = billingPlanToDTO(item, record);
+      created.push(dto);
+
+      if (hooks.length > 0) {
+        await deliverReminder(hooks, {
+          notification: dto,
+          recipientUserId: item.userId,
+          projectId: item.projectId,
+        });
+      }
+    } catch (error) {
+      if (isUniqueConstraintError(error)) {
+        skipped += 1;
+        continue;
+      }
+
+      throw error;
+    }
+  }
+
+  const dueBillings = billingInputs.filter(
+    (row) =>
+      row.status !== 'LUNAS' &&
+      row.paidDate === null &&
+      computeOverdueCycle(row.dueDate, now).daysOverdue >= BILLING_REMINDER_OFFSET_DAYS,
+  ).length;
+
+  return {
+    checkedAt: now.toISOString(),
+    billingsScanned: billingInputs.length,
+    dueBillings,
+    remindersCreated: created.length,
+    remindersSkipped: skipped,
+    projectIds,
+    created,
+  };
+}
+
 function mapNotificationRow(row: {
   id: string;
   userId: string;
   projectId: string;
-  purchaseOrderId: string;
-  installmentType: PaymentType;
+  purchaseOrderId: string | null;
+  installmentType: PaymentType | null;
   overdueCycle: number;
+  contractBillingId: string | null;
   title: string;
   message: string;
   dueDate: Date;
@@ -540,7 +859,8 @@ function mapNotificationRow(row: {
   createdAt: Date;
   user: { name: string };
   project: { code: string; name: string };
-  purchaseOrderItem: { poNumber: string | null };
+  purchaseOrderItem: { poNumber: string | null } | null;
+  contractBilling: { invoiceNumber: string } | null;
 }): NotificationDTO {
   return {
     id: row.id,
@@ -549,10 +869,13 @@ function mapNotificationRow(row: {
     projectId: row.projectId,
     projectCode: row.project.code,
     projectName: row.project.name,
+    kind: row.contractBillingId === null ? 'PAYMENT_OVERDUE' : 'BILLING_DUE',
     purchaseOrderId: row.purchaseOrderId,
-    poNumber: row.purchaseOrderItem.poNumber,
+    poNumber: row.purchaseOrderItem?.poNumber ?? null,
     installmentType: row.installmentType,
     overdueCycle: row.overdueCycle,
+    billingId: row.contractBillingId,
+    invoiceNumber: row.contractBilling?.invoiceNumber ?? null,
     daysOverdue: computeOverdueCycle(row.dueDate).daysOverdue,
     title: row.title,
     message: row.message,
@@ -567,6 +890,7 @@ const NOTIFICATION_INCLUDE = {
   user: { select: { name: true } },
   project: { select: { code: true, name: true } },
   purchaseOrderItem: { select: { poNumber: true } },
+  contractBilling: { select: { invoiceNumber: true } },
 } satisfies Prisma.NotificationInclude;
 
 /**

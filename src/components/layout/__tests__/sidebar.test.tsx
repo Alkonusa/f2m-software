@@ -73,11 +73,25 @@ describe('Sidebar', () => {
     },
   );
 
-  it('PIC/PM Proyek tidak melihat grup Finance maupun menu admin', () => {
+  it('PIC Proyek hanya melihat Finance → Semua Tagihan', () => {
     render(<Sidebar user={makeUser('PIC_PROYEK')} />);
+
+    expect(screen.getByText('Finance')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Semua Tagihan' })).toHaveAttribute(
+      'href',
+      '/finance/tagihan',
+    );
+    expect(screen.queryByRole('link', { name: 'Semua PO' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Kelola Anggota' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Portfolio Eksekutif' })).toBeInTheDocument();
+  });
+
+  it('PM Proyek tidak melihat grup Finance maupun menu admin', () => {
+    render(<Sidebar user={makeUser('PM_PROYEK')} />);
 
     expect(screen.queryByText('Finance')).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Semua PO' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Semua Tagihan' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Kelola Anggota' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Portfolio Eksekutif' })).toBeInTheDocument();
   });

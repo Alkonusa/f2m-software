@@ -36,10 +36,13 @@ function makeNotification(overrides: Partial<NotificationDTO> = {}): Notificatio
     projectId: 'project-1',
     projectCode: 'F2M-001',
     projectName: 'Proyek Gedung X',
+    kind: 'PAYMENT_OVERDUE',
     purchaseOrderId: 'po-1',
     poNumber: 'PO-001',
     installmentType: 'PELUNASAN',
     overdueCycle: 1,
+    billingId: null,
+    invoiceNumber: null,
     daysOverdue: 14,
     title: 'Jatuh Tempo Lewat 1 Minggu (Siklus #1)',
     message: 'Pelunasan PO-001 (Proyek Gedung X) belum dibayar.',
@@ -60,7 +63,10 @@ function makeList(overrides: Partial<NotificationListDTO> = {}): NotificationLis
   };
 }
 
-function renderBell(role: 'KEUANGAN' | 'ADMIN' = 'KEUANGAN', userId = 'user-keuangan') {
+function renderBell(
+  role: 'KEUANGAN' | 'ADMIN' | 'PIC_PROYEK' = 'KEUANGAN',
+  userId = 'user-keuangan',
+) {
   return render(
     <ToastProvider>
       <NotificationBell role={role} userId={userId} />
@@ -166,6 +172,48 @@ describe('NotificationBell', () => {
     expect(
       screen.getByRole('button', { name: /Notifikasi \(tidak ada notifikasi baru\)/i }),
     ).toBeInTheDocument();
+  });
+
+  it('PIC Proyek menerima pengingat tagihan dan diarahkan ke tab penagihan', async () => {
+    const user = userEvent.setup();
+    const billingNotification = makeNotification({
+      id: 'notification-billing',
+      kind: 'BILLING_DUE',
+      purchaseOrderId: null,
+      poNumber: null,
+      installmentType: null,
+      billingId: 'billing-1',
+      invoiceNumber: 'INV/001',
+      title: 'Tagihan Jatuh Tempo 3 Hari',
+    });
+
+    apiRequestMock.mockImplementation((url: string) => {
+      if (url === '/api/notifications') {
+        return Promise.resolve(makeList({ notifications: [billingNotification] }));
+      }
+
+      if (url === '/api/notifications/notification-billing/read') {
+        return Promise.resolve({ notification: { id: 'notification-billing', isRead: true } });
+      }
+
+      return Promise.resolve({ ok: true });
+    });
+
+    renderBell('PIC_PROYEK', 'user-pic');
+    await user.click(
+      await screen.findByRole('button', { name: /Notifikasi \(1 notifikasi belum dibaca\)/i }),
+    );
+
+    expect(screen.getByText('Proyek Gedung X · Tagihan INV/001')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Tagihan Jatuh Tempo 3 Hari/i }));
+
+    await waitFor(() => {
+      expect(apiRequestMock).toHaveBeenCalledWith('/api/notifications/notification-billing/read', {
+        method: 'PATCH',
+      });
+    });
+    expect(routerMock.push).toHaveBeenCalledWith('/projects/project-1?tab=billing');
   });
 
   it('ADMIN melihat monitoring tanpa tombol tandai dan tetap bisa membuka proyek', async () => {

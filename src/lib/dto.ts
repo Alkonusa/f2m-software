@@ -60,3 +60,13 @@ export type {
   FinancePoRowDTO,
   FinancePoTermRowDTO,
 } from '@/server/services';
+
+export type {
+  FinanceBillingDatasetDTO,
+  FinanceBillingFilterOptionsDTO,
+  FinanceBillingKpiDTO,
+  FinanceBillingPageDTO,
+  FinanceBillingPaginationDTO,
+  FinanceBillingProjectSummaryDTO,
+  FinanceBillingRowDTO,
+} from '@/server/services';

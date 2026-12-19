@@ -18,6 +18,7 @@ import {
   type DeleteContractBillingInput,
   type MarkContractBillingPaidInput,
 } from '../validation';
+import { resolveRealizationDeltaForPeriod } from '../../core/engine';
 import { formatDatabaseDate, toDatabaseDate } from '../validation/dates';
 import {
   getClosedPeriodKeys,
@@ -153,16 +154,11 @@ export async function createContractBilling(
     });
   }
 
-  const [realizationRow, billedAggregate] = await Promise.all([
-    db.monthlyProgressRealization.findUnique({
-      where: {
-        contractId_periodYear_periodMonth: {
-          contractId: parsed.contractId,
-          periodYear: period.periodYear,
-          periodMonth: period.periodMonth,
-        },
-      },
-      select: { cumulativeProgress: true },
+  const [realizationRows, billedAggregate] = await Promise.all([
+    db.monthlyProgressRealization.findMany({
+      where: { contractId: parsed.contractId },
+      select: { periodYear: true, periodMonth: true, cumulativeProgress: true },
+      orderBy: [{ periodYear: 'asc' }, { periodMonth: 'asc' }],
     }),
     db.contractBilling.aggregate({
       where: {
@@ -174,10 +170,12 @@ export async function createContractBilling(
     }),
   ]);
 
-  const realizationPct = realizationRow?.cumulativeProgress ?? new Decimal(0);
+  // Hak tagih memakai DELTA realisasi periode terpilih (bukan kumulatif) agar
+  // progres bulan sebelumnya yang sudah ditagih tidak dihitung ulang.
+  const realizationPctPeriod = resolveRealizationDeltaForPeriod(realizationRows, period);
   const alreadyBilledPct = billedAggregate._sum.billedProgressPct ?? new Decimal(0);
   const remainingPct = Decimal.max(
-    realizationPct.minus(alreadyBilledPct),
+    realizationPctPeriod.minus(alreadyBilledPct),
     new Decimal(0),
   );
   const billedProgressPct =
@@ -189,7 +187,7 @@ export async function createContractBilling(
 
   if (billedProgressPct.gt(remainingPct) && !canOverride) {
     throw new ValidationError(
-      `Persentase yang ditagih (${billedProgressPct.toFixed(2)}%) melebihi sisa siap tagih periode ini (${remainingPct.toFixed(2)}%).`,
+      `Persentase yang ditagih (${billedProgressPct.toFixed(2)}%) melebihi sisa delta realisasi periode ini (${remainingPct.toFixed(2)}%).`,
       {
         requestedProgressPct: billedProgressPct.toFixed(2),
         remainingProgressPct: remainingPct.toFixed(2),
@@ -292,6 +290,16 @@ export async function markContractBillingPaid(
 
   if (paidDate === null) {
     throw new RangeError('Tanggal pembayaran tagihan tidak valid.');
+  }
+
+  if (differenceInCalendarDays(paidDate, billing.submittedDate) < 0) {
+    throw new ValidationError(
+      'Tanggal cair tidak boleh sebelum tanggal ajuan tagihan.',
+      {
+        paidDate: formatDatabaseDate(paidDate),
+        submittedDate: formatDatabaseDate(billing.submittedDate),
+      },
+    );
   }
 
   const paidPeriod = periodFromIsoDate(

@@ -1,7 +1,9 @@
 'use client';
 
 import {
+  ArrowDownLeft,
   ArrowRight,
+  ArrowUpRight,
   BadgeCheck,
   Building2,
   ClipboardList,
@@ -24,6 +26,7 @@ import { formatCurrency, periodLabel } from '@/lib/format';
 import { isReadOnlyRole } from '@/lib/roles';
 import { NewProjectDialog } from './new-project-dialog';
 import { PortfolioCashFlowChart } from './portfolio-cash-flow-chart';
+import { PortfolioCashFlowMatrix } from './portfolio-cash-flow-matrix';
 
 export function PortfolioDashboard({
   role,
@@ -35,7 +38,6 @@ export function PortfolioDashboard({
   const [dialogOpen, setDialogOpen] = useState(false);
   const { totals } = portfolio;
   const isAdmin = role === 'ADMIN';
-  const closingNegative = Number(totals.closingCashBalance) < 0;
   const firstMonth = portfolio.months[0];
   const lastMonth = portfolio.months[portfolio.months.length - 1];
 
@@ -66,13 +68,13 @@ export function PortfolioDashboard({
         title="Mulai dari sini"
         description="Angka pada kartu di bawah adalah gabungan seluruh proyek yang dapat Anda akses. Buka workspace proyek untuk melihat rincian kontrak, pengadaan, dan cash flow."
         steps={[
-          'Periksa saldo kas akhir dan status rekonsiliasi.',
+          'Periksa status rekonsiliasi.',
           'Cari proyek pada tabel Daftar Proyek.',
           'Tekan Buka Workspace untuk melihat rincian bulanan.',
         ]}
       />
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           label="Total Nilai Kontrak"
           value={formatCurrency(totals.contractValue)}
@@ -94,13 +96,6 @@ export function PortfolioDashboard({
           icon={<BadgeCheck className="size-4" />}
         />
         <KpiCard
-          label="Saldo Kas Akhir"
-          value={formatCurrency(totals.closingCashBalance)}
-          hint={`Cash In ${formatCurrency(totals.totalCashIn)}`}
-          tone={closingNegative ? 'negative' : 'positive'}
-          icon={<Wallet className="size-4" />}
-        />
-        <KpiCard
           label="Status Rekonsiliasi"
           value={totals.unbalancedProjectCount === 0 ? 'CQ = 0' : `${totals.unbalancedProjectCount} proyek`}
           hint={
@@ -112,6 +107,37 @@ export function PortfolioDashboard({
           icon={<TrendingUp className="size-4" />}
         />
       </div>
+
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <KpiCard
+          label="Cash In"
+          value={formatCurrency(totals.totalCashIn)}
+          hint={`Realisasi ${formatCurrency(totals.totalCashInRealized)}`}
+          tone="positive"
+          icon={<ArrowDownLeft className="size-4" />}
+        />
+        <KpiCard
+          label="Cash Out"
+          value={formatCurrency(totals.totalCashOut)}
+          hint={`Rencana ${formatCurrency(totals.totalCashOutPlanned)} • Realisasi ${formatCurrency(totals.totalCashOutRealized)}`}
+          tone="warning"
+          icon={<ArrowUpRight className="size-4" />}
+        />
+        <KpiCard
+          label="Saldo Kas Akhir"
+          value={formatCurrency(totals.closingCashBalance)}
+          hint={`Proyeksi • Realisasi ${formatCurrency(totals.closingCashBalanceRealized)}`}
+          tone={Number(totals.closingCashBalance) < 0 ? 'negative' : 'info'}
+          icon={<Wallet className="size-4" />}
+        />
+      </div>
+
+      {Number(totals.undatedCashOut) > 0 ? (
+        <p className="text-xs text-amber-700">
+          Catatan: {formatCurrency(totals.undatedCashOut)} kewajiban termin PO belum memiliki tanggal
+          efektif sehingga belum masuk kurva saldo.
+        </p>
+      ) : null}
 
       {totals.deficitProjectCount > 0 ? (
         <Alert tone="warning" title="Perhatian likuiditas">
@@ -126,7 +152,7 @@ export function PortfolioDashboard({
       <Card>
         <CardHeader
           title="Proyeksi Arus Kas Portofolio"
-          description="Gabungan Cash In dan Cash Out bulanan seluruh proyek yang dapat Anda akses."
+          description="Empat seri Cash In/Cash Out (rencana & realisasi) beserta saldo kumulatifnya, gabungan seluruh proyek yang dapat Anda akses."
           action={
             <div className="flex flex-wrap items-center gap-3 text-xs font-medium text-slate-700">
               <span className="flex items-center gap-1.5">
@@ -136,7 +162,10 @@ export function PortfolioDashboard({
                 <span aria-hidden className="size-2.5 rounded-full bg-rose-400" /> Cash Out
               </span>
               <span className="flex items-center gap-1.5">
-                <span aria-hidden className="size-2.5 rounded-full bg-indigo-600" /> Saldo
+                <span aria-hidden className="size-2.5 rounded-full bg-indigo-600" /> Saldo Proyeksi
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span aria-hidden className="size-2.5 rounded-full bg-slate-500" /> Saldo Realisasi
               </span>
             </div>
           }
@@ -145,6 +174,8 @@ export function PortfolioDashboard({
           <PortfolioCashFlowChart months={portfolio.months} />
         </CardBody>
       </Card>
+
+      <PortfolioCashFlowMatrix months={portfolio.months} totals={totals} />
 
       <Card>
         <CardHeader
@@ -170,7 +201,7 @@ export function PortfolioDashboard({
           </CardBody>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1180px] border-collapse text-sm">
+            <table className="w-full min-w-[1320px] border-collapse text-sm">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-100 text-left text-xs uppercase tracking-wide text-slate-700">
                   <th className="px-4 py-3 font-bold">Proyek</th>
@@ -178,7 +209,8 @@ export function PortfolioDashboard({
                   <th className="px-3 py-3 text-right font-bold">Anggaran PB</th>
                   <th className="px-3 py-3 text-right font-bold">Komitmen PO</th>
                   <th className="px-3 py-3 text-right font-bold">Cash In</th>
-                  <th className="px-3 py-3 text-right font-bold">Saldo Kas</th>
+                  <th className="px-3 py-3 text-right font-bold">Cash Out</th>
+                  <th className="px-3 py-3 text-right font-bold">Saldo Proyeksi</th>
                   <th className="px-3 py-3 font-bold">Kesehatan</th>
                   <th className="px-4 py-3 text-right font-bold">Aksi</th>
                 </tr>
@@ -213,12 +245,18 @@ export function PortfolioDashboard({
                     <td className="px-3 py-3 text-right tabular-nums text-emerald-700">
                       {formatCurrency(project.totalCashIn)}
                     </td>
+                    <td className="px-3 py-3 text-right tabular-nums text-rose-700">
+                      {formatCurrency(project.totalCashOut)}
+                    </td>
                     <td
                       className={`px-3 py-3 text-right font-semibold tabular-nums ${
                         Number(project.closingCashBalance) < 0 ? 'text-rose-700' : 'text-slate-900'
                       }`}
                     >
-                      {formatCurrency(project.closingCashBalance)}
+                      <div>{formatCurrency(project.closingCashBalance)}</div>
+                      <div className="text-xs font-normal text-slate-500">
+                        Realisasi {formatCurrency(project.closingCashBalanceRealized)}
+                      </div>
                     </td>
                     <td className="px-3 py-3">
                       <div className="flex flex-wrap gap-1">

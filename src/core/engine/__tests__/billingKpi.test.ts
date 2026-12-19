@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildBillingKpi } from '../billingKpi';
-import { resolveBillingPeriodContext } from '../billingKpi';
+import {
+  buildBillingKpi,
+  resolveBillingPeriodContext,
+  resolveRealizationDeltaForPeriod,
+} from '../billingKpi';
 
 describe('billingKpi.buildBillingKpi', () => {
   it('menghitung 4 KPI, overdue, ringkasan kontrak, dan matriks 6 baris', () => {
@@ -202,5 +205,87 @@ describe('billingKpi.buildBillingKpi', () => {
 
     expect(empty.realizationProgress.toFixed(2)).toBe('0.00');
     expect(empty.remainingProgress.toFixed(2)).toBe('0.00');
+  });
+});
+
+describe('billingKpi.resolveRealizationDeltaForPeriod', () => {
+  it('memakai delta periode, bukan kumulatif: Mar 6% lalu Apr 10% → Apr 4%', () => {
+    const months = [
+      { periodYear: 2026, periodMonth: 3, cumulativeProgress: '6.00' },
+      { periodYear: 2026, periodMonth: 4, cumulativeProgress: '10.00' },
+    ];
+
+    expect(
+      resolveRealizationDeltaForPeriod(months, { periodYear: 2026, periodMonth: 4 }).toFixed(2),
+    ).toBe('4.00');
+    expect(
+      resolveRealizationDeltaForPeriod(months, { periodYear: 2026, periodMonth: 3 }).toFixed(2),
+    ).toBe('6.00');
+  });
+
+  it('memakai kumulatif terakhir sebelum periode meski ada bulan kosong', () => {
+    const months = [
+      { periodYear: 2026, periodMonth: 1, cumulativeProgress: '2.00' },
+      { periodYear: 2026, periodMonth: 4, cumulativeProgress: '10.00' },
+    ];
+
+    expect(
+      resolveRealizationDeltaForPeriod(months, { periodYear: 2026, periodMonth: 4 }).toFixed(2),
+    ).toBe('8.00');
+  });
+
+  it('mengembalikan 0 untuk periode tanpa baris realisasi dan data menurun', () => {
+    const months = [
+      { periodYear: 2026, periodMonth: 3, cumulativeProgress: '6.00' },
+      { periodYear: 2026, periodMonth: 4, cumulativeProgress: '10.00' },
+    ];
+
+    expect(
+      resolveRealizationDeltaForPeriod(months, { periodYear: 2026, periodMonth: 5 }).toFixed(2),
+    ).toBe('0.00');
+    expect(
+      resolveRealizationDeltaForPeriod(
+        [
+          { periodYear: 2026, periodMonth: 3, cumulativeProgress: '6.00' },
+          { periodYear: 2026, periodMonth: 4, cumulativeProgress: '4.00' },
+        ],
+        { periodYear: 2026, periodMonth: 4 },
+      ).toFixed(2),
+    ).toBe('0.00');
+    expect(resolveRealizationDeltaForPeriod(null, { periodYear: 2026, periodMonth: 4 }).toFixed(2)).toBe('0.00');
+  });
+
+  it('mendukung tagihan parsial: delta 6% ditagih 4% menyisakan 2%', () => {
+    const context = resolveBillingPeriodContext({
+      contractValue: '1000000000',
+      dpPercentage: 20,
+      retentionPercentage: 5,
+      realizationProgress: '6',
+      billedProgress: '4',
+    });
+
+    expect(context.remainingProgress.toFixed(2)).toBe('2.00');
+    expect(context.remainingNetto.toFixed(2)).toBe('15000000.00');
+  });
+
+  it('tidak mengurangi delta Apr dengan tagihan Mar', () => {
+    const months = [
+      { periodYear: 2026, periodMonth: 3, cumulativeProgress: '6.00' },
+      { periodYear: 2026, periodMonth: 4, cumulativeProgress: '10.00' },
+    ];
+    const delta = resolveRealizationDeltaForPeriod(months, {
+      periodYear: 2026,
+      periodMonth: 4,
+    });
+    const context = resolveBillingPeriodContext({
+      contractValue: '1000000000',
+      dpPercentage: 20,
+      retentionPercentage: 5,
+      realizationProgress: delta,
+      billedProgress: '0',
+    });
+
+    expect(context.remainingProgress.toFixed(2)).toBe('4.00');
+    expect(context.remainingNetto.toFixed(2)).toBe('30000000.00');
   });
 });

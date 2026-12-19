@@ -1,7 +1,7 @@
 import Decimal from 'decimal.js';
 
 import { ZERO } from './decimal';
-import { isValidPeriod, type Period } from './period';
+import { comparePeriod, isValidPeriod, type Period } from './period';
 
 /**
  * Pemetaan & agregasi 4 seri data grafik Cash Flow per periode bulanan:
@@ -151,16 +151,15 @@ function isRealizedCashOut(row: CashFlowChartItemPeriodInput): boolean {
   return row.isPaid === true;
 }
 
-/**
- * Membangun 4 seri grafik Cash Flow untuk setiap bulan pada matriks.
- *
- * Bulan output mengikuti urutan `months` (matriks Proyek). Nilai agregasi
- * dihitung dengan `decimal.js` lalu dikonversi ke `number` finite agar aman
- * untuk Recharts; tidak ada `NaN`, `null`, atau saldo kas akhir.
- */
-export function buildCashFlowChartSeries(
-  input: CashFlowChartSeriesInput,
-): CashFlowChartSeriesPoint[] {
+interface CashFlowSeriesAmountMaps {
+  cashInRencana: Map<string, Decimal>;
+  cashInRealisasi: Map<string, Decimal>;
+  cashOutRencana: Map<string, Decimal>;
+  cashOutRealisasi: Map<string, Decimal>;
+}
+
+/** Agregasi Decimal 4 seri per periode (kunci `YYYY-MM`). */
+function aggregateCashFlowSeries(input: CashFlowChartSeriesInput): CashFlowSeriesAmountMaps {
   const months = input.months ?? [];
   const contracts = input.contracts;
   const items = input.items;
@@ -228,7 +227,66 @@ export function buildCashFlowChartSeries(
     }
   }
 
-  return months.flatMap((month) => {
+  return { cashInRencana, cashInRealisasi, cashOutRencana, cashOutRealisasi };
+}
+
+export interface CashFlowSeriesAmountRow extends Period {
+  amount: Decimal;
+}
+
+/**
+ * Agregasi nominal 4 seri dalam `Decimal` per periode.
+ *
+ * Sumber tunggal untuk grafik proyek dan agregasi portofolio lintas proyek;
+ * nominal tidak dikonversi ke `number` agar penjumlahan uang tetap presisi.
+ */
+export interface CashFlowSeriesAmounts {
+  cashInRencana: CashFlowSeriesAmountRow[];
+  cashInRealisasi: CashFlowSeriesAmountRow[];
+  cashOutRencana: CashFlowSeriesAmountRow[];
+  cashOutRealisasi: CashFlowSeriesAmountRow[];
+}
+
+function toAmountRows(map: Map<string, Decimal>): CashFlowSeriesAmountRow[] {
+  return [...map.entries()]
+    .map(([key, amount]) => {
+      const [year, month] = key.split('-');
+
+      return {
+        periodYear: Number(year),
+        periodMonth: Number(month),
+        amount,
+      };
+    })
+    .sort(comparePeriod);
+}
+
+export function buildCashFlowSeriesAmounts(
+  input: CashFlowChartSeriesInput,
+): CashFlowSeriesAmounts {
+  const maps = aggregateCashFlowSeries(input);
+
+  return {
+    cashInRencana: toAmountRows(maps.cashInRencana),
+    cashInRealisasi: toAmountRows(maps.cashInRealisasi),
+    cashOutRencana: toAmountRows(maps.cashOutRencana),
+    cashOutRealisasi: toAmountRows(maps.cashOutRealisasi),
+  };
+}
+
+/**
+ * Membangun 4 seri grafik Cash Flow untuk setiap bulan pada matriks.
+ *
+ * Bulan output mengikuti urutan `months` (matriks Proyek). Nilai agregasi
+ * dihitung dengan `decimal.js` lalu dikonversi ke `number` finite agar aman
+ * untuk Recharts; tidak ada `NaN`, `null`, atau saldo kas akhir.
+ */
+export function buildCashFlowChartSeries(
+  input: CashFlowChartSeriesInput,
+): CashFlowChartSeriesPoint[] {
+  const maps = aggregateCashFlowSeries(input);
+
+  return (input.months ?? []).flatMap((month) => {
     const period = readPeriod(month);
 
     if (period === null) {
@@ -241,10 +299,10 @@ export function buildCashFlowChartSeries(
       {
         periodYear: period.periodYear,
         periodMonth: period.periodMonth,
-        cashInRencana: chartNumber(cashInRencana.get(key)),
-        cashInRealisasi: chartNumber(cashInRealisasi.get(key)),
-        cashOutRencana: chartNumber(cashOutRencana.get(key)),
-        cashOutRealisasi: chartNumber(cashOutRealisasi.get(key)),
+        cashInRencana: chartNumber(maps.cashInRencana.get(key)),
+        cashInRealisasi: chartNumber(maps.cashInRealisasi.get(key)),
+        cashOutRencana: chartNumber(maps.cashOutRencana.get(key)),
+        cashOutRealisasi: chartNumber(maps.cashOutRealisasi.get(key)),
         isDeficit: month.isCumulativeDeficit === true,
       },
     ];

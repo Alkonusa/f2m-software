@@ -248,7 +248,8 @@ model ContractBilling {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  contract Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  contract      Contract       @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  notifications Notification[]
 
   @@index([contractId, periodYear, periodMonth])
   @@index([status])
@@ -402,29 +403,35 @@ model CashOutSchedule {
 // Notifikasi Pengingat Jatuh Tempo (Kelipatan 2 Minggu)
 // ---------------------------------------------------------------------------
 
-// Ditujukan kepada anggota proyek ber-role KEUANGAN. Unique constraint
-// `[userId, purchaseOrderId, installmentType, overdueCycle]` menjamin satu
-// notifikasi per siklus 14 hari, sehingga cron yang dijalankan berulang tidak
-// pernah membuat duplikat.
+// Dua jenis pengingat: (1) jadwal PO lewat jatuh tempo untuk KEUANGAN, dengan
+// unique `[userId, purchaseOrderId, installmentType, overdueCycle]` per siklus
+// 14 hari; (2) tagihan kontrak lewat jatuh tempo H+2 untuk PIC Proyek, dengan
+// unique `[userId, contractBillingId, billingCycle]`. Kolom nullable membuat
+// kedua unique constraint saling lepas (NULL dianggap berbeda oleh PostgreSQL),
+// sehingga cron berulang tidak pernah membuat duplikat.
 model Notification {
-  id              String      @id @default(cuid())
-  userId          String
-  projectId       String
-  purchaseOrderId String
-  installmentType PaymentType
-  overdueCycle    Int
-  title           String
-  message         String
-  dueDate         DateTime    @db.Date
-  amount          Decimal     @db.Decimal(18, 2)
-  isRead          Boolean     @default(false)
-  createdAt       DateTime    @default(now())
+  id                String      @id @default(cuid())
+  userId            String
+  projectId         String
+  purchaseOrderId   String?
+  installmentType   PaymentType?
+  overdueCycle      Int         @default(0)
+  contractBillingId String?
+  billingCycle      Int?
+  title             String
+  message           String
+  dueDate           DateTime    @db.Date
+  amount            Decimal     @db.Decimal(18, 2)
+  isRead            Boolean     @default(false)
+  createdAt         DateTime    @default(now())
 
   user              User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   project           Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  purchaseOrderItem PurchaseOrderItem @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  purchaseOrderItem PurchaseOrderItem? @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  contractBilling   ContractBilling?   @relation(fields: [contractBillingId], references: [id], onDelete: Cascade)
 
   @@unique([userId, purchaseOrderId, installmentType, overdueCycle])
+  @@unique([userId, contractBillingId, billingCycle])
   @@index([userId, isRead])
   @@index([projectId])
   @@index([createdAt])

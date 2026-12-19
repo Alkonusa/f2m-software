@@ -9,7 +9,12 @@ import {
   type BillingMatrixMonthInput,
   type BillingMatrixPoint,
 } from './billingMatrix';
-import { periodFromDate, type Period } from './period';
+import {
+  comparePeriod,
+  isValidPeriod,
+  periodFromDate,
+  type Period,
+} from './period';
 import { parseCalendarDate, type DateInput } from './scheduler';
 
 /**
@@ -279,11 +284,61 @@ export function calculateBillingNettoAmount(
   ).netProgressAmount;
 }
 
+export interface BillingRealizationMonthInput extends Period {
+  /** Progres realisasi kumulatif bulan tersebut (%). */
+  cumulativeProgress?: NumericInput | null;
+}
+
+/**
+ * Delta realisasi periode terpilih:
+ * `kumulatif periode ini − kumulatif terakhir sebelum periode ini`, minimal 0.
+ * Bulan tanpa baris realisasi tidak mengubah kumulatif terakhir; periode
+ * terpilih tanpa baris realisasi menghasilkan 0.
+ */
+export function resolveRealizationDeltaForPeriod(
+  months: readonly BillingRealizationMonthInput[] | null | undefined,
+  period: Period,
+): Decimal {
+  const normalized = (months ?? [])
+    .filter(
+      (month) =>
+        isValidPeriod(month) &&
+        month.cumulativeProgress !== null &&
+        month.cumulativeProgress !== undefined &&
+        month.cumulativeProgress !== '',
+    )
+    .map((month) => ({
+      periodYear: month.periodYear,
+      periodMonth: month.periodMonth,
+      cumulativeProgress: safeMoney(month.cumulativeProgress),
+    }))
+    .sort(comparePeriod);
+
+  let previous = ZERO;
+
+  for (const month of normalized) {
+    const order = comparePeriod(month, period);
+
+    if (order < 0) {
+      previous = month.cumulativeProgress;
+      continue;
+    }
+
+    if (order === 0) {
+      return Decimal.max(month.cumulativeProgress.minus(previous), ZERO);
+    }
+
+    break;
+  }
+
+  return ZERO;
+}
+
 export interface BillingPeriodContextInput {
   contractValue: NumericInput;
   dpPercentage?: NumericInput | null;
   retentionPercentage?: NumericInput | null;
-  /** Realisasi kumulatif bulan terpilih (%). */
+  /** Delta realisasi periode terpilih (%), bukan kumulatif. */
   realizationProgress?: NumericInput | null;
   /** Total persentase yang sudah ditagih pada periode itu (%). */
   billedProgress?: NumericInput | null;

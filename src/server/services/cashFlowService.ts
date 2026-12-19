@@ -32,6 +32,8 @@ import {
 } from "../validation";
 import {
   aggregateBudgetVsPo,
+  buildCashFlowSeriesAmounts,
+  buildPortfolioCashFlowMatrix,
   calculateContractCashInRealization,
   calculateLiquidityMatrix,
   calculatePortfolioCashIn,
@@ -42,6 +44,7 @@ import {
   splitPurchaseOrder,
   toCashInPeriodAmounts,
   sumMoney,
+  type CashFlowSeriesAmountRow,
   type ContractCashInConfig,
   type Period,
 } from "../../core/engine";
@@ -1715,6 +1718,18 @@ export interface PortfolioMonthDTO {
   nettCashFlow: string;
   cumulativeCashBalance: string;
   isCumulativeDeficit: boolean;
+  /** Cash In realisasi (neto progres) dari Realisasi Progres Kumulatif. */
+  cashInRealized: string;
+  /** Cash Out rencana: termin/jadwal belum dibayar yang sudah bertanggal. */
+  cashOutPlanned: string;
+  /** Cash Out realisasi: termin/jadwal LUNAS yang sudah bertanggal. */
+  cashOutRealized: string;
+  /** Nett Cash Flow realisasi = Cash In realisasi − Cash Out realisasi. */
+  nettCashFlowRealized: string;
+  /** Saldo kas kumulatif realisasi (mulai 0). */
+  cumulativeCashBalanceRealized: string;
+  /** Saldo kas kumulatif realisasi negatif pada bulan ini. */
+  isRealizedDeficit: boolean;
 }
 
 export interface PortfolioProjectSummaryDTO {
@@ -1732,6 +1747,14 @@ export interface PortfolioProjectSummaryDTO {
   closingCashBalance: string;
   hasDeficitAlert: boolean;
   isBalancedCq: boolean;
+  /** Cash In realisasi dari Realisasi Progres Kumulatif. */
+  totalCashInRealized: string;
+  /** Cash Out rencana (termin belum dibayar + jadwal legacy belum lunas). */
+  totalCashOutPlanned: string;
+  /** Cash Out realisasi (termin LUNAS + jadwal legacy lunas). */
+  totalCashOutRealized: string;
+  /** Saldo kas realisasi = Cash In realisasi − Cash Out realisasi. */
+  closingCashBalanceRealized: string;
 }
 
 export interface PortfolioSummaryDTO {
@@ -1742,11 +1765,26 @@ export interface PortfolioSummaryDTO {
     contractValue: string;
     totalPbBudgetValue: string;
     totalPoValue: string;
+    /** Cash In rencana. */
     totalCashIn: string;
+    /** Cash Out total (rencana + realisasi) yang sudah bertanggal. */
     totalCashOut: string;
+    /** Saldo kas akhir proyeksi = Cash In rencana − Cash Out total. */
     closingCashBalance: string;
     deficitProjectCount: number;
     unbalancedProjectCount: number;
+    /** Cash In realisasi. */
+    totalCashInRealized: string;
+    /** Cash Out rencana yang sudah bertanggal. */
+    totalCashOutPlanned: string;
+    /** Cash Out realisasi yang sudah bertanggal. */
+    totalCashOutRealized: string;
+    /** Nett Cash Flow realisasi = Cash In realisasi − Cash Out realisasi. */
+    nettCashFlowRealized: string;
+    /** Saldo kas akhir realisasi = Cash In realisasi − Cash Out realisasi. */
+    closingCashBalanceRealized: string;
+    /** Kewajiban bayar yang belum memiliki tanggal efektif (di luar kurva). */
+    undatedCashOut: string;
   };
   generatedAt: string;
 }
@@ -1768,22 +1806,47 @@ export async function getPortfolioSummary(
   });
 
   const summaries: PortfolioProjectSummaryDTO[] = [];
-  let totalCashIn = new Decimal(0);
-  let totalCashOut = new Decimal(0);
-  let totalClosing = new Decimal(0);
   let totalContractValue = new Decimal(0);
   let totalPb = new Decimal(0);
   let totalPo = new Decimal(0);
+  // Total seluruh termin (termasuk yang belum bertanggal) untuk deteksi selisih kurva.
+  let totalCashOutAllTerms = new Decimal(0);
 
   const monthMap = new Map<
     number,
     {
       periodYear: number;
       periodMonth: number;
-      cashIn: Decimal;
-      cashOut: Decimal;
+      cashInPlanned: Decimal;
+      cashInRealized: Decimal;
+      cashOutPlanned: Decimal;
+      cashOutRealized: Decimal;
     }
   >();
+
+  const applySeries = (
+    rows: readonly CashFlowSeriesAmountRow[],
+    field:
+      | "cashInPlanned"
+      | "cashInRealized"
+      | "cashOutPlanned"
+      | "cashOutRealized",
+  ): void => {
+    for (const row of rows) {
+      const index = row.periodYear * 12 + row.periodMonth;
+      const existing = monthMap.get(index) ?? {
+        periodYear: row.periodYear,
+        periodMonth: row.periodMonth,
+        cashInPlanned: new Decimal(0),
+        cashInRealized: new Decimal(0),
+        cashOutPlanned: new Decimal(0),
+        cashOutRealized: new Decimal(0),
+      };
+
+      existing[field] = existing[field].plus(row.amount);
+      monthMap.set(index, existing);
+    }
+  };
 
   for (const project of projects) {
     const cashFlow = await computeProjectCashFlow(project.id);
@@ -1791,26 +1854,27 @@ export async function getPortfolioSummary(
       project.contracts.map((contract) => contract.contractValue.toString()),
     );
 
-    totalCashIn = totalCashIn.plus(cashFlow.totals.totalCashIn);
-    totalCashOut = totalCashOut.plus(cashFlow.totals.totalCashOut);
-    totalClosing = totalClosing.plus(cashFlow.totals.closingCashBalance);
     totalContractValue = totalContractValue.plus(contractValue);
     totalPb = totalPb.plus(cashFlow.procurement.totalPbBudgetValue);
     totalPo = totalPo.plus(cashFlow.procurement.totalPoValue);
+    totalCashOutAllTerms = totalCashOutAllTerms
+      .plus(cashFlow.totals.totalCashOutPlanned)
+      .plus(cashFlow.totals.totalCashOutRealized);
 
-    for (const month of cashFlow.months) {
-      const index = month.periodYear * 12 + month.periodMonth;
-      const existing = monthMap.get(index) ?? {
-        periodYear: month.periodYear,
-        periodMonth: month.periodMonth,
-        cashIn: new Decimal(0),
-        cashOut: new Decimal(0),
-      };
+    const series = buildCashFlowSeriesAmounts({
+      months: cashFlow.months,
+      contracts: cashFlow.contracts,
+      items: cashFlow.items,
+    });
 
-      existing.cashIn = existing.cashIn.plus(month.totalCashIn);
-      existing.cashOut = existing.cashOut.plus(month.totalCashOut);
-      monthMap.set(index, existing);
-    }
+    applySeries(series.cashInRencana, "cashInPlanned");
+    applySeries(series.cashInRealisasi, "cashInRealized");
+    applySeries(series.cashOutRencana, "cashOutPlanned");
+    applySeries(series.cashOutRealisasi, "cashOutRealized");
+
+    const closingCashBalanceRealized = new Decimal(
+      cashFlow.totals.totalCashInRealized,
+    ).minus(cashFlow.totals.totalCashOutRealized);
 
     summaries.push({
       projectId: project.id,
@@ -1827,34 +1891,53 @@ export async function getPortfolioSummary(
       closingCashBalance: cashFlow.totals.closingCashBalance,
       hasDeficitAlert: cashFlow.hasDeficitAlert,
       isBalancedCq: cashFlow.reconciliation.isBalanced,
+      totalCashInRealized: cashFlow.totals.totalCashInRealized,
+      totalCashOutPlanned: cashFlow.totals.totalCashOutPlanned,
+      totalCashOutRealized: cashFlow.totals.totalCashOutRealized,
+      closingCashBalanceRealized:
+        decimalToMoneyString(closingCashBalanceRealized),
     });
   }
 
-  const indexes = [...monthMap.keys()].sort((left, right) => left - right);
-  const months: PortfolioMonthDTO[] = [];
-  let running = new Decimal(0);
+  const portfolioCashFlow = buildPortfolioCashFlowMatrix(
+    [...monthMap.values()].map((row) => ({
+      periodYear: row.periodYear,
+      periodMonth: row.periodMonth,
+      cashInPlanned: row.cashInPlanned,
+      cashInRealized: row.cashInRealized,
+      cashOutPlanned: row.cashOutPlanned,
+      cashOutRealized: row.cashOutRealized,
+    })),
+  );
 
-  if (indexes.length > 0) {
-    const lastIndex = indexes[indexes.length - 1];
+  // Termin tanpa tanggal efektif tidak masuk kurva; tampilkan selisihnya agar
+  // angka KPI Cash Out tidak tampak berbeda tanpa penjelasan.
+  const undatedCashOut = Decimal.max(
+    totalCashOutAllTerms.minus(portfolioCashFlow.totals.cashOutTotal),
+    new Decimal(0),
+  );
 
-    for (let index = indexes[0]; index <= lastIndex; index += 1) {
-      const row = monthMap.get(index);
-      const cashIn = row?.cashIn ?? new Decimal(0);
-      const cashOut = row?.cashOut ?? new Decimal(0);
-      const nett = cashIn.minus(cashOut);
-      running = running.plus(nett);
-
-      months.push({
-        periodYear: Math.floor((index - 1) / 12),
-        periodMonth: ((index - 1) % 12) + 1,
-        totalCashIn: decimalToMoneyString(cashIn),
-        totalCashOut: decimalToMoneyString(cashOut),
-        nettCashFlow: decimalToMoneyString(nett),
-        cumulativeCashBalance: decimalToMoneyString(running),
-        isCumulativeDeficit: running.isNegative(),
-      });
-    }
-  }
+  const months: PortfolioMonthDTO[] = portfolioCashFlow.months.map(
+    (month) => ({
+      periodYear: month.periodYear,
+      periodMonth: month.periodMonth,
+      totalCashIn: decimalToMoneyString(month.cashInPlanned),
+      totalCashOut: decimalToMoneyString(month.cashOutTotal),
+      nettCashFlow: decimalToMoneyString(month.nettProjected),
+      cumulativeCashBalance: decimalToMoneyString(
+        month.cumulativeBalanceProjected,
+      ),
+      isCumulativeDeficit: month.isCumulativeDeficit,
+      cashInRealized: decimalToMoneyString(month.cashInRealized),
+      cashOutPlanned: decimalToMoneyString(month.cashOutPlanned),
+      cashOutRealized: decimalToMoneyString(month.cashOutRealized),
+      nettCashFlowRealized: decimalToMoneyString(month.nettRealized),
+      cumulativeCashBalanceRealized: decimalToMoneyString(
+        month.cumulativeBalanceRealized,
+      ),
+      isRealizedDeficit: month.isRealizedDeficit,
+    }),
+  );
 
   return {
     projects: summaries,
@@ -1864,15 +1947,33 @@ export async function getPortfolioSummary(
       contractValue: decimalToMoneyString(totalContractValue),
       totalPbBudgetValue: decimalToMoneyString(totalPb),
       totalPoValue: decimalToMoneyString(totalPo),
-      totalCashIn: decimalToMoneyString(totalCashIn),
-      totalCashOut: decimalToMoneyString(totalCashOut),
-      closingCashBalance: decimalToMoneyString(totalClosing),
+      totalCashIn: decimalToMoneyString(portfolioCashFlow.totals.cashInPlanned),
+      totalCashOut: decimalToMoneyString(portfolioCashFlow.totals.cashOutTotal),
+      closingCashBalance: decimalToMoneyString(
+        portfolioCashFlow.totals.closingBalanceProjected,
+      ),
       deficitProjectCount: summaries.filter(
         (summary) => summary.hasDeficitAlert,
       ).length,
       unbalancedProjectCount: summaries.filter(
         (summary) => !summary.isBalancedCq,
       ).length,
+      totalCashInRealized: decimalToMoneyString(
+        portfolioCashFlow.totals.cashInRealized,
+      ),
+      totalCashOutPlanned: decimalToMoneyString(
+        portfolioCashFlow.totals.cashOutPlanned,
+      ),
+      totalCashOutRealized: decimalToMoneyString(
+        portfolioCashFlow.totals.cashOutRealized,
+      ),
+      nettCashFlowRealized: decimalToMoneyString(
+        portfolioCashFlow.totals.nettRealized,
+      ),
+      closingCashBalanceRealized: decimalToMoneyString(
+        portfolioCashFlow.totals.closingBalanceRealized,
+      ),
+      undatedCashOut: decimalToMoneyString(undatedCashOut),
     },
     generatedAt: new Date().toISOString(),
   };

@@ -37,3 +37,29 @@ export const financePoQuerySchema = z.object({
 });
 
 export type FinancePoQueryInput = z.infer<typeof financePoQuerySchema>;
+
+export const FINANCE_BILLING_FILTER_STATUSES = [
+  'SEMUA',
+  'DRAFT',
+  'DIAJUKAN',
+  'OVERDUE',
+  'LUNAS',
+] as const;
+
+/** Filter & paginasi halaman Finance → Semua Tagihan (lintas proyek). */
+export const financeBillingQuerySchema = z.object({
+  projectId: idString.optional(),
+  status: z.enum(FINANCE_BILLING_FILTER_STATUSES).default('SEMUA'),
+  dateFrom: isoDateString.optional(),
+  dateTo: isoDateString.optional(),
+  q: z.string().trim().max(120, 'Pencarian maksimal 120 karakter.').optional(),
+  page: z.coerce.number().int('Halaman harus bilangan bulat.').min(1).default(1),
+  pageSize: z.coerce
+    .number()
+    .int('Ukuran halaman harus bilangan bulat.')
+    .min(1)
+    .max(100, 'Ukuran halaman maksimal 100.')
+    .default(25),
+});
+
+export type FinanceBillingQueryInput = z.infer<typeof financeBillingQuerySchema>;

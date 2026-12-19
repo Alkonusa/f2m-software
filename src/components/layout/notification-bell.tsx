@@ -49,7 +49,17 @@ function writeThrottleFlag(key: string): void {
 }
 
 function installmentLabel(type: NotificationDTO['installmentType']): string {
+  if (type === null) {
+    return 'Termin';
+  }
+
   return type === 'DP' ? 'DP' : 'Pelunasan';
+}
+
+function notificationHref(notification: NotificationDTO): string {
+  return notification.kind === 'BILLING_DUE'
+    ? `/projects/${notification.projectId}?tab=billing`
+    : `/projects/${notification.projectId}`;
 }
 
 /**
@@ -75,7 +85,8 @@ export function NotificationBell({ role, userId }: { role: Role; userId: string 
   const [markingAll, setMarkingAll] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const canMarkRead = role === 'KEUANGAN';
+  // ADMIN hanya memantau; pemilik notifikasi (KEUANGAN/PIC Proyek) boleh menandai dibaca.
+  const canMarkRead = role === 'KEUANGAN' || role === 'PIC_PROYEK';
 
   const load = useCallback(async () => {
     setLoadError(null);
@@ -157,7 +168,7 @@ export function NotificationBell({ role, userId }: { role: Role; userId: string 
 
   const openNotification = async (notification: NotificationDTO) => {
     if (!canMarkRead) {
-      router.push(`/projects/${notification.projectId}`);
+      router.push(notificationHref(notification));
       return;
     }
 
@@ -166,7 +177,7 @@ export function NotificationBell({ role, userId }: { role: Role; userId: string 
     }
 
     if (notification.isRead) {
-      router.push(`/projects/${notification.projectId}`);
+      router.push(notificationHref(notification));
       return;
     }
 
@@ -184,7 +195,7 @@ export function NotificationBell({ role, userId }: { role: Role; userId: string 
       }));
 
       notify('success', 'Notifikasi ditandai sudah dibaca.');
-      router.push(`/projects/${notification.projectId}`);
+      router.push(notificationHref(notification));
     } catch (error) {
       notify('danger', errorMessage(error));
     } finally {
@@ -323,8 +334,10 @@ export function NotificationBell({ role, userId }: { role: Role; userId: string 
                             {notification.title}
                           </span>
                           <span className="mt-0.5 block text-xs text-slate-600">
-                            {notification.projectName} · {notification.poNumber ?? 'Tanpa No. PO'} ·{' '}
-                            {installmentLabel(notification.installmentType)}
+                            {notification.projectName} ·{' '}
+                            {notification.kind === 'BILLING_DUE'
+                              ? `Tagihan ${notification.invoiceNumber ?? 'tanpa nomor'}`
+                              : `${notification.poNumber ?? 'Tanpa No. PO'} · ${installmentLabel(notification.installmentType)}`}
                           </span>
                           <span className="mt-0.5 block text-xs text-rose-700">
                             Lewat {notification.daysOverdue} hari · jatuh tempo{' '}
