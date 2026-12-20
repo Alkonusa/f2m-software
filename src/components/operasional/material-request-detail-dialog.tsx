@@ -3,34 +3,59 @@
 import { useEffect, useState } from 'react';
 
 import { Alert } from '@/components/ui/alert';
+import { Badge, RoleBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Field, Textarea } from '@/components/ui/field';
 import { Modal } from '@/components/ui/modal';
 import { useToast } from '@/components/ui/toast';
 import { apiRequest, errorMessage } from '@/lib/api';
-import { formatCurrency, formatDateTimeWib } from '@/lib/format';
+import { cn } from '@/lib/cn';
+import { formatDateTimeWib, formatDecimal } from '@/lib/format';
 import type { MaterialRequestDTO } from '@/lib/dto';
 import {
+  MaterialRequestPoolBadge,
   MaterialRequestStatusBadge,
   MaterialRequestTypeBadge,
 } from './material-request-badges';
 
-type RequestAction = 'submit' | 'approve' | 'reject' | 'cancel';
+type RequestAction = 'submit' | 'approve' | 'reject' | 'clarify' | 'answer' | 'cancel';
 
 const ACTION_SUCCESS_MESSAGE: Record<RequestAction, string> = {
   submit: 'FPB berhasil diajukan untuk persetujuan.',
-  approve: 'FPB berhasil disetujui.',
+  approve: 'Tahap approval FPB berhasil disetujui.',
   reject: 'FPB ditolak.',
+  clarify: 'Klarifikasi diminta ke pengaju.',
+  answer: 'Jawaban klarifikasi terkirim.',
   cancel: 'FPB dibatalkan.',
+};
+
+const APPROVAL_STATUS_LABELS: Record<string, string> = {
+  MENUNGGU: 'Menunggu',
+  DISETUJUI: 'Disetujui',
+  DITOLAK: 'Ditolak',
+  KLARIFIKASI: 'Klarifikasi',
+  DIBATALKAN: 'Dibatalkan',
+};
+
+const APPROVAL_STATUS_TONES: Record<
+  string,
+  'neutral' | 'success' | 'danger' | 'warning'
+> = {
+  MENUNGGU: 'neutral',
+  DISETUJUI: 'success',
+  DITOLAK: 'danger',
+  KLARIFIKASI: 'warning',
+  DIBATALKAN: 'neutral',
 };
 
 /**
  * Detail FPB sekaligus pusat aksi workflow.
- * Hanya ADMIN yang mengubah/menghapus/membatalkan; ADMIN & DIREKSI memutuskan.
+ * ADMIN mengelola dokumen; approver aktif (QS/PIC/Direksi) memutuskan tahapnya.
  */
 export function MaterialRequestDetailDialog({
   open,
   requestId,
+  viewerId,
   viewerRole,
   onClose,
   onEdit,
@@ -38,6 +63,7 @@ export function MaterialRequestDetailDialog({
 }: {
   open: boolean;
   requestId: string;
+  viewerId: string;
   viewerRole: string;
   onClose: () => void;
   onEdit: (request: MaterialRequestDTO) => void;
@@ -48,15 +74,11 @@ export function MaterialRequestDetailDialog({
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const [rejecting, setRejecting] = useState(false);
-  const [rejectReason, setRejectReason] = useState('');
+  const [noteMode, setNoteMode] = useState<'reject' | 'clarify' | 'answer' | null>(null);
+  const [note, setNote] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
-    setError(null);
-    setRejecting(false);
-    setRejectReason('');
 
     apiRequest<{ materialRequest: MaterialRequestDTO }>(
       `/api/operasional/fpb/${requestId}`,
@@ -94,8 +116,8 @@ export function MaterialRequestDetailDialog({
       );
 
       setDetail(data.materialRequest);
-      setRejecting(false);
-      setRejectReason('');
+      setNoteMode(null);
+      setNote('');
       toast('success', ACTION_SUCCESS_MESSAGE[action]);
       onChanged(ACTION_SUCCESS_MESSAGE[action]);
     } catch (caught) {
@@ -128,8 +150,18 @@ export function MaterialRequestDetailDialog({
   };
 
   const isAdmin = viewerRole === 'ADMIN';
-  const canDecide = viewerRole === 'ADMIN' || viewerRole === 'DIREKSI';
   const status = detail?.status ?? 'DRAFT';
+  const currentApproval =
+    detail?.approvals.find(
+      (approval) => approval.status === 'MENUNGGU' || approval.status === 'KLARIFIKASI',
+    ) ?? null;
+  const canDecide =
+    status === 'DIAJUKAN' &&
+    currentApproval !== null &&
+    currentApproval.approverRole === viewerRole;
+  const canAnswer =
+    status === 'PERLU_KLARIFIKASI' &&
+    (isAdmin || detail?.requestedBy.id === viewerId);
 
   return (
     <Modal
@@ -153,7 +185,7 @@ export function MaterialRequestDetailDialog({
                 </Button>
               ) : null}
 
-              {canDecide && status === 'DIAJUKAN' ? (
+              {canDecide ? (
                 <>
                   <Button
                     type="button"
@@ -166,14 +198,32 @@ export function MaterialRequestDetailDialog({
                   </Button>
                   <Button
                     type="button"
+                    variant="outline"
+                    disabled={actionLoading !== null}
+                    onClick={() => setNoteMode('clarify')}
+                  >
+                    Minta Klarifikasi
+                  </Button>
+                  <Button
+                    type="button"
                     variant="danger"
-                    loading={actionLoading === 'reject'}
-                    disabled={actionLoading !== null && actionLoading !== 'reject'}
-                    onClick={() => setRejecting((current) => !current)}
+                    disabled={actionLoading !== null}
+                    onClick={() => setNoteMode('reject')}
                   >
                     Tolak
                   </Button>
                 </>
+              ) : null}
+
+              {canAnswer ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={actionLoading !== null}
+                  onClick={() => setNoteMode('answer')}
+                >
+                  Jawab Klarifikasi
+                </Button>
               ) : null}
 
               {isAdmin && status === 'DRAFT' ? (
@@ -187,7 +237,8 @@ export function MaterialRequestDetailDialog({
                 </Button>
               ) : null}
 
-              {isAdmin && ['DRAFT', 'DIAJUKAN', 'DISETUJUI'].includes(status) ? (
+              {isAdmin &&
+              ['DRAFT', 'DIAJUKAN', 'PERLU_KLARIFIKASI', 'DISETUJUI'].includes(status) ? (
                 <Button
                   type="button"
                   variant="outline"
@@ -253,6 +304,18 @@ export function MaterialRequestDetailDialog({
                 </div>
               </div>
               <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                  Pool Budget
+                </p>
+                <div className="mt-1">
+                  {detail.budgetPool ? (
+                    <MaterialRequestPoolBadge pool={detail.budgetPool} />
+                  ) : (
+                    <span className="text-slate-600">Tanpa pool (MB/NP)</span>
+                  )}
+                </div>
+              </div>
+              <div>
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">Proyek</p>
                 <p className="mt-1 font-medium text-slate-900">
                   {detail.project ? `${detail.project.code} — ${detail.project.name}` : 'Non Project'}
@@ -288,10 +351,14 @@ export function MaterialRequestDetailDialog({
               </div>
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                  Total Estimasi
+                  Total Volume
                 </p>
                 <p className="mt-1 font-semibold text-slate-900">
-                  {formatCurrency(detail.totalEstimated)}
+                  {detail.qtyByUom.length === 0
+                    ? '—'
+                    : detail.qtyByUom
+                        .map((row) => `${formatDecimal(row.qty)} ${row.uom}`)
+                        .join(' · ')}
                 </p>
               </div>
             </div>
@@ -308,13 +375,85 @@ export function MaterialRequestDetailDialog({
               </Alert>
             ) : null}
 
-            {rejecting ? (
-              <div className="space-y-2 rounded-lg border border-rose-200 bg-rose-50 p-3">
-                <Field label="Alasan penolakan" required>
+            {detail.approvals.length > 0 ? (
+              <div className="rounded-lg border border-slate-200 bg-white p-3">
+                <h4 className="text-sm font-semibold text-slate-900">Riwayat Approval</h4>
+                <p className="mt-0.5 text-xs text-slate-600">
+                  Hanya tahap aktif yang dapat diputuskan; Direksi adalah tahap akhir.
+                </p>
+                <ol className="mt-2 space-y-2">
+                  {detail.approvals.map((approval, index) => {
+                    const isActive = currentApproval?.id === approval.id;
+
+                    return (
+                      <li
+                        key={approval.id}
+                        className={cn(
+                          'rounded-lg border px-3 py-2',
+                          isActive
+                            ? 'border-indigo-300 bg-indigo-50'
+                            : 'border-slate-200 bg-white',
+                        )}
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="grid size-6 place-items-center rounded-full bg-slate-900 text-xs font-bold text-white">
+                            {index + 1}
+                          </span>
+                          <RoleBadge role={approval.approverRole} />
+                          <Badge tone={APPROVAL_STATUS_TONES[approval.status] ?? 'neutral'}>
+                            {APPROVAL_STATUS_LABELS[approval.status] ?? approval.status}
+                          </Badge>
+                          {isActive ? <Badge tone="indigo">Tahap saat ini</Badge> : null}
+                        </div>
+                        {approval.note ? (
+                          <p className="mt-1 whitespace-pre-line text-xs leading-relaxed text-slate-700">
+                            {approval.note}
+                          </p>
+                        ) : null}
+                        {approval.decidedAt ? (
+                          <p className="mt-1 text-[11px] text-slate-500">
+                            {formatDateTimeWib(approval.decidedAt)}
+                            {approval.decidedBy ? ` • ${approval.decidedBy.name}` : ''}
+                          </p>
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ol>
+              </div>
+            ) : null}
+
+            {noteMode ? (
+              <div
+                className={cn(
+                  'space-y-2 rounded-lg border p-3',
+                  noteMode === 'reject'
+                    ? 'border-rose-200 bg-rose-50'
+                    : noteMode === 'clarify'
+                      ? 'border-amber-200 bg-amber-50'
+                      : 'border-sky-200 bg-sky-50',
+                )}
+              >
+                <Field
+                  label={
+                    noteMode === 'reject'
+                      ? 'Alasan penolakan'
+                      : noteMode === 'clarify'
+                        ? 'Pesan klarifikasi'
+                        : 'Jawaban klarifikasi'
+                  }
+                  required
+                >
                   <Textarea
-                    value={rejectReason}
-                    onChange={(event) => setRejectReason(event.target.value)}
-                    placeholder="Jelaskan alasan FPB ditolak…"
+                    value={note}
+                    onChange={(event) => setNote(event.target.value)}
+                    placeholder={
+                      noteMode === 'reject'
+                        ? 'Jelaskan alasan FPB ditolak…'
+                        : noteMode === 'clarify'
+                          ? 'Apa yang perlu dijelaskan pengaju?'
+                          : 'Jelaskan material, referensi penawaran, atau koreksi qty…'
+                    }
                     maxLength={500}
                   />
                 </Field>
@@ -323,8 +462,8 @@ export function MaterialRequestDetailDialog({
                     type="button"
                     variant="outline"
                     onClick={() => {
-                      setRejecting(false);
-                      setRejectReason('');
+                      setNoteMode(null);
+                      setNote('');
                     }}
                     disabled={actionLoading !== null}
                   >
@@ -332,12 +471,22 @@ export function MaterialRequestDetailDialog({
                   </Button>
                   <Button
                     type="button"
-                    variant="danger"
-                    loading={actionLoading === 'reject'}
-                    disabled={!rejectReason.trim() || actionLoading !== null}
-                    onClick={() => void runAction('reject', rejectReason)}
+                    variant={
+                      noteMode === 'reject'
+                        ? 'danger'
+                        : noteMode === 'answer'
+                          ? 'secondary'
+                          : 'primary'
+                    }
+                    loading={actionLoading === noteMode}
+                    disabled={!note.trim() || actionLoading !== null}
+                    onClick={() => void runAction(noteMode, note)}
                   >
-                    Kirim Penolakan
+                    {noteMode === 'reject'
+                      ? 'Kirim Penolakan'
+                      : noteMode === 'clarify'
+                        ? 'Kirim Klarifikasi'
+                        : 'Kirim Jawaban'}
                   </Button>
                 </div>
               </div>
@@ -355,13 +504,24 @@ export function MaterialRequestDetailDialog({
                     <th scope="col" className="px-2 py-2 font-semibold">Spesifikasi / Tarikan</th>
                     <th scope="col" className="px-2 py-2 font-semibold">UOM</th>
                     <th scope="col" className="px-2 py-2 text-right font-semibold">QTY</th>
-                    <th scope="col" className="px-2 py-2 text-right font-semibold">Harga Est.</th>
-                    <th scope="col" className="px-2 py-2 text-right font-semibold">Total Est.</th>
+                    <th scope="col" className="px-2 py-2 text-right font-semibold">
+                      Sisa Saat Diajukan
+                    </th>
+                    <th scope="col" className="px-2 py-2 text-right font-semibold">Kelebihan</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {detail.items.map((item) => (
-                    <tr key={item.id} className="border-b border-slate-100 last:border-0">
+                  {detail.items.map((item) => {
+                    const isOver = Number(item.overQty) > 0;
+
+                    return (
+                      <tr
+                        key={item.id}
+                        className={cn(
+                          'border-b border-slate-100 last:border-0',
+                          isOver ? 'bg-amber-50' : 'bg-white',
+                        )}
+                      >
                       <td className="px-2 py-2 text-xs text-slate-600">
                         {item.kodeBudget ? (
                           <>
@@ -391,13 +551,18 @@ export function MaterialRequestDetailDialog({
                         {item.qtyRequested}
                       </td>
                       <td className="px-2 py-2 text-right tabular-nums text-slate-700">
-                        {item.estimatedUnitPrice ? formatCurrency(item.estimatedUnitPrice) : '—'}
+                        {item.remainingQtySnapshot ?? '—'}
                       </td>
-                      <td className="px-2 py-2 text-right font-semibold tabular-nums text-slate-900">
-                        {item.lineEstimate ? formatCurrency(item.lineEstimate) : '—'}
+                      <td className="px-2 py-2 text-right tabular-nums">
+                        {isOver ? (
+                          <span className="font-semibold text-amber-700">−{item.overQty}</span>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

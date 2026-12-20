@@ -1,18 +1,25 @@
 import { Prisma } from '@prisma/client';
 import type {
+  EstimationBudgetKind,
   MaterialRequest,
+  MaterialRequestApprovalStatus,
   MaterialRequestItem,
   MaterialRequestStatus,
   MaterialRequestType,
   Project,
 } from '@prisma/client';
+import { SystemRole } from '@prisma/client';
 import Decimal from 'decimal.js';
 
 import {
+  activeApprovalStep,
   buildMaterialRequestNumber,
-  isQtyWithinRemaining,
+  calculateFpbBudgetLines,
+  fpbApprovalChainFor,
+  isFinalApproval,
   remainingBudgetQty,
   sumDecimal,
+  summarizeQtyByUom,
   wibPeriodParts,
 } from '@/core/engine';
 import {
@@ -78,9 +85,23 @@ export interface MaterialRequestItemDTO {
   qtyRequested: string;
   estimatedUnitPrice: string | null;
   lineEstimate: string | null;
+  overQty: string;
+  budgetQtySnapshot: string | null;
+  budgetUsedSnapshot: string | null;
+  remainingQtySnapshot: string | null;
   kodeBudget: string | null;
   namaPekerjaan: string | null;
   noEstimasi: string | null;
+}
+
+export interface MaterialRequestApprovalDTO {
+  id: string;
+  step: number;
+  approverRole: string;
+  status: MaterialRequestApprovalStatus;
+  note: string | null;
+  decidedBy: MaterialRequestPartyDTO | null;
+  decidedAt: string | null;
 }
 
 export interface MaterialRequestSummaryDTO {
@@ -88,11 +109,14 @@ export interface MaterialRequestSummaryDTO {
   requestNumber: string;
   type: MaterialRequestType;
   status: MaterialRequestStatus;
+  budgetPool: EstimationBudgetKind | null;
   project: MaterialRequestProjectDTO | null;
   requestedBy: MaterialRequestPartyDTO;
   notes: string | null;
   itemCount: number;
   totalEstimated: string;
+  qtyByUom: Array<{ uom: string; qty: string }>;
+  overItemCount: number;
   submittedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -105,6 +129,7 @@ export interface MaterialRequestDTO extends MaterialRequestSummaryDTO {
   rejectedAt: string | null;
   rejectedReason: string | null;
   items: MaterialRequestItemDTO[];
+  approvals: MaterialRequestApprovalDTO[];
 }
 
 export interface MaterialRequestPageDTO {
@@ -146,6 +171,8 @@ export interface MaterialRequestBudgetSourceHeaderDTO {
   id: string;
   kodeBudget: string;
   namaPekerjaan: string;
+  budgetKind: EstimationBudgetKind;
+  sourceReference: string | null;
   items: MaterialRequestBudgetSourceItemDTO[];
 }
 
@@ -167,14 +194,18 @@ export interface MaterialRequestMaterialSourceDTO {
 // ---------------------------------------------------------------------------
 
 /** Status FPB yang masih mengunci qty budget/material. */
-const ACTIVE_REQUEST_STATUSES: MaterialRequestStatus[] = ['DIAJUKAN', 'DISETUJUI'];
+const ACTIVE_REQUEST_STATUSES: MaterialRequestStatus[] = [
+  'DIAJUKAN',
+  'PERLU_KLARIFIKASI',
+  'DISETUJUI',
+];
 
 const PARTY_SELECT = { id: true, name: true, role: true } as const;
 
 const LIST_INCLUDE = {
   project: true,
   requestedBy: { select: PARTY_SELECT },
-  items: { select: { qtyRequested: true, estimatedUnitPrice: true } },
+  items: { select: { qtyRequested: true, estimatedUnitPrice: true, uom: true, overQty: true } },
 } satisfies Prisma.MaterialRequestInclude;
 
 const DETAIL_INCLUDE = {
@@ -193,9 +224,12 @@ const DETAIL_INCLUDE = {
       },
     },
   },
+  approvals: {
+    orderBy: { step: 'asc' },
+    include: { decidedBy: { select: PARTY_SELECT } },
+  },
 } satisfies Prisma.MaterialRequestInclude;
 
-type ListRow = Prisma.MaterialRequestGetPayload<{ include: typeof LIST_INCLUDE }>;
 type DetailRow = Prisma.MaterialRequestGetPayload<{ include: typeof DETAIL_INCLUDE }>;
 
 interface SummarySource {
@@ -203,13 +237,14 @@ interface SummarySource {
   requestNumber: string;
   type: MaterialRequestType;
   status: MaterialRequestStatus;
+  budgetPool: EstimationBudgetKind | null;
   project: Project | null;
   requestedBy: MaterialRequestPartyDTO;
   notes: string | null;
   submittedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
-  items: Array<{ qtyRequested: unknown; estimatedUnitPrice: unknown }>;
+  items: Array<{ qtyRequested: unknown; estimatedUnitPrice: unknown; uom: string; overQty: unknown }>;
 }
 
 interface ResolvedRequestItem {
@@ -256,17 +291,33 @@ function totalEstimatedOf(
   );
 }
 
+/** Ringkasan volume per UOM; pengganti total Rupiah di tampilan FPB. */
+function qtyByUomOf(
+  items: ReadonlyArray<{ uom: string; qtyRequested: unknown }>,
+): Array<{ uom: string; qty: string }> {
+  return summarizeQtyByUom(
+    items.map((item) => ({ uom: item.uom, qty: String(item.qtyRequested ?? 0) })),
+  ).map((row) => ({ uom: row.uom, qty: row.qty.toString() }));
+}
+
+function overItemCountOf(items: ReadonlyArray<{ overQty: unknown }>): number {
+  return items.filter((item) => new Decimal(String(item.overQty ?? 0)).gt(0)).length;
+}
+
 function toSummaryDto(row: SummarySource): MaterialRequestSummaryDTO {
   return {
     id: row.id,
     requestNumber: row.requestNumber,
     type: row.type,
     status: row.status,
+    budgetPool: row.budgetPool,
     project: row.project ? toProjectDto(row.project) : null,
     requestedBy: row.requestedBy,
     notes: row.notes,
     itemCount: row.items.length,
     totalEstimated: totalEstimatedOf(row.items),
+    qtyByUom: qtyByUomOf(row.items),
+    overItemCount: overItemCountOf(row.items),
     submittedAt: row.submittedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -292,6 +343,13 @@ function toItemDto(
         ? null
         : decimalToMoneyString(row.estimatedUnitPrice),
     lineEstimate: lineEstimate === null ? null : decimalToMoneyString(lineEstimate),
+    overQty: decimalToString(row.overQty),
+    budgetQtySnapshot:
+      row.budgetQtySnapshot === null ? null : decimalToString(row.budgetQtySnapshot),
+    budgetUsedSnapshot:
+      row.budgetUsedSnapshot === null ? null : decimalToString(row.budgetUsedSnapshot),
+    remainingQtySnapshot:
+      row.remainingQtySnapshot === null ? null : decimalToString(row.remainingQtySnapshot),
     kodeBudget: row.estimationBudgetItem?.header.kodeBudget ?? null,
     namaPekerjaan: row.estimationBudgetItem?.header.namaPekerjaan ?? null,
     noEstimasi: row.estimationBudgetItem?.no ?? null,
@@ -308,6 +366,15 @@ function toDetailDto(row: DetailRow): MaterialRequestDTO {
     rejectedAt: row.rejectedAt?.toISOString() ?? null,
     rejectedReason: row.rejectedReason,
     items: row.items.map(toItemDto),
+    approvals: row.approvals.map((approval) => ({
+      id: approval.id,
+      step: approval.step,
+      approverRole: approval.approverRole,
+      status: approval.status,
+      note: approval.note,
+      decidedBy: toPartyDto(approval.decidedBy),
+      decidedAt: approval.decidedAt?.toISOString() ?? null,
+    })),
   };
 }
 
@@ -321,6 +388,10 @@ function itemAudit(row: MaterialRequestItem): Record<string, unknown> {
     uom: row.uom,
     qtyRequested: row.qtyRequested.toString(),
     estimatedUnitPrice: row.estimatedUnitPrice?.toString() ?? null,
+    overQty: row.overQty.toString(),
+    budgetQtySnapshot: row.budgetQtySnapshot?.toString() ?? null,
+    budgetUsedSnapshot: row.budgetUsedSnapshot?.toString() ?? null,
+    remainingQtySnapshot: row.remainingQtySnapshot?.toString() ?? null,
     sortOrder: row.sortOrder,
   };
 }
@@ -333,6 +404,7 @@ function requestAudit(
     type: row.type,
     status: row.status,
     projectId: row.projectId,
+    budgetPool: row.budgetPool,
     notes: row.notes,
     submittedAt: row.submittedAt,
     approvedAt: row.approvedAt,
@@ -350,7 +422,8 @@ function countsFromGroups(
   return {
     total: groups.reduce((total, group) => total + group._count._all, 0),
     draft: byStatus.get('DRAFT') ?? 0,
-    diajukan: byStatus.get('DIAJUKAN') ?? 0,
+    diajukan:
+      (byStatus.get('DIAJUKAN') ?? 0) + (byStatus.get('PERLU_KLARIFIKASI') ?? 0),
     disetujui: byStatus.get('DISETUJUI') ?? 0,
     ditolak: byStatus.get('DITOLAK') ?? 0,
     dibatalkan: byStatus.get('DIBATALKAN') ?? 0,
@@ -392,10 +465,30 @@ export async function listMaterialRequests(
   actorId: string,
   query: Partial<MaterialRequestListQuery> = {},
 ): Promise<MaterialRequestListDTO> {
-  await authorizeGlobalAccess(actorId, ['ADMIN', 'DIREKSI']);
+  const actor = await authorizeGlobalAccess(actorId, [
+    'ADMIN',
+    'DIREKSI',
+    'QS',
+    'PIC_PROYEK',
+  ]);
   const parsed = materialRequestListQuerySchema.parse(query);
 
   const where: Prisma.MaterialRequestWhereInput = {};
+  const countWhere: Prisma.MaterialRequestWhereInput = {};
+
+  // QS/PIC hanya melihat FPB proyek tempat mereka menjadi approver.
+  if (actor.role !== 'ADMIN' && actor.role !== 'DIREKSI') {
+    const scope = {
+      is: {
+        members: {
+          some: { userId: actorId, projectRole: actor.role },
+        },
+      },
+    };
+
+    where.project = scope;
+    countWhere.project = scope;
+  }
 
   if (parsed.type) where.type = parsed.type;
   if (parsed.status) where.status = parsed.status;
@@ -433,7 +526,7 @@ export async function listMaterialRequests(
       take: parsed.pageSize,
       include: LIST_INCLUDE,
     }),
-    db.materialRequest.groupBy({ by: ['status'], _count: { _all: true } }),
+    db.materialRequest.groupBy({ by: ['status'], _count: { _all: true }, where: countWhere }),
   ]);
 
   return {
@@ -452,12 +545,34 @@ export async function getMaterialRequest(
   actorId: string,
   id: string,
 ): Promise<MaterialRequestDTO> {
-  await authorizeGlobalAccess(actorId, ['ADMIN', 'DIREKSI']);
+  const actor = await authorizeGlobalAccess(actorId, [
+    'ADMIN',
+    'DIREKSI',
+    'QS',
+    'PIC_PROYEK',
+  ]);
 
   const row = await db.materialRequest.findUnique({ where: { id }, include: DETAIL_INCLUDE });
 
   if (!row) {
     throw new NotFoundError('FPB tidak ditemukan.');
+  }
+
+  if (actor.role !== 'ADMIN' && actor.role !== 'DIREKSI') {
+    const membership = row.projectId
+      ? await db.projectMember.findFirst({
+          where: {
+            projectId: row.projectId,
+            userId: actorId,
+            projectRole: actor.role,
+          },
+          select: { id: true },
+        })
+      : null;
+
+    if (!membership) {
+      throw new ForbiddenError('Anda tidak memiliki akses ke FPB proyek ini.');
+    }
   }
 
   return toDetailDto(row);
@@ -502,6 +617,12 @@ async function resolveMaterialRequestItems(
         );
       }
 
+      if (!source.materialMasterId) {
+        throw new ValidationError(
+          `Item estimasi "${source.materialName}" belum terhubung ke Master Material. Perbaiki di modul Estimasi terlebih dahulu.`,
+        );
+      }
+
       return {
         estimationBudgetItemId: source.id,
         materialMasterId: source.materialMasterId,
@@ -510,7 +631,7 @@ async function resolveMaterialRequestItems(
         deskripsiTarikan: source.deskripsiTarikan,
         uom: source.uom,
         qtyRequested: new Decimal(item.qtyRequested),
-        estimatedUnitPrice: new Decimal(source.hargaSatuan),
+        estimatedUnitPrice: null,
       };
     });
   }
@@ -559,34 +680,72 @@ async function resolveMaterialRequestItems(
   throw new ValidationError('Jenis FPB tidak dikenal.');
 }
 
-/**
- * Menjamin total qty FPB aktif untuk satu EstimationBudgetItem tidak melebihi
- * qty budget. Baris anggaran dikunci (`FOR UPDATE`) agar dua pengajuan
- * bersamaan tidak lolos validasi masing-masing.
- */
-async function assertBudgetAvailability(
-  tx: Prisma.TransactionClient,
-  type: MaterialRequestType,
-  items: readonly ResolvedRequestItem[],
-  excludeRequestId: string | null,
-): Promise<void> {
-  if (type !== 'MATERIAL_UTAMA') {
-    return;
-  }
+interface BudgetSnapshotLine {
+  budgetItemId: string;
+  budgetQty: Decimal;
+  usedQty: Decimal;
+  remainingQty: Decimal;
+  overQty: Decimal;
+}
 
-  const requestedById = new Map<string, Decimal>();
+interface BudgetSnapshot {
+  pool: EstimationBudgetKind | null;
+  lines: Map<string, BudgetSnapshotLine>;
+}
+
+/** Gabungkan qty yang diminta per item budget (satu item bisa muncul sekali). */
+function groupRequestedQty(
+  items: ReadonlyArray<{
+    estimationBudgetItemId: string | null;
+    qtyRequested: Decimal.Value;
+  }>,
+): Map<string, Decimal> {
+  const grouped = new Map<string, Decimal>();
 
   for (const item of items) {
     if (!item.estimationBudgetItemId) continue;
-    const current = requestedById.get(item.estimationBudgetItemId) ?? new Decimal(0);
-    requestedById.set(item.estimationBudgetItemId, current.plus(item.qtyRequested));
+    grouped.set(
+      item.estimationBudgetItemId,
+      (grouped.get(item.estimationBudgetItemId) ?? new Decimal(0)).plus(
+        item.qtyRequested,
+      ),
+    );
   }
 
-  const ids = [...requestedById.keys()];
+  return grouped;
+}
 
-  if (ids.length === 0) {
-    return;
+function snapshotData(line: BudgetSnapshotLine | undefined): {
+  budgetQtySnapshot: Decimal | null;
+  budgetUsedSnapshot: Decimal | null;
+  remainingQtySnapshot: Decimal | null;
+  overQty: Decimal;
+} {
+  return {
+    budgetQtySnapshot: line?.budgetQty ?? null,
+    budgetUsedSnapshot: line?.usedQty ?? null,
+    remainingQtySnapshot: line?.remainingQty ?? null,
+    overQty: line?.overQty ?? new Decimal(0),
+  };
+}
+
+/**
+ * Menghitung snapshot volume per item budget saat FPB diajukan/disetujui.
+ * Baris budget dikunci (`FOR UPDATE`) agar dua pengajuan bersamaan tidak lolos.
+ * Kelebihan qty TIDAK dilempar sebagai error: dicatat sebagai snapshot agar
+ * approver dapat memutuskan dengan angka yang jujur.
+ */
+async function buildBudgetSnapshot(
+  tx: Prisma.TransactionClient,
+  type: MaterialRequestType,
+  requestedByBudgetItemId: ReadonlyMap<string, Decimal>,
+  excludeRequestId: string | null,
+): Promise<BudgetSnapshot> {
+  if (type !== 'MATERIAL_UTAMA' || requestedByBudgetItemId.size === 0) {
+    return { pool: null, lines: new Map() };
   }
+
+  const ids = [...requestedByBudgetItemId.keys()];
 
   await tx.$queryRaw`
     SELECT id FROM estimation_budget_items
@@ -597,7 +756,11 @@ async function assertBudgetAvailability(
   const [budgets, activeItems] = await Promise.all([
     tx.estimationBudgetItem.findMany({
       where: { id: { in: ids } },
-      select: { id: true, materialName: true, qty: true },
+      select: {
+        id: true,
+        qty: true,
+        header: { select: { budgetKind: true } },
+      },
     }),
     tx.materialRequestItem.findMany({
       where: {
@@ -614,25 +777,54 @@ async function assertBudgetAvailability(
 
   for (const row of activeItems) {
     if (!row.estimationBudgetItemId) continue;
-    const current = usedById.get(row.estimationBudgetItemId) ?? new Decimal(0);
-    usedById.set(row.estimationBudgetItemId, current.plus(new Decimal(row.qtyRequested)));
+    usedById.set(
+      row.estimationBudgetItemId,
+      (usedById.get(row.estimationBudgetItemId) ?? new Decimal(0)).plus(
+        row.qtyRequested,
+      ),
+    );
   }
 
-  for (const [id, requested] of requestedById) {
-    const budget = budgetById.get(id);
+  const kinds = new Set(budgets.map((budget) => budget.header.budgetKind));
 
-    if (!budget) {
-      throw new ValidationError('Salah satu item Estimation Budget tidak ditemukan.');
-    }
-
-    const remaining = remainingBudgetQty(budget.qty, usedById.get(id) ?? 0);
-
-    if (!isQtyWithinRemaining(requested, remaining)) {
-      throw new ValidationError(
-        `Qty "${budget.materialName}" melebihi sisa budget (sisa ${remaining.toFixed(4)}).`,
-      );
-    }
+  if (kinds.size > 1) {
+    throw new ValidationError(
+      'Satu FPB hanya boleh memakai satu jenis pool budget (Kontrak, Addendum, atau Overbudget).',
+    );
   }
+
+  const results = calculateFpbBudgetLines(
+    ids.map((id) => {
+      const budget = budgetById.get(id);
+
+      if (!budget) {
+        throw new ValidationError('Salah satu item Estimation Budget tidak ditemukan.');
+      }
+
+      return {
+        key: id,
+        budgetQty: budget.qty,
+        usedQty: usedById.get(id) ?? 0,
+        requestedQty: requestedByBudgetItemId.get(id) ?? 0,
+      };
+    }),
+  );
+
+  return {
+    pool: kinds.size === 1 ? (Array.from(kinds)[0] ?? null) : null,
+    lines: new Map(
+      results.map((line) => [
+        line.key,
+        {
+          budgetItemId: line.key,
+          budgetQty: line.budgetQty,
+          usedQty: line.usedQty,
+          remainingQty: line.remainingQty,
+          overQty: line.overQty,
+        },
+      ]),
+    ),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -655,7 +847,12 @@ export async function createMaterialRequest(
       parsed.items,
     );
 
-    await assertBudgetAvailability(tx, parsed.type, resolved, null);
+    const snapshot = await buildBudgetSnapshot(
+      tx,
+      parsed.type,
+      groupRequestedQty(resolved),
+      null,
+    );
 
     assertFieldPermissions(
       actor.role,
@@ -690,6 +887,7 @@ export async function createMaterialRequest(
         requestNumber,
         type: parsed.type,
         projectId: project.id,
+        budgetPool: snapshot.pool,
         requestedById: actorId,
         notes: parsed.notes?.trim() || null,
         items: {
@@ -702,6 +900,11 @@ export async function createMaterialRequest(
             uom: item.uom,
             qtyRequested: item.qtyRequested,
             estimatedUnitPrice: item.estimatedUnitPrice,
+            ...snapshotData(
+              item.estimationBudgetItemId
+                ? snapshot.lines.get(item.estimationBudgetItemId)
+                : undefined,
+            ),
             sortOrder: index,
           })),
         },
@@ -756,7 +959,12 @@ export async function updateMaterialRequest(
       before.projectId,
       parsed.items,
     );
-    await assertBudgetAvailability(tx, before.type, resolved, before.id);
+    const snapshot = await buildBudgetSnapshot(
+      tx,
+      before.type,
+      groupRequestedQty(resolved),
+      before.id,
+    );
 
     assertFieldPermissions(actor.role, 'MaterialRequest', { notes: parsed.notes }, 'UPDATE');
     parsed.items.forEach((item) =>
@@ -767,6 +975,7 @@ export async function updateMaterialRequest(
       where: { id },
       data: {
         notes: parsed.notes?.trim() || null,
+        budgetPool: snapshot.pool,
         items: {
           deleteMany: {},
           create: resolved.map((item, index) => ({
@@ -778,6 +987,11 @@ export async function updateMaterialRequest(
             uom: item.uom,
             qtyRequested: item.qtyRequested,
             estimatedUnitPrice: item.estimatedUnitPrice,
+            ...snapshotData(
+              item.estimationBudgetItemId
+                ? snapshot.lines.get(item.estimationBudgetItemId)
+                : undefined,
+            ),
             sortOrder: index,
           })),
         },
@@ -848,15 +1062,167 @@ export async function deleteMaterialRequest(
 }
 
 // ---------------------------------------------------------------------------
-// Aksi workflow (ajukan / setujui / tolak / batalkan)
+// Aksi workflow (ajukan / setujui / tolak / klarifikasi / batalkan)
 // ---------------------------------------------------------------------------
+
+interface ApprovalStepRow {
+  id: string;
+  step: number;
+  approverRole: SystemRole;
+  status: MaterialRequestApprovalStatus;
+  note: string | null;
+}
+
+/**
+ * Menghitung ulang snapshot volume FPB pada saat transisi status.
+ * Mengembalikan pool budget yang terdeteksi (null untuk MB/NP).
+ */
+async function refreshBudgetSnapshot(
+  tx: Prisma.TransactionClient,
+  row: MaterialRequest & { items: MaterialRequestItem[] },
+): Promise<EstimationBudgetKind | null> {
+  const snapshot = await buildBudgetSnapshot(
+    tx,
+    row.type,
+    groupRequestedQty(row.items),
+    row.id,
+  );
+
+  for (const item of row.items) {
+    await tx.materialRequestItem.update({
+      where: { id: item.id },
+      data: snapshotData(
+        item.estimationBudgetItemId
+          ? snapshot.lines.get(item.estimationBudgetItemId)
+          : undefined,
+      ),
+    });
+  }
+
+  await tx.materialRequest.update({
+    where: { id: row.id },
+    data: { budgetPool: snapshot.pool },
+  });
+
+  return snapshot.pool;
+}
+
+/**
+ * Membuat rantai approval bila belum ada (termasuk FPB lama yang diajukan
+ * sebelum fitur approval berjenjang aktif).
+ */
+async function ensureApprovalSteps(
+  tx: Prisma.TransactionClient,
+  row: MaterialRequest,
+  poolOverride?: EstimationBudgetKind | null,
+): Promise<ApprovalStepRow[]> {
+  const existing = await tx.materialRequestApproval.findMany({
+    where: { materialRequestId: row.id },
+    orderBy: { step: 'asc' },
+    select: { id: true, step: true, approverRole: true, status: true, note: true },
+  });
+
+  if (existing.length > 0) return existing;
+
+  const chain = fpbApprovalChainFor(
+    poolOverride === undefined ? row.budgetPool : poolOverride,
+  );
+
+  await tx.materialRequestApproval.createMany({
+    data: chain.map((role, index) => ({
+      materialRequestId: row.id,
+      step: index + 1,
+      approverRole: role as SystemRole,
+    })),
+  });
+
+  return tx.materialRequestApproval.findMany({
+    where: { materialRequestId: row.id },
+    orderBy: { step: 'asc' },
+    select: { id: true, step: true, approverRole: true, status: true, note: true },
+  });
+}
+
+/**
+ * Memastikan aktor memang pemegang tahap approval saat ini.
+ * Direksi bersifat global; QS/PIC harus anggota proyek dengan role yang sama.
+ */
+async function assertProjectApprover(
+  tx: Prisma.TransactionClient,
+  actor: { id: string; role: string },
+  row: MaterialRequest,
+  approverRole: SystemRole,
+): Promise<void> {
+  if (actor.role !== approverRole) {
+    throw new ForbiddenError(`Tahap ini hanya dapat diputuskan oleh ${approverRole}.`);
+  }
+
+  if (approverRole === SystemRole.DIREKSI) return;
+
+  if (!row.projectId) {
+    throw new ForbiddenError('FPB tanpa proyek hanya dapat diapprove Direksi.');
+  }
+
+  const membership = await tx.projectMember.findFirst({
+    where: {
+      projectId: row.projectId,
+      userId: actor.id,
+      projectRole: approverRole,
+    },
+    select: { id: true },
+  });
+
+  if (!membership) {
+    throw new ForbiddenError('Anda bukan approver pada proyek FPB ini.');
+  }
+}
+
+async function logApprovalActivity(
+  tx: Prisma.TransactionClient,
+  input: {
+    userId: string;
+    requestId: string;
+    oldStatus: MaterialRequestStatus;
+    newStatus: MaterialRequestStatus;
+    step?: ApprovalStepRow;
+    decision?: string;
+    reason?: string | null;
+  },
+): Promise<void> {
+  await logActivity(
+    {
+      userId: input.userId,
+      action: 'UPDATE',
+      entityName: 'MaterialRequest',
+      entityId: input.requestId,
+      oldValue: { status: input.oldStatus },
+      newValue: {
+        status: input.newStatus,
+        ...(input.step
+          ? {
+              approvalStep: input.step.step,
+              approverRole: input.step.approverRole,
+              decision: input.decision,
+            }
+          : {}),
+        ...(input.reason ? { note: input.reason } : {}),
+      },
+    },
+    tx,
+  );
+}
 
 export async function actOnMaterialRequest(
   actorId: string,
   id: string,
   input: MaterialRequestActionInput,
 ): Promise<MaterialRequestDTO> {
-  const actor = await authorizeGlobalAccess(actorId, ['ADMIN', 'DIREKSI']);
+  const actor = await authorizeGlobalAccess(actorId, [
+    'ADMIN',
+    'DIREKSI',
+    'QS',
+    'PIC_PROYEK',
+  ]);
   const parsed = materialRequestActionSchema.parse(input);
 
   const updated = await withTransaction(async (tx) => {
@@ -864,7 +1230,7 @@ export async function actOnMaterialRequest(
 
     const row = await tx.materialRequest.findUnique({
       where: { id },
-      include: { items: true },
+      include: { items: true, approvals: { orderBy: { step: 'asc' } } },
     });
 
     if (!row) {
@@ -879,64 +1245,202 @@ export async function actOnMaterialRequest(
         throw new ConflictError('Hanya FPB berstatus DRAFT yang dapat diajukan.');
       }
 
-      await assertBudgetAvailability(tx, row.type, row.items, row.id);
+      const pool = await refreshBudgetSnapshot(tx, row);
+      const chain = fpbApprovalChainFor(pool);
+
+      await tx.materialRequestApproval.deleteMany({ where: { materialRequestId: id } });
+      await tx.materialRequestApproval.createMany({
+        data: chain.map((role, index) => ({
+          materialRequestId: id,
+          step: index + 1,
+          approverRole: role as SystemRole,
+        })),
+      });
 
       const after = await tx.materialRequest.update({
         where: { id },
-        data: { status: 'DIAJUKAN', submittedAt: new Date() },
+        data: {
+          status: 'DIAJUKAN',
+          submittedAt: new Date(),
+          rejectedById: null,
+          rejectedAt: null,
+          rejectedReason: null,
+        },
         include: DETAIL_INCLUDE,
       });
 
-      await logActivity(
-        {
-          userId: actorId,
-          action: 'UPDATE',
-          entityName: 'MaterialRequest',
-          entityId: id,
-          oldValue: { status: row.status },
-          newValue: { status: after.status, submittedAt: after.submittedAt },
-        },
-        tx,
-      );
+      await logApprovalActivity(tx, {
+        userId: actorId,
+        requestId: id,
+        oldStatus: row.status,
+        newStatus: after.status,
+      });
 
       return after;
     }
 
-    if (parsed.action === 'approve' || parsed.action === 'reject') {
+    if (parsed.action === 'answer') {
+      if (row.status !== 'PERLU_KLARIFIKASI') {
+        throw new ConflictError('FPB tidak sedang menunggu jawaban klarifikasi.');
+      }
+      if (actor.role !== 'ADMIN' && row.requestedById !== actorId) {
+        throw new ForbiddenError('Hanya pengaju atau ADMIN yang dapat menjawab klarifikasi.');
+      }
+
+      const active = activeApprovalStep(row.approvals);
+      if (!active || active.status !== 'KLARIFIKASI') {
+        throw new ConflictError('Tidak ada tahap klarifikasi aktif.');
+      }
+
+      const answer = parsed.reason?.trim() ?? '';
+
+      await tx.materialRequestApproval.update({
+        where: { id: active.id },
+        data: {
+          status: 'MENUNGGU',
+          note: [active.note, `Jawaban pengaju: ${answer}`].filter(Boolean).join('\n'),
+        },
+      });
+
+      const after = await tx.materialRequest.update({
+        where: { id },
+        data: { status: 'DIAJUKAN' },
+        include: DETAIL_INCLUDE,
+      });
+
+      await logApprovalActivity(tx, {
+        userId: actorId,
+        requestId: id,
+        oldStatus: row.status,
+        newStatus: after.status,
+        step: active,
+        decision: 'ANSWER',
+        reason: answer,
+      });
+
+      return after;
+    }
+
+    if (
+      parsed.action === 'approve' ||
+      parsed.action === 'reject' ||
+      parsed.action === 'clarify'
+    ) {
+      if (row.status === 'PERLU_KLARIFIKASI') {
+        throw new ConflictError('FPB sedang menunggu jawaban klarifikasi pengaju.');
+      }
       if (row.status !== 'DIAJUKAN') {
         throw new ConflictError('Hanya FPB berstatus DIAJUKAN yang dapat diputuskan.');
       }
 
+      const refreshedPool =
+        parsed.action === 'approve' || row.approvals.length === 0
+          ? await refreshBudgetSnapshot(tx, row)
+          : undefined;
+      const approvals = await ensureApprovalSteps(tx, row, refreshedPool);
+      const active = activeApprovalStep(approvals);
+
+      if (!active) {
+        throw new ConflictError('FPB tidak memiliki tahap approval aktif.');
+      }
+
+      await assertProjectApprover(tx, actor, row, active.approverRole);
+
+      const reason = parsed.reason?.trim() || null;
+
       if (parsed.action === 'approve') {
-        await assertBudgetAvailability(tx, row.type, row.items, row.id);
+        await tx.materialRequestApproval.update({
+          where: { id: active.id },
+          data: {
+            status: 'DISETUJUI',
+            decidedById: actorId,
+            decidedAt: new Date(),
+            note: reason,
+          },
+        });
+
+        const currentApprovals = await tx.materialRequestApproval.findMany({
+          where: { materialRequestId: id },
+          orderBy: { step: 'asc' },
+          select: { id: true, step: true, approverRole: true, status: true, note: true },
+        });
+        const final = isFinalApproval(currentApprovals);
 
         const after = await tx.materialRequest.update({
           where: { id },
-          data: {
-            status: 'DISETUJUI',
-            approvedById: actorId,
-            approvedAt: new Date(),
-            rejectedById: null,
-            rejectedAt: null,
-            rejectedReason: null,
-          },
+          data: final
+            ? {
+                status: 'DISETUJUI',
+                approvedById: actorId,
+                approvedAt: new Date(),
+                rejectedById: null,
+                rejectedAt: null,
+                rejectedReason: null,
+              }
+            : { status: 'DIAJUKAN' },
           include: DETAIL_INCLUDE,
         });
 
-        await logActivity(
-          {
-            userId: actorId,
-            action: 'UPDATE',
-            entityName: 'MaterialRequest',
-            entityId: id,
-            oldValue: { status: row.status },
-            newValue: { status: after.status, approvedAt: after.approvedAt },
-          },
-          tx,
-        );
+        await logApprovalActivity(tx, {
+          userId: actorId,
+          requestId: id,
+          oldStatus: row.status,
+          newStatus: after.status,
+          step: active,
+          decision: 'APPROVE',
+          reason,
+        });
 
         return after;
       }
+
+      if (parsed.action === 'clarify') {
+        await tx.materialRequestApproval.update({
+          where: { id: active.id },
+          data: {
+            status: 'KLARIFIKASI',
+            decidedById: actorId,
+            decidedAt: new Date(),
+            note: reason,
+          },
+        });
+
+        const after = await tx.materialRequest.update({
+          where: { id },
+          data: { status: 'PERLU_KLARIFIKASI' },
+          include: DETAIL_INCLUDE,
+        });
+
+        await logApprovalActivity(tx, {
+          userId: actorId,
+          requestId: id,
+          oldStatus: row.status,
+          newStatus: after.status,
+          step: active,
+          decision: 'CLARIFY',
+          reason,
+        });
+
+        return after;
+      }
+
+      await tx.materialRequestApproval.update({
+        where: { id: active.id },
+        data: {
+          status: 'DITOLAK',
+          decidedById: actorId,
+          decidedAt: new Date(),
+          note: reason,
+        },
+      });
+      await tx.materialRequestApproval.updateMany({
+        where: {
+          materialRequestId: id,
+          step: { gt: active.step },
+          status: 'MENUNGGU',
+        },
+        data: { status: 'DIBATALKAN' },
+      });
 
       const after = await tx.materialRequest.update({
         where: { id },
@@ -944,25 +1448,20 @@ export async function actOnMaterialRequest(
           status: 'DITOLAK',
           rejectedById: actorId,
           rejectedAt: new Date(),
-          rejectedReason: parsed.reason?.trim() || null,
+          rejectedReason: reason,
         },
         include: DETAIL_INCLUDE,
       });
 
-      await logActivity(
-        {
-          userId: actorId,
-          action: 'UPDATE',
-          entityName: 'MaterialRequest',
-          entityId: id,
-          oldValue: { status: row.status },
-          newValue: {
-            status: after.status,
-            rejectedReason: after.rejectedReason,
-          },
-        },
-        tx,
-      );
+      await logApprovalActivity(tx, {
+        userId: actorId,
+        requestId: id,
+        oldStatus: row.status,
+        newStatus: after.status,
+        step: active,
+        decision: 'REJECT',
+        reason,
+      });
 
       return after;
     }
@@ -971,9 +1470,17 @@ export async function actOnMaterialRequest(
     if (actor.role !== 'ADMIN') {
       throw new ForbiddenError('Hanya ADMIN yang dapat membatalkan FPB.');
     }
-    if (!['DRAFT', 'DIAJUKAN', 'DISETUJUI'].includes(row.status)) {
+    if (!['DRAFT', 'DIAJUKAN', 'PERLU_KLARIFIKASI', 'DISETUJUI'].includes(row.status)) {
       throw new ConflictError('FPB pada status ini tidak dapat dibatalkan.');
     }
+
+    await tx.materialRequestApproval.updateMany({
+      where: {
+        materialRequestId: id,
+        status: { in: ['MENUNGGU', 'KLARIFIKASI'] },
+      },
+      data: { status: 'DIBATALKAN' },
+    });
 
     const after = await tx.materialRequest.update({
       where: { id },
@@ -1065,6 +1572,8 @@ export async function listMaterialRequestEstimationSources(
       id: header.id,
       kodeBudget: header.kodeBudget,
       namaPekerjaan: header.namaPekerjaan,
+      budgetKind: header.budgetKind,
+      sourceReference: header.sourceReference,
       items: header.items
         .map((item) => {
           const used = usedById.get(item.id) ?? new Decimal(0);

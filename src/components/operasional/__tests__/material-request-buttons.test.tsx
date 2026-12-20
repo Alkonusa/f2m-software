@@ -45,11 +45,14 @@ const SUMMARY: MaterialRequestSummaryDTO = {
   requestNumber: '0001/FPB-P/RSPK/ATI-SBY/12-26',
   type: 'MATERIAL_UTAMA',
   status: 'DIAJUKAN',
+  budgetPool: 'KONTRAK',
   project: PROJECT,
   requestedBy: PARTY,
   notes: 'FPB NO. 3192419 — pipa galvanis',
   itemCount: 1,
   totalEstimated: '1500000.00',
+  qtyByUom: [{ uom: 'SAK', qty: '10' }],
+  overItemCount: 0,
   submittedAt: '2026-12-20T01:00:00.000Z',
   createdAt: '2026-12-20T00:00:00.000Z',
   updatedAt: '2026-12-20T01:00:00.000Z',
@@ -62,6 +65,17 @@ const DETAIL: MaterialRequestDTO = {
   rejectedBy: null,
   rejectedAt: null,
   rejectedReason: null,
+  approvals: [
+    {
+      id: 'appr-1',
+      step: 1,
+      approverRole: 'DIREKSI',
+      status: 'MENUNGGU',
+      note: null,
+      decidedBy: null,
+      decidedAt: null,
+    },
+  ],
   items: [
     {
       id: 'item-1',
@@ -74,6 +88,10 @@ const DETAIL: MaterialRequestDTO = {
       qtyRequested: '10',
       estimatedUnitPrice: '150000.00',
       lineEstimate: '1500000.00',
+      overQty: '0',
+      budgetQtySnapshot: null,
+      budgetUsedSnapshot: null,
+      remainingQtySnapshot: null,
       kodeBudget: 'I.A',
       namaPekerjaan: 'Pekerjaan Persiapan',
       noEstimasi: 'I.A.1',
@@ -135,6 +153,8 @@ const ESTIMATION_SOURCE: MaterialRequestBudgetSourceDTO = {
       id: 'hdr-1',
       kodeBudget: 'I.A',
       namaPekerjaan: 'Pekerjaan Persiapan',
+      budgetKind: 'KONTRAK',
+      sourceReference: null,
       items: [
         {
           id: 'eb-source-1',
@@ -240,6 +260,7 @@ function renderPage({
         filters={filters}
         projects={[{ id: PROJECT.id, code: PROJECT.code, name: PROJECT.name }]}
         viewerRole={viewerRole}
+        viewerId="u-1"
         actorName="Farhan"
       />
     </ToastProvider>,
@@ -409,7 +430,7 @@ describe('Operasional FPB: tombol & umpan balik', () => {
   it('detail DIAJUKAN: Setujui mengirim aksi approve', async () => {
     mockApi({ detail: DETAIL, action: APPROVED });
     const user = userEvent.setup();
-    renderPage();
+    renderPage({ viewerRole: 'DIREKSI' });
 
     const dialog = await openDetail(user, DETAIL);
     await user.click(within(dialog).getByRole('button', { name: 'Setujui' }));
@@ -449,7 +470,7 @@ describe('Operasional FPB: tombol & umpan balik', () => {
   it('detail DIAJUKAN: Tolak mewajibkan alasan lalu mengirim aksi reject', async () => {
     mockApi({ detail: DETAIL, action: REJECTED });
     const user = userEvent.setup();
-    renderPage();
+    renderPage({ viewerRole: 'DIREKSI' });
 
     const dialog = await openDetail(user, DETAIL);
     await user.click(within(dialog).getByRole('button', { name: 'Tolak' }));

@@ -87,12 +87,16 @@ export const saveEstimationBudgetSchema = z.object({
 export type SaveEstimationBudgetInput = z.infer<typeof saveEstimationBudgetSchema>;
 
 /** Tambah Kode Budget baru. Kode dibuat otomatis oleh server. */
+export const ESTIMATION_BUDGET_KINDS = ['KONTRAK', 'ADDENDUM', 'OVERBUDGET'] as const;
+
 export const estimationHeaderCreateSchema = z.object({
   namaPekerjaan: z
     .string()
     .trim()
     .min(1, 'Nama pekerjaan wajib diisi.')
     .max(120, 'Nama pekerjaan maksimal 120 karakter.'),
+  budgetKind: z.enum(ESTIMATION_BUDGET_KINDS).optional().default('KONTRAK'),
+  sourceReference: z.string().trim().max(200, 'Referensi maksimal 200 karakter.').optional(),
 });
 
 export type EstimationHeaderCreateInput = z.infer<typeof estimationHeaderCreateSchema>;

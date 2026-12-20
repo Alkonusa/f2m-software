@@ -1,5 +1,15 @@
 # AGENTS.md — F2M Schedule MOS & Project Cash Flow Management
 
+## Output Style (Caveman Hybrid)
+
+- **Mode `plan` (diskusi & rencana):** Gunakan bahasa normal, jelas, dan lengkap. Jelaskan _trade-off_ dan _edge-case_. Jangan pakai kompresi caveman.
+- **Mode `build` (eksekusi kode & debugging):** Gunakan gaya caveman untuk balasan chat/laporan status:
+  - Langsung ke inti: `[file/aksi] -> [hasil]`.
+  - Hapus sapaan, basa-basi, dan penutup.
+  - Pertahankan kode, path file, command terminal, angka, dan pesan error 100% _verbatim_ (jangan disingkat/diubah).
+  - Jangan hapus kata negasi (_tidak, jangan, bukan, hanya_) atau peringatan keamanan.
+- **Dokumentasi (`.md`, README, API docs, komentar panjang):** Selalu gunakan bahasa normal yang rapi dan nyaman dibaca manusia. Jangan pernah menerapkan gaya caveman ke dalam isi file dokumentasi.
+
 Anda adalah Senior Full-Stack Engineer & Financial Systems Architect yang sedang membangun aplikasi web enterprise untuk menggantikan sistem manajemen proyek & arus kas berbasis Excel (`Schedule MOS & Cash Flow`) menjadi aplikasi multi-proyek berbasis database relasional yang presisi, cepat, dan aman.
 
 Sebelum menulis kode apa pun, baca dan patuhi seluruh spesifikasi teknis di `docs/DOKUMENTASI_DAN_BLUEPRINT_F2M_MOS_CASHFLOW.md` serta skema di `prisma/schema.prisma`.
@@ -289,7 +299,7 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 - **Ringkasan:** bagian ini menggantikan aturan lama yang menyebut `CashOutSchedule`, jadwal DP/Pelunasan otomatis dari MOS, atau 5 milestone backward scheduling. `mosTargetDate` tetap disimpan dan tampil sebagai penanda target material, tetapi tidak lagi menggerakkan tanggal bayar.
 - **Satu sumber Cash Out:** `PoPaymentTerm` (minimal 1 termin per PO, maksimal 20). `plannedDate` diisi PURCHASING sebagai rencana bayar; status (`BELUM_BAYAR`/`GIRO_BEREDAR`/`LUNAS`), `paidDate`, dan data giro dikelola KEUANGAN/ADMIN. Label bebas: DP, Pelunasan, CBD, Termin 1, dst.
 - **Skema:** model `CashOutSchedule` dan enum `PaymentType` dihapus; field lead-time proyek (`approvalLeadDays`, `poLeadDays`, `dpLeadDays`, `giroLeadDays`), `productionLeadDays`, `settlementTermDays`, serta 5 kolom milestone PO dihapus. `dpPercentage` tetap sebagai shortcut pengisian termin DP. `Notification` kini memakai `paymentTermId` dengan unique `[userId, paymentTermId, overdueCycle]`; `installmentType` menjadi label teks.
-- **Engine:** `scheduler.ts` dan `cashOutDistributor.ts` dipensiunkan; helper tanggal murni dipindah ke `src/core/engine/dates.ts`. `resolvePoCashOutView` hanya membaca termin; termin tanpa tanggal masuk kategori *unassigned* (tidak digeser ke MOS). `paymentTerms.ts` tetap memakai `decimal.js` dan `date-fns`.
+- **Engine:** `scheduler.ts` dan `cashOutDistributor.ts` dipensiunkan; helper tanggal murni dipindah ke `src/core/engine/dates.ts`. `resolvePoCashOutView` hanya membaca termin; termin tanpa tanggal masuk kategori _unassigned_ (tidak digeser ke MOS). `paymentTerms.ts` tetap memakai `decimal.js` dan `date-fns`.
 - **Server:** `procurementService` tidak lagi membangun distribution plan, milestone, atau jadwal legacy; PO baru otomatis mendapat satu termin 100% tanpa tanggal. `regenerateProjectCashOut` dihapus. Perubahan nilai PO saat termin ada hanya diizinkan bila seluruh termin belum diproses; nominal termin direkonsiliasi ulang (CQ = 0). `cashFlowService`, `financePoService`, dan `reminderService` membaca termin; pengingat jatuh tempo tetap berjalan dengan siklus 14 hari.
 - **API & UI:** aksi `set-paid` pada `POST /api/projects/[id]/cashflow` dihapus (pembayaran termin memakai alur `PoPaymentTerm`). Master Proyek tidak lagi menampilkan input lead-time; dialog PO tidak menampilkan milestone, `productionLeadDays`, atau `settlementTermDays`; editor termin tidak lagi mem-prefill tanggal dari MOS.
 - **RBAC & governance:** otorisasi tetap ditegakkan backend (`PURCHASING`: susun termin + `plannedDate`; `KEUANGAN`: status pembayaran/giro; `DIREKSI`: read-only). Rekonsiliasi CQ = 0, penguncian periode Snapshot, dan `ActivityLog` tetap berlaku.
@@ -336,3 +346,30 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 - **UI:** sidebar grup Operasional → `/operasional/fpb`; daftar dengan KPI/filter/pagination 10 baris, kolom **Catatan**, dialog buat/ubah dengan pemilih sumber, dan dialog detail untuk aksi workflow.
 - **Pencarian:** `q` mencakup nomor FPB, catatan, kode/nama proyek, pemohon, dan nama material. `normalizeMaterialRequestSearch` mengubah pola manual seperti `*pipa*` menjadi pencarian contains `pipa`.
 - **Verifikasi 2026-12-20:** `npx prisma generate` + `npx prisma db push` sukses; `npx tsc --noEmit` lulus; `npx vitest run` 58 file / 517 test lulus; `npx next build` sukses. Rincian: `docs/OPERASIONAL_KANTOR.md`.
+
+## 26. Mockup UI FPB + Budget Pool + Approval Berjenjang (Ditambahkan 2026-12-20)
+
+- **Tujuan:** validasi alur bersama PIC/QS/Direksi sebelum schema database dan backend final. Mockup belum memakai API/Prisma; data hanya di localStorage.
+- **Lokasi:** `/operasional/fpb/mockup` dengan tautan **Mockup Budget** di halaman FPB. Memakai `AppShell` dan komponen UI yang sudah ada. Berkas: `src/app/operasional/fpb/mockup/page.tsx` dan `src/components/operasional/fpb-budget-mockup*.ts(x)`.
+- **Dua pool terpisah:** Addendum (KT) dan Overbudget. Masing-masing punya tabel material (dipilih dari katalog Master Material mock: nama + UOM, spesifikasi, qty), daftar FPB sendiri, dan KPI jumlah material/FPB disetujui/FPB menunggu/baris over. Tidak ada subsidi silang antar pool.
+- **Approval berjenjang:** Addendum `QS → DIREKSI`; Overbudget `PIC_PROYEK → DIREKSI`. PIC/QS hanya memverifikasi, Direksi keputusan akhir. Tahap mendukung **Setujui**, **Tolak**, **Minta Klarifikasi**, jawaban pengaju, dan pembatalan tahap berikutnya setelah penolakan.
+- **Penomoran:** `{urut}/FPB-P/KT/{kode proyek}/ATI-SBY/{MM-yy}` untuk Addendum; Overbudget memakai format standar tanpa segmen KT. Satu seri lintas pool dan nomor terkunci saat FPB dibuat.
+- **Penanda:** baris kuning = qty melebihi sisa (snapshot saat FPB dibuat), merah/minus = sisa item negatif dan tetap ditampilkan minus. FPB hanya berisi volume/qty, tanpa harga. Setiap FPB menyimpan snapshot material, UOM, sisa, dan kelebihan qty.
+- **Penyimpanan:** kunci localStorage `f2m.fpb-budget-mockup.v1` lewat external store `useSyncExternalStore` (auto-save, tombol **Reset Mockup**). Katalog material mock dan baris budget diisi manual; belum ada data demo. Qty memakai `decimal.js`.
+- **Batasan:** tanpa pool Kontrak, tanpa subsidi silang, approval disimulasikan (bukan RBAC nyata), data per browser, bukan untuk produksi.
+- **Verifikasi 2026-12-20:** `npx tsc --noEmit` lulus; ESLint berkas terkait lulus; `npx vitest run` 60 file / 541 test lulus; `npx next build` sukses. Rincian: `docs/MOCKUP_FPB_BUDGET_APPROVAL.md`.
+
+## 27. FPB Berbasis Volume, Budget Pool & Approval Berjenjang (Ditambahkan 2026-12-20)
+
+- **Menggantikan aturan lama:** bagian ini menggantikan hard-limit budget dan approval tunggal ADMIN/DIREKSI di §25. FPB kini dokumen **volume/qty**; harga dihapus dari FPB dan nantinya berada di PO.
+- **Tanpa harga di FPB:** `MaterialRequestItem.estimatedUnitPrice` dipertahankan nullable untuk kompatibilitas tetapi tidak ditulis/ditampilkan. Ringkasan memakai qty per UOM (`summarizeQtyByUom`); kelebihan ditampilkan sebagai minus qty. `totalEstimated` lama tetap ada di DTO sebagai nilai 0 untuk kompatibilitas.
+- **Material dari Master Material:** FPB-P wajib memakai item estimasi yang sudah punya `materialMasterId`; material/UOM mengikuti item estimasi. FPB-MB/NP tetap memilih Master Material. Tidak ada input material manual.
+- **Budget pool:** `EstimationBudgetHeader.budgetKind` (`KONTRAK`/`ADDENDUM`/`OVERBUDGET`) + `sourceReference`. Satu FPB hanya boleh memakai satu pool. Pool Addendum memakai segmen nomor `KT`; Overbudget memakai format standar.
+- **Snapshot volume:** `MaterialRequestItem` menyimpan `budgetQtySnapshot`, `budgetUsedSnapshot`, `remainingQtySnapshot`, dan `overQty`. Dihitung ulang saat submit/approve dengan lock `FOR UPDATE`. Kelebihan qty **tidak diblokir**; ditandai kuning dan disimpan untuk approver. Sisa negatif tetap negatif.
+- **Approval berjenjang:** model `MaterialRequestApproval` + enum `MaterialRequestApprovalStatus`. Rantai: KONTRAK `Direksi`; ADDENDUM `QS → Direksi`; OVERBUDGET `PIC_PROYEK → Direksi`; FPB-MB/NP `Direksi`. Hanya tahap aktif yang bisa diputuskan; penolakan membatalkan tahap berikutnya; klarifikasi menahan FPB sampai dijawab.
+- **Role QS:** ditambahkan ke `SystemRole`/`Role`. QS dan PIC harus `ProjectMember` dengan `projectRole` yang sama; Direksi global. ADMIN mengajukan/membatalkan/menjawab klarifikasi, bukan approver. Direksi tetap read-only kecuali keputusan approval.
+- **Status baru:** `MaterialRequestStatus.PERLU_KLARIFIKASI`; aksi API menjadi `submit`, `approve`, `reject`, `clarify`, `answer`, `cancel`.
+- **Engine murni:** `src/core/engine/fpbBudget.ts` (`fpbApprovalChainFor`, `calculateFpbBudgetLines`, `totalOverQty`, `summarizeQtyByUom`, `activeApprovalStep`, `isFinalApproval`) + test `src/core/engine/__tests__/fpbBudget.test.ts`.
+- **Service/UI:** `materialRequestService.ts` memakai snapshot volume dan rantai approval; `estimationService.ts` menerima `budgetKind`/`sourceReference`; `material-request-dialog.tsx`, `material-request-detail-dialog.tsx`, dan `material-request-page.tsx` menampilkan volume, badge pool, peringatan over, serta riwayat approval. `member-dialog.tsx` menyediakan role QS.
+- **RBAC/audit:** entity `MaterialRequestApproval` terdaftar di `AUDIT_ENTITIES`/`ENTITY_FIELDS`; `EstimationBudgetHeader` menambah field `budgetKind`/`sourceReference`; mutasi tetap dicatat ke `ActivityLog`.
+- **Verifikasi 2026-12-20:** `npx prisma generate` + `npx prisma db push --skip-generate` sukses (aditif); `npx tsc --noEmit` lulus; `npx vitest run` 60 file / 541 test lulus; `npx next build` sukses. Rincian: `docs/OPERASIONAL_KANTOR.md` dan `docs/ESTIMASI_BUDGET.md`.

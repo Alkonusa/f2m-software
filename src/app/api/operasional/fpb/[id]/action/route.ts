@@ -5,7 +5,8 @@ import type { MaterialRequestActionInput } from '@/server/validation';
 
 /**
  * POST /api/operasional/fpb/[id]/action
- * Aksi workflow: submit (ADMIN), approve/reject (ADMIN & DIREKSI), cancel (ADMIN).
+ * Aksi workflow: submit/cancel/answer (ADMIN atau pengaju), serta
+ * approve/reject/clarify oleh approver aktif (QS, PIC Proyek, atau Direksi).
  */
 export async function POST(
   request: Request,

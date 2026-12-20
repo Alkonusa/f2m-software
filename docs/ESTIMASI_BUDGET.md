@@ -22,6 +22,8 @@ model EstimationBudgetHeader {
   projectId     String
   kodeBudget    String
   namaPekerjaan String
+  budgetKind    EstimationBudgetKind @default(KONTRAK)
+  sourceReference String?
   sortOrder     Int      @default(0)
   ...
   @@unique([projectId, kodeBudget])
@@ -50,6 +52,9 @@ model EstimationBudgetItem {
   procurement atau cash flow.
 - `materialMasterId` → FK opsional ke `MaterialMaster` (`onDelete: SetNull`) agar snapshot
   `materialName` tetap aman bila master dihapus.
+- `budgetKind` (`KONTRAK`/`ADDENDUM`/`OVERBUDGET`) menentukan pool FPB dan rantai approval:
+  Kontrak → Direksi, Addendum (KT) → QS → Direksi, Overbudget → PIC Proyek → Direksi.
+- `sourceReference` menyimpan nomor addendum/VO/memo owner sebagai dasar budget.
 - `lineTotal` **tidak disimpan**; total selalu dihitung dengan `decimal.js`.
 
 Diterapkan dengan `npx prisma db push` + `npx prisma generate`.

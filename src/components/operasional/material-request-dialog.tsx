@@ -15,7 +15,7 @@ import {
   wibPeriodParts,
 } from '@/core/engine';
 import { apiRequest, errorMessage, fieldErrorMessage } from '@/lib/api';
-import { formatCurrency } from '@/lib/format';
+import { cn } from '@/lib/cn';
 import type {
   MaterialRequestBudgetSourceDTO,
   MaterialRequestBudgetSourceItemDTO,
@@ -29,6 +29,7 @@ import {
   MATERIAL_REQUEST_TYPE_OPTIONS,
   type MaterialRequestTypeValue,
 } from '@/lib/operasional';
+import { MaterialRequestPoolBadge } from './material-request-badges';
 
 export interface MaterialRequestProjectOption {
   id: string;
@@ -45,7 +46,7 @@ interface DraftItem {
   deskripsiTarikan: string;
   uom: string;
   qtyRequested: string;
-  estimatedUnitPrice: string | null;
+  budgetKind: string | null;
   kodeBudget: string | null;
   namaPekerjaan: string | null;
   noEstimasi: string | null;
@@ -62,7 +63,7 @@ function draftFromDto(item: MaterialRequestDTO['items'][number], index: number):
     deskripsiTarikan: item.deskripsiTarikan,
     uom: item.uom,
     qtyRequested: item.qtyRequested,
-    estimatedUnitPrice: item.estimatedUnitPrice,
+    budgetKind: null,
     kodeBudget: item.kodeBudget,
     namaPekerjaan: item.namaPekerjaan,
     noEstimasi: item.noEstimasi,
@@ -75,6 +76,18 @@ function isPositiveQty(value: string): boolean {
     return new Decimal(value).gt(0);
   } catch {
     return false;
+  }
+}
+
+/** Kelebihan qty terhadap sisa budget; null bila sisa tidak diketahui. */
+function overQtyOf(item: DraftItem): Decimal | null {
+  if (item.qtyRemaining === null) return null;
+
+  try {
+    const over = new Decimal(item.qtyRequested || '0').minus(item.qtyRemaining);
+    return over.isNegative() ? new Decimal(0) : over;
+  } catch {
+    return null;
   }
 }
 
@@ -110,8 +123,14 @@ export function MaterialRequestDialog({
   const [projectId, setProjectId] = useState(() => initial?.project?.id ?? '');
   const [notes, setNotes] = useState(() => initial?.notes ?? '');
   const [items, setItems] = useState<DraftItem[]>(() =>
-    initial ? initial.items.map(draftFromDto) : [],
+    initial
+      ? initial.items.map((item, index) => ({
+          ...draftFromDto(item, index),
+          budgetKind: initial.budgetPool,
+        }))
+      : [],
   );
+  const overItems = items.filter((item) => (overQtyOf(item)?.gt(0) ?? false));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
@@ -241,10 +260,20 @@ export function MaterialRequestDialog({
   };
 
   const addBudgetItem = (
-    header: { kodeBudget: string; namaPekerjaan: string },
+    header: { kodeBudget: string; namaPekerjaan: string; budgetKind: string },
     item: MaterialRequestBudgetSourceItemDTO,
   ) => {
     if (selectedBudgetIds.has(item.id)) return;
+
+    const existingKind = items.find((row) => row.budgetKind)?.budgetKind ?? null;
+
+    if (existingKind && existingKind !== header.budgetKind) {
+      toast(
+        'warning',
+        'Satu FPB hanya boleh memakai satu jenis pool budget. Hapus item dari pool lain terlebih dahulu.',
+      );
+      return;
+    }
 
     setItems((current) => [
       ...current,
@@ -256,7 +285,7 @@ export function MaterialRequestDialog({
         deskripsiTarikan: item.deskripsiTarikan,
         uom: item.uom,
         qtyRequested: '1',
-        estimatedUnitPrice: item.hargaSatuan,
+        budgetKind: header.budgetKind,
         kodeBudget: header.kodeBudget,
         namaPekerjaan: header.namaPekerjaan,
         noEstimasi: item.no,
@@ -278,7 +307,7 @@ export function MaterialRequestDialog({
         deskripsiTarikan: '',
         uom: material.unit,
         qtyRequested: '1',
-        estimatedUnitPrice: null,
+        budgetKind: null,
         kodeBudget: null,
         namaPekerjaan: null,
         noEstimasi: null,
@@ -505,9 +534,17 @@ export function MaterialRequestDialog({
                   <div className="max-h-64 space-y-2 overflow-y-auto rounded-lg border border-slate-200 p-2">
                     {budgetSource.headers.map((header) => (
                       <div key={header.id} className="space-y-1">
-                        <p className="px-1 text-xs font-bold uppercase tracking-wide text-indigo-700">
-                          {header.kodeBudget} · {header.namaPekerjaan}
-                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5 px-1">
+                          <p className="text-xs font-bold uppercase tracking-wide text-indigo-700">
+                            {header.kodeBudget} · {header.namaPekerjaan}
+                          </p>
+                          <MaterialRequestPoolBadge pool={header.budgetKind} />
+                          {header.sourceReference ? (
+                            <span className="text-xs text-slate-500">
+                              Ref: {header.sourceReference}
+                            </span>
+                          ) : null}
+                        </div>
                         <ul className="space-y-1">
                           {header.items.map((item) => {
                             const selected = selectedBudgetIds.has(item.id);
@@ -523,7 +560,7 @@ export function MaterialRequestDialog({
                                   </p>
                                   <p className="text-xs text-slate-600">
                                     {item.specification ?? 'Tanpa spesifikasi'} • {item.uom} •
-                                    sisa {item.qtyRemaining} • {formatCurrency(item.hargaSatuan)}
+                                    sisa {item.qtyRemaining}
                                   </p>
                                 </div>
                                 <Button
@@ -630,6 +667,13 @@ export function MaterialRequestDialog({
             </h3>
           </div>
 
+          {overItems.length > 0 ? (
+            <Alert tone="warning" title={`${overItems.length} baris melebihi sisa budget`}>
+              FPB tetap bisa diajukan. Kelebihan qty ditandai kuning dan wajib
+              dipertimbangkan approver sebelum disetujui.
+            </Alert>
+          ) : null}
+
           {items.length === 0 ? (
             <EmptyState
               title="Belum ada item"
@@ -648,43 +692,65 @@ export function MaterialRequestDialog({
                   </tr>
                 </thead>
                 <tbody>
-                  {items.map((item) => (
-                    <tr key={item.key} className="border-b border-slate-100 last:border-0">
-                      <td className="px-2 py-2">
-                        <p className="font-medium text-slate-900">{item.materialName}</p>
-                        <p className="text-xs text-slate-600">
-                          {item.kodeBudget ? `${item.kodeBudget} · ${item.noEstimasi ?? ''} · ` : ''}
-                          {item.specification || 'Tanpa spesifikasi'}
-                        </p>
-                      </td>
-                      <td className="px-2 py-2 text-slate-700">{item.uom}</td>
-                      <td className="px-2 py-2 text-slate-700">{item.qtyRemaining ?? '—'}</td>
-                      <td className="px-2 py-2">
-                        <Input
-                          aria-label={`QTY ${item.materialName}`}
-                          inputMode="decimal"
-                          value={item.qtyRequested}
-                          onChange={(event) =>
-                            updateItem(item.key, { qtyRequested: event.target.value })
-                          }
-                          className="w-28"
-                        />
-                      </td>
-                      <td className="px-2 py-2 text-right">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="text-rose-700 hover:bg-rose-50"
-                          aria-label={`Hapus ${item.materialName}`}
-                          onClick={() => removeItem(item.key)}
-                          leadingIcon={<Trash2 aria-hidden className="size-4" />}
-                        >
-                          Hapus
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
+                  {items.map((item) => {
+                    const over = overQtyOf(item);
+
+                    return (
+                      <tr
+                        key={item.key}
+                        className={cn(
+                          'border-b border-slate-100 last:border-0',
+                          over?.gt(0) ? 'bg-amber-50' : 'bg-white',
+                        )}
+                      >
+                        <td className="px-2 py-2">
+                          <p className="font-medium text-slate-900">{item.materialName}</p>
+                          <p className="text-xs text-slate-600">
+                            {item.kodeBudget
+                              ? `${item.kodeBudget} · ${item.noEstimasi ?? ''} · `
+                              : ''}
+                            {item.specification || 'Tanpa spesifikasi'}
+                          </p>
+                          {item.budgetKind ? (
+                            <div className="mt-0.5">
+                              <MaterialRequestPoolBadge pool={item.budgetKind} />
+                            </div>
+                          ) : null}
+                        </td>
+                        <td className="px-2 py-2 text-slate-700">{item.uom}</td>
+                        <td className="px-2 py-2 text-slate-700">{item.qtyRemaining ?? '—'}</td>
+                        <td className="px-2 py-2">
+                          <Input
+                            aria-label={`QTY ${item.materialName}`}
+                            inputMode="decimal"
+                            value={item.qtyRequested}
+                            onChange={(event) =>
+                              updateItem(item.key, { qtyRequested: event.target.value })
+                            }
+                            className="w-28"
+                          />
+                          {over?.gt(0) ? (
+                            <p className="mt-0.5 text-xs font-semibold text-amber-700">
+                              Kelebihan −{over.toString()} {item.uom}
+                            </p>
+                          ) : null}
+                        </td>
+                        <td className="px-2 py-2 text-right">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="text-rose-700 hover:bg-rose-50"
+                            aria-label={`Hapus ${item.materialName}`}
+                            onClick={() => removeItem(item.key)}
+                            leadingIcon={<Trash2 aria-hidden className="size-4" />}
+                          >
+                            Hapus
+                          </Button>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

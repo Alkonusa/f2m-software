@@ -1,111 +1,164 @@
 # Operasional Kantor — Form Permintaan Barang (FPB)
 
-Status: **Iterasi 1 (FPB saja)**. Purchase Order (PO) dan Tanda Terima Material (TTM)
-belum diimplementasikan dan akan direncanakan terpisah agar alur tidak bercampur.
+Status: **Iterasi 2 (FPB berbasis volume, budget pool, dan approval berjenjang)**.
+Purchase Order (PO) dan Tanda Terima Material (TTM) belum diimplementasikan.
 
 ---
 
 ## 1. Ruang Lingkup
 
-Modul Operasional Kantor berdiri sendiri dan **tidak dikoneksikan ke F2M** (cash flow,
-PO F2M, termin pembayaran, atau snapshot periode). Iterasi ini hanya mencakup:
+Modul Operasional Kantor berdiri sendiri dan belum mengoneksikan FPB ke PO F2M,
+termin pembayaran, atau snapshot periode. Iterasi ini mencakup:
 
 - Form Permintaan Barang (FPB) dengan tiga tipe.
-- Alur draft → diajukan → disetujui/ditolak.
-- Validasi sisa budget untuk FPB Material Utama.
+- Budget pool Kontrak, Addendum (KT), dan Overbudget.
+- FPB berbasis **volume/qty**, tanpa harga.
+- Approval berjenjang berakhir di Direksi.
 - Nomor dokumen otomatis dan terkunci.
 - Audit trail untuk setiap mutasi.
 
-Di luar cakupan: PO, Tanda Terima Material, gudang/kartu stok, pembayaran, dan export Excel.
+Di luar cakupan: PO, Tanda Terima Material, gudang/kartu stok, pembayaran, dan
+export Excel FPB.
 
 ## 2. Tiga Tipe FPB
 
 | Tipe | Kode | Proyek | Sumber item | Budgeting |
 |---|---|---|---|---|
-| Material Utama | `FPB-P` | Wajib | `EstimationBudgetItem` proyek | Ada; qty dibatasi sisa budget |
-| Material Bantu | `FPB-MB` | Wajib | `MaterialMaster` kategori `BANTU` | Tidak ada |
-| Non Project | `FPB-NP` | Wajib | `MaterialMaster` semua kategori (UTAMA & BANTU) | Tidak ada |
+| Material Utama | `FPB-P` | Wajib | `EstimationBudgetItem` proyek | Ada; memakai pool budget header |
+| Material Bantu | `FPB-MB` | Wajib | `MaterialMaster` kategori `BANTU` | Tidak ada pool |
+| Non Project | `FPB-NP` | Wajib | `MaterialMaster` semua kategori | Tidak ada pool |
 
-## 3. Skema Data
+`FPB-P` hanya boleh memakai item estimasi yang sudah terhubung ke Master Material.
+Material dan UOM FPB mengikuti item estimasi; satu FPB tidak boleh mencampur item
+dari pool budget yang berbeda.
 
-Aditif, tanpa mengubah tabel lama:
+## 3. FPB Berbasis Volume
 
-- `MaterialRequest` (`material_requests`) — header FPB: `requestNumber` unik, `type`,
-  `status`, `projectId?`, `requestedById`, `submittedAt`, `approvedById/At`,
-  `rejectedById/At`, `rejectedReason`, `notes`.
-- `MaterialRequestItem` (`material_request_items`) — baris material dengan snapshot
-  `materialName`, `specification`, `deskripsiTarikan`, `uom`, `qtyRequested`,
-  `estimatedUnitPrice?`, serta referensi opsional ke `EstimationBudgetItem` atau
-  `MaterialMaster`.
-- `OperationalDocumentCounter` (`operational_document_counters`) — counter nomor dokumen
-  (`key = FPB`) yang di-increment dalam transaksi yang sama.
+FPB adalah dokumen qty, bukan dokumen uang:
 
-Enum baru: `MaterialRequestType`, `MaterialRequestStatus`.
+- Harga tidak diinput dan tidak ditampilkan di FPB.
+- Ringkasan memakai **qty per UOM**, mis. `120 sak · 30 m3 · 8 unit`.
+- Kelebihan qty ditampilkan sebagai minus per baris, bukan nominal Rupiah.
+- Harga nantinya berada di PO.
 
-## 4. Nomor Dokumen
+Kolom `MaterialRequestItem.estimatedUnitPrice` dipertahankan nullable agar data
+lama tidak rusak, tetapi tidak ditulis atau ditampilkan lagi oleh flow FPB.
 
-Pola:
+## 4. Skema Data
+
+Perubahan aditif:
+
+- `EstimationBudgetHeader` — tambah `budgetKind`
+  (`KONTRAK`/`ADDENDUM`/`OVERBUDGET`) dan `sourceReference?`.
+  Enum baru: `EstimationBudgetKind`.
+- `MaterialRequest` — tambah `budgetPool?` (jenis pool untuk FPB-P) dan status
+  baru `PERLU_KLARIFIKASI`.
+- `MaterialRequestItem` — tambah snapshot volume:
+  `budgetQtySnapshot?`, `budgetUsedSnapshot?`, `remainingQtySnapshot?`,
+  `overQty` (default 0).
+- `MaterialRequestApproval` (`material_request_approvals`) — tahap approval:
+  `step`, `approverRole`, `status`, `decidedById?`, `decidedAt?`, `note?`.
+  Enum baru: `MaterialRequestApprovalStatus`
+  (`MENUNGGU`/`DISETUJUI`/`DITOLAK`/`KLARIFIKASI`/`DIBATALKAN`).
+- Role sistem baru `QS` pada enum `SystemRole`.
+
+## 5. Nomor Dokumen
+
+Pola umum:
 
 ```
 {urut 4 digit}/{jenis}/{kode proyek atau nama ADMIN}/{branch}/{MM-yy}
 ```
 
-Contoh:
+Addendum (KT) menyisipkan segmen `KT` setelah jenis:
 
 ```
 0222/FPB-P/RSPK/ATI-SBY/01-22
+0002/FPB-P/KT/MTM/ATI-SBY/12-26
 0163/FPB-MB/SPF/ATI-SBY/12-26
 0349/FPB-NP/RSPK/FARHAN/ATI-SBY/12-26
 ```
 
 Aturan:
 
-- Segmen ketiga = `Project.code` (wajib untuk semua tipe, termasuk Non Project);
-  FPB-NP menambahkan segmen keempat = nama ADMIN pembuat
-  (huruf besar, spasi/karakter khusus menjadi `-`).
+- Segmen proyek = `Project.code`; FPB-NP menambahkan nama ADMIN pembuat.
 - `ATI-SBY` adalah konstanta branch aplikasi.
-- `MM-yy` dihitung dari tanggal pembuatan dokumen menurut kalender **WIB**.
-- Satu seri berjalan untuk semua tipe FPB, mulai `0001`, tanpa reset tahunan/bulanan.
-- Nomor dibuat server dan **terkunci** (tidak dapat diedit pengguna).
+- `MM-yy` dihitung menurut kalender **WIB**.
+- Satu seri berjalan lintas tipe dan pool, tanpa reset tahunan/bulanan.
+- Nomor dibuat server dan **terkunci** saat FPB dibuat.
 - Fungsi murni: `buildMaterialRequestNumber` di `src/core/engine/operational.ts`.
 
-## 5. Aturan Bisnis & Status
+## 6. Budget Pool & Rekonsiliasi Volume
 
-Status iterasi ini:
+Tiga jenis pool pada `EstimationBudgetHeader`:
 
-```
-DRAFT → DIAJUKAN → DISETUJUI
-                 ↘ DITOLAK
-DRAFT / DIAJUKAN / DISETUJUI → DIBATALKAN
-```
-
-- Hanya `DRAFT` yang dapat diubah atau dihapus.
-- Approval bersifat **penuh atau tolak**; tidak ada qty parsial.
-- `DIPROSES_PO` dan `SELESAI` sengaja belum dimasukkan ke enum sampai modul PO dibuat.
-- FPB Material Utama divalidasi terhadap
-  `qty budget − Σ qty FPB aktif lain (DIAJUKAN/DISETUJUI)`.
-  Baris budget dikunci dengan `SELECT … FOR UPDATE` saat validasi agar dua pengajuan
-  bersamaan tidak melebihi budget.
-- Nama/UOM item bersumber tidak dipercaya dari klien; server mengambil snapshot dari
-  Estimation Budget atau Master Material. FPB-NP memakai Master Material tanpa filter
-  kategori; proyek wajib dipilih untuk atribusi, tetapi tanpa budgeting.
-- FPB yang sudah diajukan tidak dapat diedit; ADMIN dapat membatalkannya.
-
-## 6. RBAC
-
-| Aksi | ADMIN | DIREKSI |
+| Pool | Sumber | Pemakaian |
 |---|---|---|
-| Lihat FPB | ✓ | ✓ |
-| Buat / ubah / hapus draft | ✓ | – |
-| Ajukan FPB | ✓ | – |
-| Setujui / tolak | ✓ | ✓ |
-| Batalkan | ✓ | – |
+| `KONTRAK` | Budget awal proyek | FPB-P |
+| `ADDENDUM` | Addendum/VO/kerja tambah (KT) | FPB-P dengan segmen KT |
+| `OVERBUDGET` | Plafon tambahan yang diinput ADMIN | FPB-P |
 
-Role lain tidak melihat menu dan ditolak `403` di backend. Approval DIREKSI adalah
-pengecualian workflow yang sah (status adalah field sistem, bukan field bisnis), sehingga
-tidak memakai policy field generik; otorisasinya ditegakkan eksplisit di service.
+Aturan:
 
-## 7. API
+- Satu FPB hanya memakai satu pool; header budget dan item sumber harus sejenis.
+- Saat submit dan approve, baris `EstimationBudgetItem` dikunci
+  `SELECT … FOR UPDATE`, lalu sisa dan kelebihan dihitung.
+- Qty FPB aktif lain (`DIAJUKAN`, `PERLU_KLARIFIKASI`, `DISETUJUI`)
+  mengurangi sisa.
+- Kelebihan qty **tidak diblokir**. FPB tetap dapat diajukan, tetapi baris
+  ditandai kuning dan `overQty` disimpan sebagai snapshot untuk approver.
+- Sisa negatif tetap ditampilkan negatif (tidak dijepit ke nol).
+- KT tidak disubsidi silang dengan pool lain.
+- Perbandingan budget vs PO, subsidi silang, dan laporan selisih akan menyusul
+  saat modul PO Operasional tersedia.
+
+Engine murni: `calculateFpbBudgetLines`, `summarizeQtyByUom`,
+`fpbApprovalChainFor`, `activeApprovalStep`, dan `isFinalApproval` di
+`src/core/engine/fpbBudget.ts`.
+
+## 7. Approval Berjenjang
+
+| Pool | Tahap 1 | Tahap akhir |
+|---|---|---|
+| `KONTRAK` | — | Direksi |
+| `ADDENDUM` | QS | Direksi |
+| `OVERBUDGET` | PIC Proyek | Direksi |
+| Tanpa pool (MB/NP) | — | Direksi |
+
+Alur status:
+
+```
+DRAFT → DIAJUKAN → (tahap approval) → DISETUJUI
+                 ↘ PERLU_KLARIFIKASI → DIAJUKAN
+                 ↘ DITOLAK
+DRAFT / DIAJUKAN / PERLU_KLARIFIKASI / DISETUJUI → DIBATALKAN
+```
+
+- Tahap approval dibuat saat FPB diajukan.
+- Hanya tahap aktif (`MENUNGGU`/`KLARIFIKASI`) yang dapat diputuskan.
+- QS dan PIC harus anggota proyek dengan `projectRole` yang sama; Direksi
+  bersifat global.
+- Klarifikasi menghentikan FPB sampai pengaju menjawab.
+- Penolakan membatalkan tahap berikutnya.
+- ADMIN mengajukan, membatalkan, dan menjawab klarifikasi; ADMIN bukan approver.
+- Direksi tetap read-only kecuali keputusan approval (pengecualian workflow).
+
+## 8. RBAC
+
+| Aksi | ADMIN | QS | PIC Proyek | DIREKSI |
+|---|---|---|---|---|
+| Lihat FPB | ✓ (semua) | ✓ (proyeknya) | ✓ (proyeknya) | ✓ (semua) |
+| Buat / ubah / hapus draft | ✓ | – | – | – |
+| Ajukan FPB | ✓ | – | – | – |
+| Setujui / tolak / klarifikasi | – | tahap KT | tahap overbudget | tahap akhir |
+| Jawab klarifikasi | ✓ | – | sebagai pengaju | – |
+| Batalkan | ✓ | – | – | – |
+
+Role lain ditolak `403` di backend. Persetujuan tidak memakai policy field
+generik karena status adalah field sistem; otorisasinya ditegakkan eksplisit di
+service.
+
+## 9. API
 
 | Method | Endpoint | Fungsi |
 |---|---|---|
@@ -114,45 +167,48 @@ tidak memakai policy field generik; otorisasinya ditegakkan eksplisit di service
 | GET | `/api/operasional/fpb/[id]` | Detail FPB |
 | PATCH | `/api/operasional/fpb/[id]` | Ubah item/catatan FPB draft |
 | DELETE | `/api/operasional/fpb/[id]` | Hapus FPB draft |
-| POST | `/api/operasional/fpb/[id]/action` | `submit`, `approve`, `reject`, `cancel` |
-| GET | `/api/operasional/fpb/source/estimation?projectId=&q=` | Item budget + sisa qty |
-| GET | `/api/operasional/fpb/source/materials?q=&scope=BANTU\|ALL` | Master Material (maks. 15); `BANTU` untuk FPB-MB, `ALL` untuk FPB-NP |
+| POST | `/api/operasional/fpb/[id]/action` | `submit`, `approve`, `reject`, `clarify`, `answer`, `cancel` |
+| GET | `/api/operasional/fpb/source/estimation?projectId=&q=` | Item budget + pool + sisa qty |
+| GET | `/api/operasional/fpb/source/materials?q=&scope=BANTU\|ALL` | Master Material (maks. 15) |
 
 Semua route memakai `toErrorResponse(error, { route, method, userId })`.
 
-## 8. UI
+## 10. UI
 
-- Sidebar grup **Operasional** → **Permintaan Barang** (`/operasional/fpb`), khusus
-  ADMIN & DIREKSI.
-- Halaman daftar: KPI status, filter server-side (10 baris/halaman), tabel, pagination.
-- Dialog buat/ubah: pemilihan tipe, proyek, item sumber, qty, catatan; nomor FPB
-  dipratinjau sebagai pola dan dibuat server saat disimpan.
-- Dialog detail: rincian item, status, dan aksi sesuai role.
-- Kolom **Catatan** tampil di tabel daftar. Pencarian `q` mencakup nomor FPB, catatan,
-  kode/nama proyek, pemohon, dan nama material. Pola kebiasaan manual seperti `*pipa*`
-  atau `FPB *3192419*` dinormalkan menjadi pencarian contains (`pipa`, `FPB 3192419`).
-- Standar umpan balik: `Alert` di modal + toast, tombol `loading`/`aria-busy`,
-  guard klik ganda, dan `finally` melepas loading.
+- Sidebar grup **Operasional** → **Permintaan Barang** (`/operasional/fpb`)
+  untuk ADMIN, DIREKSI, QS, dan PIC Proyek.
+- Halaman daftar: KPI status, filter server-side (10 baris/halaman), badge pool,
+  ringkasan volume per UOM, indikator baris over.
+- Dialog buat/ubah: pemilihan tipe, proyek, item sumber, qty, catatan; harga
+  tidak ditampilkan; peringatan kuning bila qty melebihi sisa.
+- Dialog detail: rincian volume, snapshot sisa/kelebihan, riwayat approval, dan
+  aksi sesuai tahap aktif.
+- Mockup `/operasional/fpb/mockup` adalah prototipe localStorage; aturan final
+  ada di modul FPB production ini.
 
-## 9. Pengujian
+## 11. Pengujian
 
-- `src/core/engine/__tests__/operational.test.ts` — format nomor (termasuk tiga contoh
-  pengguna), padding, branch, normalisasi segmen, periode WIB, sisa budget, dan
-  penjumlahan desimal.
-- `src/components/operasional/__tests__/material-request-buttons.test.tsx` — KPI, tombol
-  dialog, tipe Non Project, pemuatan detail, dan aksi approve.
+- `src/core/engine/__tests__/fpbBudget.test.ts` — rantai approval per pool,
+  perhitungan sisa/kelebihan, sisa negatif, presisi desimal, ringkasan qty per
+  UOM, dan tahap approval aktif/final.
+- `src/server/__tests__/operationalValidation.test.ts` — validasi FPB dan aksi
+  `reject`/`clarify`/`answer`.
+- `src/components/operasional/__tests__/material-request-buttons.test.tsx` —
+  KPI, tombol dialog, pemilih material, detail, approval Direksi, dan reject.
 
-## 10. Batasan & Tindak Lanjut
+## 12. Batasan & Tindak Lanjut
 
 - PO Operasional dan Tanda Terima Material belum ada.
-- Belum ada kartu stok/gudang.
-- Belum ada export Excel FPB.
-- FPB Material Utama masih memakai `Project.code` apa adanya; bila kode proyek kosong
-  atau berisi karakter khusus, engine menormalkannya.
+- Belum ada notifikasi approval (model `Notification` masih khusus pembayaran/tagihan).
+- Subsidi silang volume baru bisa dihitung per UOM yang sama; belum ada laporan.
+- Budget pool baru berlaku untuk FPB-P; FPB-MB/NP tetap tanpa pool.
+- Mockup lama belum diperbarui ke aturan qty-only.
+- Seeder belum mengisi contoh pool Addendum/Overbudget dan rantai approval.
+- Harga masih ada di modul Estimasi sampai PO Operasional menjadi sumber harga.
 
-## 11. Status Verifikasi (2026-12-20)
+## 13. Status Verifikasi (2026-12-20)
 
-- `npx prisma generate` + `npx prisma db push` sukses (skema aditif).
+- `npx prisma generate` + `npx prisma db push --skip-generate` sukses (aditif).
 - `npx tsc --noEmit` lulus.
-- `npx vitest run` 58 file / 517 test lulus.
+- `npx vitest run` 60 file / 541 test lulus.
 - `npx next build` sukses.

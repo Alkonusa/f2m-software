@@ -80,6 +80,7 @@ describe('Validasi estimasi budget', () => {
   it('header baru wajib memiliki nama pekerjaan', () => {
     expect(estimationHeaderCreateSchema.parse({ namaPekerjaan: '  Elektrikal ' })).toEqual({
       namaPekerjaan: 'Elektrikal',
+      budgetKind: 'KONTRAK',
     });
     expect(() => estimationHeaderCreateSchema.parse({ namaPekerjaan: '   ' })).toThrow();
     expect(() => estimationHeaderCreateSchema.parse({ namaPekerjaan: 'x'.repeat(121) })).toThrow();

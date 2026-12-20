@@ -96,6 +96,7 @@ export default async function OperationalMaterialRequestPage({
         filters={filters}
         projects={projectOptions}
         viewerRole={user.role}
+        viewerId={user.id}
         actorName={user.name}
       />
     </AppShell>

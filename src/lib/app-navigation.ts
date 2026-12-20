@@ -30,6 +30,7 @@ const ALL_ROLES: readonly Role[] = [
   'ADMIN',
   'DIREKSI',
   'PIC_PROYEK',
+  'QS',
   'PM_PROYEK',
   'PURCHASING',
   'KEUANGAN',

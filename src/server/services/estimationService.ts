@@ -1,6 +1,7 @@
 import type {
   EstimationBudgetHeader,
   EstimationBudgetItem,
+  EstimationBudgetKind,
   Project,
   SystemRole,
 } from '@prisma/client';
@@ -55,6 +56,8 @@ export interface EstimationBudgetHeaderDTO {
   id: string;
   kodeBudget: string;
   namaPekerjaan: string;
+  budgetKind: EstimationBudgetKind;
+  sourceReference: string | null;
   sortOrder: number;
   totalBudget: string;
   itemCount: number;
@@ -158,6 +161,8 @@ function toHeaderDto(row: HeaderWithItems): EstimationBudgetHeaderDTO {
     id: row.id,
     kodeBudget: row.kodeBudget,
     namaPekerjaan: row.namaPekerjaan,
+    budgetKind: row.budgetKind,
+    sourceReference: row.sourceReference,
     sortOrder: row.sortOrder,
     totalBudget: decimalToMoneyString(itemsTotal(items)),
     itemCount: items.length,
@@ -184,6 +189,8 @@ function headerAudit(row: EstimationBudgetHeader): Record<string, unknown> {
   return {
     kodeBudget: row.kodeBudget,
     namaPekerjaan: row.namaPekerjaan,
+    budgetKind: row.budgetKind,
+    sourceReference: row.sourceReference,
     sortOrder: row.sortOrder,
   };
 }
@@ -212,22 +219,6 @@ function itemPermissionPayload(item: EstimationItemInput): Record<string, unknow
     uom: item.uom,
     hargaSatuan: item.hargaSatuan,
   };
-}
-
-async function headerWithItems(
-  client: DbClient,
-  headerId: string,
-): Promise<HeaderWithItems> {
-  const row = await client.estimationBudgetHeader.findUnique({
-    where: { id: headerId },
-    include: { items: true },
-  });
-
-  if (!row) {
-    throw new NotFoundError('Kode budget tidak ditemukan.');
-  }
-
-  return row;
 }
 
 // ---------------------------------------------------------------------------
@@ -310,7 +301,11 @@ export async function createEstimationHeader(
   assertFieldPermissions(
     access.effectiveRole,
     'EstimationBudgetHeader',
-    { namaPekerjaan: parsed.namaPekerjaan },
+    {
+      namaPekerjaan: parsed.namaPekerjaan,
+      budgetKind: parsed.budgetKind,
+      sourceReference: parsed.sourceReference ?? null,
+    },
     'CREATE',
   );
 
@@ -327,6 +322,8 @@ export async function createEstimationHeader(
         projectId,
         kodeBudget,
         namaPekerjaan: parsed.namaPekerjaan,
+        budgetKind: parsed.budgetKind,
+        sourceReference: parsed.sourceReference?.trim() || null,
         sortOrder,
       },
     });

@@ -70,13 +70,15 @@ export function RoleBadge({
         ? 'warning'
         : role === 'PIC_PROYEK'
           ? 'success'
-          : role === 'PM_PROYEK'
-            ? 'info'
-            : role === 'PURCHASING'
+          : role === 'QS'
+            ? 'violet'
+            : role === 'PM_PROYEK'
               ? 'info'
-              : role === 'KEUANGAN'
-                ? 'violet'
-                : 'neutral';
+              : role === 'PURCHASING'
+                ? 'info'
+                : role === 'KEUANGAN'
+                  ? 'violet'
+                  : 'neutral';
 
   return (
     <Badge tone={tone} className={className} title={title}>

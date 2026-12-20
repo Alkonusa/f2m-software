@@ -21,3 +21,4 @@ export * from './billingKpi';
 export * from './financeBilling';
 export * from './estimation';
 export * from './operational';
+export * from './fpbBudget';

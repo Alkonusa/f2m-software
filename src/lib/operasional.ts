@@ -9,6 +9,7 @@ export type MaterialRequestTypeValue = 'MATERIAL_UTAMA' | 'MATERIAL_BANTU' | 'NO
 export type MaterialRequestStatusValue =
   | 'DRAFT'
   | 'DIAJUKAN'
+  | 'PERLU_KLARIFIKASI'
   | 'DISETUJUI'
   | 'DITOLAK'
   | 'DIBATALKAN';
@@ -43,6 +44,7 @@ export const MATERIAL_REQUEST_TYPE_DESCRIPTIONS: Readonly<Record<string, string>
 export const MATERIAL_REQUEST_STATUS_LABELS: Readonly<Record<string, string>> = Object.freeze({
   DRAFT: 'Draft',
   DIAJUKAN: 'Diajukan',
+  PERLU_KLARIFIKASI: 'Perlu Klarifikasi',
   DISETUJUI: 'Disetujui',
   DITOLAK: 'Ditolak',
   DIBATALKAN: 'Dibatalkan',
@@ -53,16 +55,32 @@ export type MaterialRequestBadgeTone =
   | 'info'
   | 'warning'
   | 'success'
-  | 'danger';
+  | 'danger'
+  | 'violet';
 
 export const MATERIAL_REQUEST_STATUS_TONES: Readonly<
   Record<string, MaterialRequestBadgeTone>
 > = Object.freeze({
   DRAFT: 'neutral',
   DIAJUKAN: 'warning',
+  PERLU_KLARIFIKASI: 'warning',
   DISETUJUI: 'success',
   DITOLAK: 'danger',
   DIBATALKAN: 'neutral',
+});
+
+export const MATERIAL_REQUEST_POOL_LABELS: Readonly<Record<string, string>> = Object.freeze({
+  KONTRAK: 'Kontrak',
+  ADDENDUM: 'Addendum (KT)',
+  OVERBUDGET: 'Overbudget',
+});
+
+export const MATERIAL_REQUEST_POOL_TONES: Readonly<
+  Record<string, MaterialRequestBadgeTone>
+> = Object.freeze({
+  KONTRAK: 'info',
+  ADDENDUM: 'violet',
+  OVERBUDGET: 'warning',
 });
 
 export const MATERIAL_REQUEST_TYPE_TONES: Readonly<
@@ -79,6 +97,7 @@ export const MATERIAL_REQUEST_STATUS_OPTIONS: ReadonlyArray<{
 }> = Object.freeze([
   { value: 'DRAFT', label: 'Draft' },
   { value: 'DIAJUKAN', label: 'Diajukan' },
+  { value: 'PERLU_KLARIFIKASI', label: 'Perlu Klarifikasi' },
   { value: 'DISETUJUI', label: 'Disetujui' },
   { value: 'DITOLAK', label: 'Ditolak' },
   { value: 'DIBATALKAN', label: 'Dibatalkan' },

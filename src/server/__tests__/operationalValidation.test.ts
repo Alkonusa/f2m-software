@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  materialRequestActionSchema,
   materialRequestCreateSchema,
   materialRequestListQuerySchema,
   materialRequestMaterialSourceQuerySchema,
@@ -82,6 +83,20 @@ describe('Validasi FPB', () => {
     expect(() =>
       materialRequestMaterialSourceQuerySchema.parse({ scope: 'UTAMA' }),
     ).toThrow();
+  });
+
+  it('mewajibkan alasan untuk reject, clarify, dan answer', () => {
+    expect(() => materialRequestActionSchema.parse({ action: 'reject' })).toThrow();
+    expect(() => materialRequestActionSchema.parse({ action: 'clarify' })).toThrow();
+    expect(() => materialRequestActionSchema.parse({ action: 'answer' })).toThrow();
+
+    expect(
+      materialRequestActionSchema.parse({
+        action: 'answer',
+        reason: 'Harga penawaran supplier',
+      }).action,
+    ).toBe('answer');
+    expect(materialRequestActionSchema.parse({ action: 'approve' }).action).toBe('approve');
   });
 
   it('query daftar memakai halaman default dan menolak pageSize berlebih', () => {

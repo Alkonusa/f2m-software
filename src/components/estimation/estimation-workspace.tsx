@@ -20,6 +20,7 @@ import type {
   MaterialOptionDTO,
 } from '@/lib/dto';
 import { Alert } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select } from '@/components/ui/field';
 import { Modal } from '@/components/ui/modal';
@@ -27,6 +28,18 @@ import { useToast } from '@/components/ui/toast';
 import { MaterialPickerModal } from './material-picker-modal';
 
 type SavingScope = 'create-header' | 'delete-header' | 'save-header' | 'save-all';
+
+const BUDGET_KIND_LABELS: Record<string, string> = {
+  KONTRAK: 'Kontrak',
+  ADDENDUM: 'Addendum (KT)',
+  OVERBUDGET: 'Overbudget',
+};
+
+const BUDGET_KIND_TONES: Record<string, 'info' | 'violet' | 'warning'> = {
+  KONTRAK: 'info',
+  ADDENDUM: 'violet',
+  OVERBUDGET: 'warning',
+};
 
 let tempCounter = 0;
 
@@ -78,6 +91,10 @@ export function EstimationWorkspace({ initialBudget }: { initialBudget: Estimati
   const [createOpen, setCreateOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<EstimationBudgetHeaderDTO | null>(null);
   const [newHeaderName, setNewHeaderName] = useState('');
+  const [newHeaderKind, setNewHeaderKind] = useState<'KONTRAK' | 'ADDENDUM' | 'OVERBUDGET'>(
+    'KONTRAK',
+  );
+  const [newHeaderReference, setNewHeaderReference] = useState('');
   const [newHeaderError, setNewHeaderError] = useState<string | undefined>();
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -249,6 +266,8 @@ export function EstimationWorkspace({ initialBudget }: { initialBudget: Estimati
 
   function openCreateHeader(): void {
     setNewHeaderName('');
+    setNewHeaderKind('KONTRAK');
+    setNewHeaderReference('');
     setNewHeaderError(undefined);
     setActionError(null);
     setCreateOpen(true);
@@ -274,7 +293,11 @@ export function EstimationWorkspace({ initialBudget }: { initialBudget: Estimati
         `/api/estimation/budget/${project.id}/headers`,
         {
           method: 'POST',
-          body: JSON.stringify({ namaPekerjaan }),
+          body: JSON.stringify({
+            namaPekerjaan,
+            budgetKind: newHeaderKind,
+            sourceReference: newHeaderReference.trim() || undefined,
+          }),
         },
       );
 
@@ -409,13 +432,19 @@ export function EstimationWorkspace({ initialBudget }: { initialBudget: Estimati
                       className={selected ? 'bg-indigo-50' : 'bg-white hover:bg-slate-50'}
                     >
                       <td className="border border-slate-200 px-2.5 py-1.5 font-semibold text-slate-900">
-                        {header.kodeBudget}
+                        <p>{header.kodeBudget}</p>
+                        <Badge tone={BUDGET_KIND_TONES[header.budgetKind] ?? 'neutral'}>
+                          {BUDGET_KIND_LABELS[header.budgetKind] ?? header.budgetKind}
+                        </Badge>
                       </td>
                       <td className="border border-slate-200 px-2.5 py-1.5 text-slate-800">
                         {header.namaPekerjaan}
                         <span className="ml-1.5 text-xs text-slate-500">
                           ({header.items.length} item)
                         </span>
+                        {header.sourceReference ? (
+                          <p className="text-xs text-slate-500">Ref: {header.sourceReference}</p>
+                        ) : null}
                       </td>
                       <td
                         data-testid={`estimation-header-total-${header.id}`}
@@ -736,6 +765,34 @@ export function EstimationWorkspace({ initialBudget }: { initialBudget: Estimati
               }}
               placeholder="Nama pekerjaan"
               maxLength={120}
+            />
+          </Field>
+          <Field
+            label="Jenis Budget"
+            hint="Menentukan pool dan rantai approval FPB: Kontrak → Direksi, Addendum → QS → Direksi, Overbudget → PIC → Direksi."
+          >
+            <Select
+              value={newHeaderKind}
+              onChange={(event) =>
+                setNewHeaderKind(
+                  event.target.value as 'KONTRAK' | 'ADDENDUM' | 'OVERBUDGET',
+                )
+              }
+            >
+              <option value="KONTRAK">Kontrak</option>
+              <option value="ADDENDUM">Addendum (KT)</option>
+              <option value="OVERBUDGET">Overbudget</option>
+            </Select>
+          </Field>
+          <Field
+            label="Referensi (opsional)"
+            hint="Nomor addendum, VO, atau memo owner sebagai dasar budget."
+          >
+            <Input
+              value={newHeaderReference}
+              onChange={(event) => setNewHeaderReference(event.target.value)}
+              placeholder="Contoh: ADD-02/2026"
+              maxLength={200}
             />
           </Field>
         </div>

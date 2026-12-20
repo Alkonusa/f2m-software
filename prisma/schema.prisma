@@ -21,6 +21,7 @@ enum SystemRole {
   ADMIN
   DIREKSI
   PIC_PROYEK
+  QS
   PM_PROYEK
   PURCHASING
   KEUANGAN
@@ -86,6 +87,13 @@ enum MaterialCategory {
   BANTU
 }
 
+/// Jenis pool budget estimasi: kontrak, addendum/kerja tambah, atau overbudget.
+enum EstimationBudgetKind {
+  KONTRAK
+  ADDENDUM
+  OVERBUDGET
+}
+
 // ---------------------------------------------------------------------------
 // Identitas & Akses
 // ---------------------------------------------------------------------------
@@ -107,9 +115,10 @@ model User {
   periodReopens PeriodReopen[]   @relation("PeriodReopenBy")
   notifications Notification[]
 
-  materialRequests         MaterialRequest[] @relation("MaterialRequestRequester")
-  approvedMaterialRequests MaterialRequest[] @relation("MaterialRequestApprover")
-  rejectedMaterialRequests MaterialRequest[] @relation("MaterialRequestRejecter")
+  materialRequests         MaterialRequest[]         @relation("MaterialRequestRequester")
+  approvedMaterialRequests MaterialRequest[]         @relation("MaterialRequestApprover")
+  rejectedMaterialRequests MaterialRequest[]         @relation("MaterialRequestRejecter")
+  materialRequestApprovals MaterialRequestApproval[] @relation("MaterialRequestApprovalDecider")
 
   @@map("users")
 }
@@ -560,11 +569,13 @@ model Subcontractor {
 /// Satu Kode Budget (mis. "I.A") beserta nama pekerjaannya.
 /// Kode dibuat otomatis oleh server dan tidak dapat diedit.
 model EstimationBudgetHeader {
-  id            String @id @default(cuid())
-  projectId     String
-  kodeBudget    String
-  namaPekerjaan String
-  sortOrder     Int    @default(0)
+  id              String               @id @default(cuid())
+  projectId       String
+  kodeBudget      String
+  namaPekerjaan   String
+  budgetKind      EstimationBudgetKind @default(KONTRAK)
+  sourceReference String?
+  sortOrder       Int                  @default(0)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -618,8 +629,18 @@ enum MaterialRequestType {
 enum MaterialRequestStatus {
   DRAFT
   DIAJUKAN
+  PERLU_KLARIFIKASI
   DISETUJUI
   DITOLAK
+  DIBATALKAN
+}
+
+/// Status satu tahap approval FPB (mis. QS lalu Direksi).
+enum MaterialRequestApprovalStatus {
+  MENUNGGU
+  DISETUJUI
+  DITOLAK
+  KLARIFIKASI
   DIBATALKAN
 }
 
@@ -640,6 +661,7 @@ model MaterialRequest {
   type           MaterialRequestType
   status         MaterialRequestStatus @default(DRAFT)
   projectId      String?
+  budgetPool     EstimationBudgetKind?
   requestedById  String
   submittedAt    DateTime?
   approvedById   String?
@@ -652,17 +674,42 @@ model MaterialRequest {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  project     Project?              @relation(fields: [projectId], references: [id], onDelete: Restrict)
-  requestedBy User                  @relation("MaterialRequestRequester", fields: [requestedById], references: [id], onDelete: Restrict)
-  approvedBy  User?                 @relation("MaterialRequestApprover", fields: [approvedById], references: [id], onDelete: SetNull)
-  rejectedBy  User?                 @relation("MaterialRequestRejecter", fields: [rejectedById], references: [id], onDelete: SetNull)
+  project     Project?                  @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  requestedBy User                      @relation("MaterialRequestRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+  approvedBy  User?                     @relation("MaterialRequestApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  rejectedBy  User?                     @relation("MaterialRequestRejecter", fields: [rejectedById], references: [id], onDelete: SetNull)
   items       MaterialRequestItem[]
+  approvals   MaterialRequestApproval[]
 
   @@index([type, status])
   @@index([status, createdAt])
   @@index([projectId])
   @@index([requestedById])
   @@map("material_requests")
+}
+
+/// Satu tahap approval berjenjang untuk FPB.
+/// `step` berurutan mulai 1; hanya tahap aktif (MENUNGGU/KLARIFIKASI) yang boleh diputuskan.
+model MaterialRequestApproval {
+  id                String                        @id @default(cuid())
+  materialRequestId String
+  step              Int
+  approverRole      SystemRole
+  status            MaterialRequestApprovalStatus @default(MENUNGGU)
+  decidedById       String?
+  decidedAt         DateTime?
+  note              String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  materialRequest MaterialRequest @relation(fields: [materialRequestId], references: [id], onDelete: Cascade)
+  decidedBy       User?           @relation("MaterialRequestApprovalDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  @@unique([materialRequestId, step])
+  @@index([materialRequestId, status])
+  @@index([decidedById])
+  @@map("material_request_approvals")
 }
 
 /// Baris material FPB dengan snapshot data sumber (estimation/master/input bebas).
@@ -677,14 +724,19 @@ model MaterialRequestItem {
   uom                    String
   qtyRequested           Decimal  @db.Decimal(18, 4)
   estimatedUnitPrice     Decimal? @db.Decimal(18, 2)
+  /// Snapshot posisi budget saat FPB diajukan/disetujui (untuk audit volume).
+  budgetQtySnapshot      Decimal? @db.Decimal(18, 4)
+  budgetUsedSnapshot     Decimal? @db.Decimal(18, 4)
+  remainingQtySnapshot   Decimal? @db.Decimal(18, 4)
+  overQty                Decimal  @default(0) @db.Decimal(18, 4)
   sortOrder              Int      @default(0)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  materialRequest     MaterialRequest       @relation(fields: [materialRequestId], references: [id], onDelete: Cascade)
+  materialRequest      MaterialRequest       @relation(fields: [materialRequestId], references: [id], onDelete: Cascade)
   estimationBudgetItem EstimationBudgetItem? @relation(fields: [estimationBudgetItemId], references: [id], onDelete: SetNull)
-  materialMaster      MaterialMaster?       @relation(fields: [materialMasterId], references: [id], onDelete: SetNull)
+  materialMaster       MaterialMaster?       @relation(fields: [materialMasterId], references: [id], onDelete: SetNull)
 
   @@index([materialRequestId, sortOrder])
   @@index([estimationBudgetItemId])

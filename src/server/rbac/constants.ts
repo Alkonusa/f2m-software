@@ -20,6 +20,7 @@ export const AUDIT_ENTITIES = [
   'EstimationBudgetItem',
   'MaterialRequest',
   'MaterialRequestItem',
+  'MaterialRequestApproval',
   'User',
 ] as const;
 
@@ -125,7 +126,7 @@ export const ENTITY_FIELDS: Readonly<Record<AuditEntity, readonly string[]>> = O
     'notes',
   ],
   MaterialMaster: ['code', 'name', 'category', 'unit'],
-  EstimationBudgetHeader: ['namaPekerjaan'],
+  EstimationBudgetHeader: ['namaPekerjaan', 'budgetKind', 'sourceReference'],
   EstimationBudgetItem: [
     'materialMasterId',
     'specification',
@@ -143,8 +144,8 @@ export const ENTITY_FIELDS: Readonly<Record<AuditEntity, readonly string[]>> = O
     'deskripsiTarikan',
     'uom',
     'qtyRequested',
-    'estimatedUnitPrice',
   ],
+  MaterialRequestApproval: ['note'],
   Subcontractor: [
     'code',
     'name',
@@ -219,6 +220,7 @@ export const ROLE_FIELD_POLICIES: Readonly<Record<SystemRole, Readonly<Record<st
     [SystemRole.ADMIN]: adminPolicy(),
     [SystemRole.DIREKSI]: Object.freeze({}),
     [SystemRole.PIC_PROYEK]: FIELD_TEAM_FIELD_POLICY,
+    [SystemRole.QS]: Object.freeze({}),
     [SystemRole.PM_PROYEK]: FIELD_TEAM_FIELD_POLICY,
     [SystemRole.PURCHASING]: Object.freeze({
       MaterialBudgetItem: [
@@ -289,8 +291,16 @@ export const ROLE_ACTION_POLICIES: Readonly<
   Record<SystemRole, Readonly<Record<string, readonly PermissionAction[]>>>
 > = Object.freeze({
   [SystemRole.ADMIN]: adminActions(),
-  [SystemRole.DIREKSI]: Object.freeze({}),
-  [SystemRole.PIC_PROYEK]: FIELD_TEAM_ACTION_POLICY,
+  [SystemRole.DIREKSI]: Object.freeze({
+    MaterialRequestApproval: typeSafeActions('UPDATE'),
+  }),
+  [SystemRole.PIC_PROYEK]: Object.freeze({
+    ...FIELD_TEAM_ACTION_POLICY,
+    MaterialRequestApproval: typeSafeActions('UPDATE'),
+  }),
+  [SystemRole.QS]: Object.freeze({
+    MaterialRequestApproval: typeSafeActions('UPDATE'),
+  }),
   [SystemRole.PM_PROYEK]: FIELD_TEAM_ACTION_POLICY,
   [SystemRole.PURCHASING]: Object.freeze({
     MaterialBudgetItem: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),

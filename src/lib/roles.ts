@@ -2,6 +2,7 @@ export type Role =
   | 'ADMIN'
   | 'DIREKSI'
   | 'PIC_PROYEK'
+  | 'QS'
   | 'PM_PROYEK'
   | 'PURCHASING'
   | 'KEUANGAN';
@@ -10,6 +11,7 @@ export const ROLE_LABELS: Record<Role, string> = {
   ADMIN: 'Administrator',
   DIREKSI: 'Direksi',
   PIC_PROYEK: 'PIC Proyek',
+  QS: 'QS (Quantity Surveyor)',
   PM_PROYEK: 'PM Proyek',
   PURCHASING: 'Purchasing',
   KEUANGAN: 'Keuangan',
@@ -41,12 +43,12 @@ export const ESTIMATION_ROLES: Role[] = MASTER_DATA_ROLES;
 
 /**
  * Role yang boleh membuka modul Operasional Kantor (FPB).
- * ADMIN mengelola dokumen; DIREKSI membaca dan memutuskan approval.
+ * ADMIN mengelola dokumen & budget; DIREKSI, QS, dan PIC Proyek memutuskan approval.
  */
-export const OPERASIONAL_ROLES: Role[] = ['ADMIN', 'DIREKSI'];
+export const OPERASIONAL_ROLES: Role[] = ['ADMIN', 'DIREKSI', 'QS', 'PIC_PROYEK'];
 
-/** Role yang boleh menyetujui atau menolak FPB. */
-export const OPERASIONAL_APPROVER_ROLES: Role[] = ['ADMIN', 'DIREKSI'];
+/** Role yang boleh menyetujui atau menolak FPB pada tahapnya. */
+export const OPERASIONAL_APPROVER_ROLES: Role[] = ['DIREKSI', 'QS', 'PIC_PROYEK'];
 
 /** Hanya ADMIN yang boleh membuat, mengubah, dan menghapus FPB. */
 export function canManageMaterialRequest(role: string): boolean {
@@ -94,6 +96,7 @@ export const ROLE_DESCRIPTIONS: Record<Role, string> = {
   ADMIN: 'Akses penuh seluruh proyek dan konfigurasi sistem.',
   DIREKSI: 'Akses baca (read-only) seluruh proyek dan laporan.',
   PIC_PROYEK: 'Mengubah tanggal MOS pada proyek yang ditugaskan (sementara setara PM Proyek).',
+  QS: 'Memverifikasi kuantitas, harga, dan addendum; menyetujui FPB pool Addendum.',
   PM_PROYEK: 'Mengubah tanggal MOS pada proyek yang ditugaskan (sementara setara PIC Proyek).',
   PURCHASING: 'Mengelola pengadaan, termin pembayaran PO, dan nilai anggaran.',
   KEUANGAN: 'Mengelola progres rencana, verifikasi bayar, dan tutup periode.',
@@ -104,6 +107,7 @@ export const ROLE_BADGE_CLASS: Record<Role, string> = {
   ADMIN: 'bg-indigo-50 text-indigo-700 ring-indigo-200',
   DIREKSI: 'bg-amber-50 text-amber-700 ring-amber-200',
   PIC_PROYEK: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+  QS: 'bg-fuchsia-50 text-fuchsia-700 ring-fuchsia-200',
   PM_PROYEK: 'bg-teal-50 text-teal-700 ring-teal-200',
   PURCHASING: 'bg-sky-50 text-sky-700 ring-sky-200',
   KEUANGAN: 'bg-violet-50 text-violet-700 ring-violet-200',
@@ -181,5 +185,6 @@ export const ENTITY_LABELS: Record<string, string> = {
   EstimationBudgetItem: 'Item Estimasi',
   MaterialRequest: 'Form Permintaan Barang',
   MaterialRequestItem: 'Item Permintaan Barang',
+  MaterialRequestApproval: 'Tahap Approval FPB',
   User: 'Pengguna',
 };

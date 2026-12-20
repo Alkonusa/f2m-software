@@ -16,6 +16,7 @@ const ROLES: Role[] = [
   'ADMIN',
   'DIREKSI',
   'PIC_PROYEK',
+  'QS',
   'PM_PROYEK',
   'PURCHASING',
   'KEUANGAN',

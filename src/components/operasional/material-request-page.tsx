@@ -1,6 +1,7 @@
 'use client';
 
-import { ClipboardList, FileCheck2, FileClock, FileX2, Plus } from 'lucide-react';
+import { ClipboardList, FileCheck2, FileClock, FileX2, FlaskConical, Plus } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
@@ -10,7 +11,7 @@ import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Input, Select } from '@/components/ui/field';
 import { KpiCard } from '@/components/ui/kpi-card';
 import { useToast } from '@/components/ui/toast';
-import { formatCurrency, formatDateTimeWib } from '@/lib/format';
+import { formatDateTimeWib, formatDecimal } from '@/lib/format';
 import type {
   MaterialRequestDTO,
   MaterialRequestListDTO,
@@ -21,6 +22,7 @@ import {
   type MaterialRequestFilters,
 } from '@/lib/operasional';
 import {
+  MaterialRequestPoolBadge,
   MaterialRequestStatusBadge,
   MaterialRequestTypeBadge,
 } from './material-request-badges';
@@ -42,12 +44,14 @@ export function MaterialRequestPage({
   filters,
   projects,
   viewerRole,
+  viewerId,
   actorName,
 }: {
   data: MaterialRequestListDTO;
   filters: MaterialRequestFilters;
   projects: MaterialRequestProjectOption[];
   viewerRole: string;
+  viewerId: string;
   actorName: string;
 }) {
   const router = useRouter();
@@ -71,17 +75,28 @@ export function MaterialRequestPage({
           <p className="mt-1 max-w-3xl text-sm leading-relaxed text-slate-600">
             Permintaan material lapangan: material utama dari Estimation Budget, material bantu
             dari Master Material, dan kebutuhan Non Project. Nomor FPB dibuat otomatis dan
-            dikunci; persetujuan dilakukan ADMIN atau DIREKSI.
+            dikunci; persetujuan berjenjang sesuai pool budget (KT oleh QS, Overbudget oleh
+            PIC, keputusan akhir Direksi).
           </p>
         </div>
-        {isAdmin ? (
-          <Button
-            onClick={() => setDialog({ kind: 'create' })}
-            leadingIcon={<Plus aria-hidden className="size-4" />}
-          >
-            Buat FPB
-          </Button>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-2">
+          <Link href="/operasional/fpb/mockup">
+            <Button
+              variant="outline"
+              leadingIcon={<FlaskConical aria-hidden className="size-4" />}
+            >
+              Mockup Budget
+            </Button>
+          </Link>
+          {isAdmin ? (
+            <Button
+              onClick={() => setDialog({ kind: 'create' })}
+              leadingIcon={<Plus aria-hidden className="size-4" />}
+            >
+              Buat FPB
+            </Button>
+          ) : null}
+        </div>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
@@ -213,8 +228,8 @@ export function MaterialRequestPage({
               <div className="overflow-x-auto" aria-busy={query.isPending}>
                 <table className="w-full min-w-[1120px] border-collapse text-sm">
                   <caption className="sr-only">
-                    Daftar Form Permintaan Barang beserta jenis, proyek, catatan, status, dan
-                    nilai estimasi
+                    Daftar Form Permintaan Barang beserta jenis, pool budget, proyek,
+                    catatan, status, dan volume material
                   </caption>
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-700">
@@ -224,7 +239,7 @@ export function MaterialRequestPage({
                       <th scope="col" className="px-2 py-2.5 font-semibold">Catatan</th>
                       <th scope="col" className="px-2 py-2.5 font-semibold">Pemohon</th>
                       <th scope="col" className="px-2 py-2.5 text-right font-semibold">Item</th>
-                      <th scope="col" className="px-2 py-2.5 text-right font-semibold">Total Estimasi</th>
+                      <th scope="col" className="px-2 py-2.5 text-right font-semibold">Volume</th>
                       <th scope="col" className="px-2 py-2.5 font-semibold">Status</th>
                       <th scope="col" className="px-2 py-2.5 text-right font-semibold">Aksi</th>
                     </tr>
@@ -244,7 +259,10 @@ export function MaterialRequestPage({
                           </p>
                         </td>
                         <td className="px-2 py-2.5">
-                          <MaterialRequestTypeBadge type={row.type} />
+                          <div className="flex flex-wrap gap-1">
+                            <MaterialRequestTypeBadge type={row.type} />
+                            <MaterialRequestPoolBadge pool={row.budgetPool} />
+                          </div>
                         </td>
                         <td className="px-2 py-2.5 text-slate-700">
                           {row.project ? (
@@ -269,8 +287,17 @@ export function MaterialRequestPage({
                         <td className="px-2 py-2.5 text-right tabular-nums text-slate-700">
                           {row.itemCount}
                         </td>
-                        <td className="px-2 py-2.5 text-right font-semibold tabular-nums text-slate-900">
-                          {formatCurrency(row.totalEstimated)}
+                        <td className="px-2 py-2.5 text-right text-xs text-slate-700">
+                          {row.qtyByUom.length === 0
+                            ? '—'
+                            : row.qtyByUom
+                                .map((qty) => `${formatDecimal(qty.qty)} ${qty.uom}`)
+                                .join(' · ')}
+                          {row.overItemCount > 0 ? (
+                            <p className="mt-0.5 font-semibold text-amber-700">
+                              {row.overItemCount} baris over
+                            </p>
+                          ) : null}
                         </td>
                         <td className="px-2 py-2.5">
                           <MaterialRequestStatusBadge status={row.status} />
@@ -322,9 +349,11 @@ export function MaterialRequestPage({
 
       {dialog?.kind === 'detail' ? (
         <MaterialRequestDetailDialog
+          key={dialog.id}
           open
           requestId={dialog.id}
           viewerRole={viewerRole}
+          viewerId={viewerId}
           onClose={() => setDialog(null)}
           onEdit={(request) => setDialog({ kind: 'edit', request })}
           onChanged={() => router.refresh()}

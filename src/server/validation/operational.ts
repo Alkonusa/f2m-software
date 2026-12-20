@@ -20,12 +20,20 @@ export const MATERIAL_REQUEST_TYPES = [
 export const MATERIAL_REQUEST_STATUSES = [
   'DRAFT',
   'DIAJUKAN',
+  'PERLU_KLARIFIKASI',
   'DISETUJUI',
   'DITOLAK',
   'DIBATALKAN',
 ] as const;
 
-export const MATERIAL_REQUEST_ACTIONS = ['submit', 'approve', 'reject', 'cancel'] as const;
+export const MATERIAL_REQUEST_ACTIONS = [
+  'submit',
+  'approve',
+  'reject',
+  'clarify',
+  'answer',
+  'cancel',
+] as const;
 
 /** Cakupan picker Master Material: BANTU untuk FPB-MB, ALL untuk FPB-NP. */
 export const MATERIAL_SOURCE_SCOPES = ['BANTU', 'ALL'] as const;
@@ -158,10 +166,16 @@ export const materialRequestActionSchema = z
     reason: optionalText(500, 'Alasan').optional(),
   })
   .superRefine((value, ctx) => {
-    if (value.action === 'reject' && !value.reason?.trim()) {
+    if (
+      (value.action === 'reject' || value.action === 'clarify' || value.action === 'answer') &&
+      !value.reason?.trim()
+    ) {
       ctx.addIssue({
         code: 'custom',
-        message: 'Alasan penolakan wajib diisi.',
+        message:
+          value.action === 'answer'
+            ? 'Jawaban klarifikasi wajib diisi.'
+            : 'Alasan wajib diisi.',
         path: ['reason'],
       });
     }
