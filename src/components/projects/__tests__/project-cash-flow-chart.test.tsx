@@ -44,6 +44,7 @@ describe('buildProjectCashFlowChartData', () => {
   it('memetakan 4 seri cash flow per bulan dari matriks', () => {
     const flow = makeCashFlow();
     flow.items[0].periods[0].isPaid = true;
+    flow.items[0].periods[0].termStatus = 'LUNAS';
 
     const data = buildProjectCashFlowChartData(flow);
 
@@ -68,11 +69,12 @@ describe('buildProjectCashFlowChartData', () => {
     const flow = makeCashFlow();
     flow.items[0].periods = [
       {
-        scheduleId: 'term-dp',
-        paymentType: 'DP',
         termId: 'term-dp',
         label: 'DP',
+        paymentMethod: 'TRANSFER',
         termStatus: 'LUNAS',
+        giroNumber: null,
+        giroDueDate: null,
         dueDate: '2026-01-15',
         periodYear: 2026,
         periodMonth: 1,
@@ -83,11 +85,12 @@ describe('buildProjectCashFlowChartData', () => {
         isClosedPeriod: false,
       },
       {
-        scheduleId: 'term-pelunasan',
-        paymentType: 'PELUNASAN',
         termId: 'term-pelunasan',
         label: 'Pelunasan',
+        paymentMethod: 'TRANSFER',
         termStatus: 'BELUM_BAYAR',
+        giroNumber: null,
+        giroDueDate: null,
         dueDate: '2026-03-10',
         periodYear: 2026,
         periodMonth: 3,

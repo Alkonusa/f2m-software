@@ -78,90 +78,10 @@ describe('CashFlowTab', () => {
     apiRequestMock.mockReset();
   });
 
-  it('tombol Tandai Lunas mengirim set-paid true, menonaktifkan tombol saat proses, dan refresh', async () => {
-    const pending = deferred<unknown>();
-    apiRequestMock.mockReturnValue(pending.promise);
-    const notify = vi.fn();
-    const user = userEvent.setup();
-    render(
-      <CashFlowTab
-        project={makeProject()}
-        cashFlow={makeCashFlow()}
-        effectiveRole="ADMIN"
-        notify={notify}
-      />,
-    );
-
-    const buttons = screen.getAllByRole('button', { name: 'Tandai Lunas' });
-    expect(buttons).toHaveLength(2);
-    expect(buttons[0]).toHaveAttribute('type', 'button');
-    expect(buttons[0]).toHaveAttribute('aria-pressed', 'false');
-
-    await user.click(buttons[0]);
-    expect(buttons[0]).toBeDisabled();
-    expect(buttons[0]).toHaveAttribute('aria-busy', 'true');
-
-    expect(apiRequestMock).toHaveBeenCalledWith('/api/projects/project-1/cashflow', {
-      method: 'POST',
-      body: JSON.stringify({
-        action: 'set-paid',
-        scheduleId: 'schedule-dp',
-        payload: { isPaid: true },
-      }),
-    });
-
-    pending.resolve(undefined);
-    await waitFor(() => {
-      expect(notify).toHaveBeenCalledWith('success', 'Pembayaran ditandai lunas.');
-    });
-    expect(routerMock.refresh).toHaveBeenCalled();
-    expect(screen.getAllByRole('button', { name: 'Tandai Lunas' })[0]).toBeEnabled();
-    expect(screen.getAllByRole('button', { name: 'Tandai Lunas' })[0]).not.toHaveAttribute(
-      'aria-busy',
-    );
-  });
-
-  it('tombol Lunas membatalkan status bayar (isPaid false) dan melepas loading saat gagal', async () => {
-    const flow = makeCashFlow();
-    flow.items[0].periods[0].isPaid = true;
-    const pending = deferred<unknown>();
-    apiRequestMock.mockReturnValue(pending.promise);
-    const notify = vi.fn();
-    const user = userEvent.setup();
-    render(
-      <CashFlowTab
-        project={makeProject()}
-        cashFlow={flow}
-        effectiveRole="KEUANGAN"
-        notify={notify}
-      />,
-    );
-
-    const paid = screen.getByRole('button', { name: 'Lunas' });
-    expect(paid).toHaveAttribute('aria-pressed', 'true');
-    await user.click(paid);
-    expect(paid).toBeDisabled();
-
-    expect(apiRequestMock).toHaveBeenCalledWith('/api/projects/project-1/cashflow', {
-      method: 'POST',
-      body: JSON.stringify({
-        action: 'set-paid',
-        scheduleId: 'schedule-dp',
-        payload: { isPaid: false },
-      }),
-    });
-
-    pending.reject(new apiErrorClass('Periode terkunci.', 409, 'LOCKED'));
-    await waitFor(() => {
-      expect(notify).toHaveBeenCalledWith('danger', 'Periode terkunci.');
-    });
-    expect(screen.getByRole('button', { name: 'Lunas' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Lunas' })).not.toHaveAttribute('aria-busy');
-  });
-
   it('jadwal pada periode terkunci tidak menampilkan tombol bayar', () => {
     const flow = makeCashFlow();
     flow.items[0].periods[0].isLocked = true;
+    flow.items[0].periods[0].paymentMethod = 'GIRO';
     flow.items[0].periods[1].isLocked = true;
 
     render(
@@ -173,9 +93,9 @@ describe('CashFlowTab', () => {
       />,
     );
 
-    expect(screen.queryByRole('button', { name: 'Tandai Lunas' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Lunas' })).not.toBeInTheDocument();
-    expect(screen.getAllByText('Terkunci (Snapshot)')).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: 'Bayar Termin' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Serahkan Giro' })).not.toBeInTheDocument();
+    expect(screen.getAllByText('Terkunci')).toHaveLength(2);
   });
 
   it('role read-only (DIREKSI) melihat badge status tanpa tombol atau input progres', () => {
@@ -188,16 +108,40 @@ describe('CashFlowTab', () => {
       />,
     );
 
-    expect(screen.queryByRole('button', { name: 'Tandai Lunas' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Bayar Termin' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Simpan Progres' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Simpan Realisasi' })).not.toBeInTheDocument();
-    expect(screen.getAllByText('Belum dibayar').length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Belum Bayar/i).length).toBeGreaterThan(0);
     const progressInputs = screen.getAllByLabelText(/Progres kumulatif Kontrak Utama/i);
     expect(progressInputs.length).toBeGreaterThan(0);
     progressInputs.forEach((input) => expect(input).toBeDisabled());
     const realizationInputs = screen.getAllByLabelText(/Progres realisasi Kontrak Utama/i);
     expect(realizationInputs.length).toBeGreaterThan(0);
     realizationInputs.forEach((input) => expect(input).toBeDisabled());
+  });
+
+  it('baris ringkasan Cash Out, Nett, dan Saldo dipin saat matriks digulir', () => {
+    render(
+      <CashFlowTab
+        project={makeProject()}
+        cashFlow={makeCashFlow()}
+        effectiveRole="DIREKSI"
+        notify={vi.fn()}
+      />,
+    );
+
+    const cashOutLabel = screen.getByText('Total Cash Out');
+    const nettLabel = screen.getByText('Nett Cash Flow');
+    const balanceCell = screen
+      .getByText(/Cumulative Cash Balance/)
+      .closest('td');
+
+    expect(cashOutLabel).toHaveClass('matrix-summary-cell');
+    expect(cashOutLabel.closest('tr')).toHaveClass('matrix-summary-row--cashout');
+    expect(nettLabel).toHaveClass('matrix-summary-cell');
+    expect(nettLabel.closest('tr')).toHaveClass('matrix-summary-row--nett');
+    expect(balanceCell).toHaveClass('matrix-summary-cell');
+    expect(balanceCell?.closest('tr')).toHaveClass('matrix-summary-row--balance');
   });
 
   it('input progres kumulatif + Simpan Progres mengirim save-progress dan melepas loading', async () => {
@@ -366,8 +310,6 @@ describe('CashFlowTab', () => {
     const flow = makeCashFlow();
     flow.items[0].periods = [
       {
-        scheduleId: 'term-1',
-        paymentType: 'DP',
         termId: 'term-1',
         label: 'DP',
         paymentMethod: status === 'GIRO_BEREDAR' ? 'GIRO' : 'TRANSFER',
@@ -430,6 +372,34 @@ describe('CashFlowTab', () => {
 
     expect(screen.getByRole('button', { name: 'Cairkan Giro' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Batalkan Status Pembayaran' })).toBeInTheDocument();
+  });
+
+  it('termin TRANSFER tidak menampilkan aksi Serahkan Giro', () => {
+    render(
+      <CashFlowTab
+        project={makeProject()}
+        cashFlow={makeTermCashFlow('BELUM_BAYAR')}
+        effectiveRole="ADMIN"
+        notify={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Bayar Termin' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Serahkan Giro' })).not.toBeInTheDocument();
+  });
+
+  it('termin GIRO yang belum diserahkan hanya menampilkan aksi Serahkan Giro', () => {
+    render(
+      <CashFlowTab
+        project={makeProject()}
+        cashFlow={makeTermCashFlow('BELUM_BAYAR', { paymentMethod: 'GIRO' })}
+        effectiveRole="ADMIN"
+        notify={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Serahkan Giro' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Bayar Termin' })).not.toBeInTheDocument();
   });
 
   it('termin terkunci Snapshot tidak menampilkan aksi pembayaran', () => {
@@ -705,7 +675,8 @@ describe('ProjectWorkspace', () => {
     expect(apiRequestMock).not.toHaveBeenCalled();
     expect(exportButton).toBeEnabled();
     expect(exportButton).not.toHaveAttribute('aria-busy');
-    expect(screen.getByRole('button', { name: 'Simpan Perubahan' })).toBeEnabled();
+    // Tab Master kini hanya berisi Anggota Proyek; tombol lain tetap aktif.
+    expect(screen.getByRole('button', { name: 'Tambah Anggota' })).toBeEnabled();
 
     clickSpy.mockRestore();
     vi.unstubAllGlobals();

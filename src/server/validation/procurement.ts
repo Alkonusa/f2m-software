@@ -1,7 +1,6 @@
 import { z } from 'zod';
 
 import {
-  dayCountSchema,
   idString,
   isNonEmptyObject,
   isoDateString,
@@ -35,8 +34,6 @@ const purchaseOrderBaseSchema = z.object({
   supplierName: optionalText(150, 'Supplier').nullish(),
   poValue: moneyString('Nilai PO'),
   dpPercentage: percentageString('Persentase DP').optional(),
-  settlementTermDays: dayCountSchema.optional(),
-  productionLeadDays: dayCountSchema.optional(),
   mosTargetDate: isoDateString.nullish(),
 });
 
@@ -133,6 +130,7 @@ const paymentTermInputSchema = z
 export const replacePoPaymentTermsSchema = z.object({
   terms: z
     .array(paymentTermInputSchema)
+    .min(1, 'Minimal satu termin pembayaran wajib ada pada setiap PO.')
     .max(20, 'Maksimal 20 termin pembayaran dalam satu PO.'),
 });
 

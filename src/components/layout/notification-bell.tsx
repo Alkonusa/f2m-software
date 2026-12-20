@@ -49,11 +49,7 @@ function writeThrottleFlag(key: string): void {
 }
 
 function installmentLabel(type: NotificationDTO['installmentType']): string {
-  if (type === null) {
-    return 'Termin';
-  }
-
-  return type === 'DP' ? 'DP' : 'Pelunasan';
+  return type ?? 'Termin';
 }
 
 function notificationHref(notification: NotificationDTO): string {

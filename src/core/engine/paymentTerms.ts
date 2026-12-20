@@ -1,14 +1,14 @@
 import Decimal from 'decimal.js';
 
+import { parseCalendarDate, type DateInput } from './dates';
 import { percentOf, roundMoney, toDecimal, ZERO, type NumericInput } from './decimal';
 import { periodFromDate, type Period } from './period';
-import { parseCalendarDate, type DateInput } from './scheduler';
 
 /**
- * Termin pembayaran PO yang fleksibel (1..n baris per PO).
+ * Termin pembayaran PO: satu-satunya sumber Cash Out (1..n baris per PO).
  *
  * Aturan akurasi Cash Flow berdasarkan tanggal efektif kas keluar:
- * - BELUM_BAYAR  → bulan `plannedDate` (fallback jadwal MOS bila kosong).
+ * - BELUM_BAYAR  → bulan `plannedDate`.
  * - LUNAS (TRANSFER/CASH) → bulan `paidDate`.
  * - GIRO_BEREDAR → bulan `giroDueDate` (bukan bulan penyerahan giro).
  * - LUNAS (GIRO) → bulan `paidDate`, atau `giroDueDate` bila kosong.
@@ -21,8 +21,6 @@ export type PoPaymentMethod = (typeof PO_PAYMENT_METHODS)[number];
 
 export const PO_PAYMENT_TERM_STATUSES = ['BELUM_BAYAR', 'GIRO_BEREDAR', 'LUNAS'] as const;
 export type PoPaymentTermStatus = (typeof PO_PAYMENT_TERM_STATUSES)[number];
-
-export type LegacyPaymentType = 'DP' | 'PELUNASAN';
 
 export interface PaymentTermCalcInput {
   id?: string | null;
@@ -204,34 +202,16 @@ export function paymentTermDueDate(term: EffectiveDateCarrier): Date | null {
   return effectiveCashOutDate(term);
 }
 
-export interface CashOutScheduleViewInput {
-  id?: string | null;
-  paymentType: LegacyPaymentType;
-  dueDate?: DateInput | null;
-  periodYear: number;
-  periodMonth: number;
-  amount: NumericInput;
-  isPaid: boolean;
-}
-
 export interface PoCashOutViewInput {
   poValue: NumericInput;
   paymentTerms?: readonly PaymentTermCalcInput[] | null;
-  cashOutSchedules?: readonly CashOutScheduleViewInput[] | null;
-  dpDueDate?: DateInput | null;
-  settlementDueDate?: DateInput | null;
-  /** Fallback terakhir bila termin belum punya tanggal efektif (mis. tanggal MOS). */
-  fallbackDate?: DateInput | null;
 }
 
 export interface PoCashOutRowView {
-  source: 'TERM' | 'SCHEDULE';
   termId: string | null;
-  scheduleId: string | null;
   label: string;
-  paymentType: LegacyPaymentType | null;
   amount: Decimal;
-  paymentMethod: PoPaymentMethod | null;
+  paymentMethod: PoPaymentMethod;
   status: PoPaymentTermStatus;
   isPaid: boolean;
   plannedDate: Date | null;
@@ -249,96 +229,41 @@ function periodOfDate(date: Date | null): Period | null {
   return date === null ? null : periodFromDate(date);
 }
 
-function scheduleRows(input: PoCashOutViewInput): PoCashOutRowView[] {
-  const fallback = optionalDate(input.fallbackDate, 'fallbackDate');
-  const dpDueDate = optionalDate(input.dpDueDate, 'dpDueDate');
-  const settlementDueDate = optionalDate(input.settlementDueDate, 'settlementDueDate');
-
-  const schedules = [...(input.cashOutSchedules ?? [])].sort((left, right) =>
-    left.paymentType === right.paymentType ? 0 : left.paymentType === 'DP' ? -1 : 1,
-  );
-
-  return schedules.map((schedule) => {
-    const label = schedule.paymentType === 'DP' ? 'DP' : 'Pelunasan';
-    const dueDate =
-      optionalDate(schedule.dueDate, 'dueDate') ??
-      (schedule.paymentType === 'DP' ? dpDueDate : settlementDueDate) ??
-      fallback;
-
-    return {
-      source: 'SCHEDULE',
-      termId: null,
-      scheduleId: schedule.id ?? null,
-      label,
-      paymentType: schedule.paymentType,
-      amount: roundMoney(schedule.amount, 'amount'),
-      paymentMethod: null,
-      status: schedule.isPaid ? 'LUNAS' : 'BELUM_BAYAR',
-      isPaid: schedule.isPaid,
-      plannedDate: dueDate,
-      paidDate: null,
-      giroNumber: null,
-      giroDueDate: null,
-      effectiveDate: dueDate,
-      // Periode legacy dipertahankan apa adanya agar laporan lama tidak bergeser.
-      periodYear: schedule.periodYear,
-      periodMonth: schedule.periodMonth,
-      notes: null,
-    };
-  });
-}
-
-function termRows(input: PoCashOutViewInput): PoCashOutRowView[] {
-  const fallback = optionalDate(input.fallbackDate, 'fallbackDate');
-  const legacy = scheduleRows(input);
-  const terms = resolvePaymentTerms(input.poValue, input.paymentTerms ?? []);
-
-  return terms.map((term, index) => {
-    const effectiveDate =
-      effectiveCashOutDate(term) ?? legacy[index]?.effectiveDate ?? fallback;
-    const period = periodOfDate(effectiveDate);
-
-    return {
-      source: 'TERM',
-      termId: term.id,
-      scheduleId: null,
-      label: term.label,
-      paymentType: null,
-      amount: roundMoney(term.amount, 'amount'),
-      paymentMethod: term.paymentMethod,
-      status: term.status,
-      isPaid: term.status === 'LUNAS',
-      plannedDate: term.plannedDate,
-      paidDate: term.paidDate,
-      giroNumber: term.giroNumber,
-      giroDueDate: term.giroDueDate,
-      effectiveDate,
-      periodYear: period?.periodYear ?? null,
-      periodMonth: period?.periodMonth ?? null,
-      notes: term.notes,
-    };
-  });
-}
-
 export interface PoCashOutView {
-  source: 'TERM' | 'SCHEDULE';
   rows: PoCashOutRowView[];
 }
 
 /**
- * Sumber tunggal pembacaan Cash Out satu PO:
- * - Bila PO memiliki `PoPaymentTerm` → baris termin (flexible).
- * - Selain itu → fallback `CashOutSchedule` hasil jadwal MOS (kompatibilitas penuh).
- *
- * `cashOutSchedules` milik PO bertermin tidak pernah dibaca agar tidak terjadi
- * double counting.
+ * Sumber tunggal pembacaan Cash Out satu PO: baris `PoPaymentTerm`.
+ * Termin tanpa tanggal efektif tetap dikembalikan dengan periode `null`
+ * (masuk kategori unassigned), bukan digeser ke tanggal MOS.
  */
 export function resolvePoCashOutView(input: PoCashOutViewInput): PoCashOutView {
-  const hasTerms = (input.paymentTerms?.length ?? 0) > 0;
+  const terms = resolvePaymentTerms(input.poValue, input.paymentTerms ?? []);
 
-  return hasTerms
-    ? { source: 'TERM', rows: termRows(input) }
-    : { source: 'SCHEDULE', rows: scheduleRows(input) };
+  return {
+    rows: terms.map((term) => {
+      const effectiveDate = effectiveCashOutDate(term);
+      const period = periodOfDate(effectiveDate);
+
+      return {
+        termId: term.id,
+        label: term.label,
+        amount: roundMoney(term.amount, 'amount'),
+        paymentMethod: term.paymentMethod,
+        status: term.status,
+        isPaid: term.status === 'LUNAS',
+        plannedDate: term.plannedDate,
+        paidDate: term.paidDate,
+        giroNumber: term.giroNumber,
+        giroDueDate: term.giroDueDate,
+        effectiveDate,
+        periodYear: period?.periodYear ?? null,
+        periodMonth: period?.periodMonth ?? null,
+        notes: term.notes,
+      };
+    }),
+  };
 }
 
 export interface PoCashOutPeriodAmount extends Period {

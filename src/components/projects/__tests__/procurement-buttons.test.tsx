@@ -113,7 +113,12 @@ describe('PurchaseOrderDialog', () => {
   });
 
   it('mengirim payload PO bersih (tanpa pemisah ribuan), menutup modal, dan refresh pada sukses', async () => {
-    apiRequestMock.mockResolvedValue({ purchaseOrder: { id: 'po-2' } });
+    apiRequestMock.mockImplementation((url: string) => {
+      if (url.startsWith('/api/master/suppliers/options')) {
+        return Promise.resolve({ items: [{ id: 'sup-1', name: 'Supplier A' }] });
+      }
+      return Promise.resolve({ purchaseOrder: { id: 'po-2' } });
+    });
     const onClose = vi.fn();
     const onSaved = vi.fn();
     const user = userEvent.setup();
@@ -133,10 +138,19 @@ describe('PurchaseOrderDialog', () => {
       target: { value: '15.000.000' },
     });
     fireEvent.change(screen.getByLabelText(/Merk \/ Brand/i), { target: { value: ' Daikin ' } });
-    fireEvent.change(screen.getByLabelText(/Supplier/i), { target: { value: ' Supplier A ' } });
+    await user.click(screen.getByRole('button', { name: /Supplier/i }));
+    await user.type(
+      await screen.findByRole('textbox', { name: 'Cari supplier' }),
+      'Supplier',
+    );
+    const addSupplier = await screen.findByRole(
+      'button',
+      { name: 'Tambah Supplier A' },
+      { timeout: 2000 },
+    );
+    await user.click(addSupplier);
+    expect(screen.getByRole('button', { name: /Supplier/i })).toHaveTextContent('Supplier A');
     fireEvent.change(screen.getByLabelText(/DP \(%\)/i), { target: { value: '20,5' } });
-    fireEvent.change(screen.getByLabelText(/Termin Pelunasan/i), { target: { value: '30' } });
-    fireEvent.change(screen.getByLabelText(/Lead-Time Produksi/i), { target: { value: '14' } });
     fireEvent.change(screen.getByLabelText(/Target MOS/i), {
       target: { value: '2026-03-01' },
     });
@@ -158,13 +172,13 @@ describe('PurchaseOrderDialog', () => {
           supplierName: 'Supplier A',
           poValue: '15000000',
           dpPercentage: '20.5',
-          settlementTermDays: 30,
-          productionLeadDays: 14,
           mosTargetDate: '2026-03-01',
         },
       }),
     });
-    expect(onSaved).toHaveBeenCalledWith('Item PO berhasil ditambahkan.');
+    expect(onSaved).toHaveBeenCalledWith(
+      'Item PO berhasil ditambahkan. Lengkapi termin pembayaran pada dialog Ubah PO.',
+    );
     expect(routerMock.refresh).toHaveBeenCalled();
   });
 

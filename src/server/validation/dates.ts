@@ -36,15 +36,6 @@ export function formatDatabaseDate(value: Date | null | undefined): string | nul
   return `${value.getUTCFullYear()}-${pad2(value.getUTCMonth() + 1)}-${pad2(value.getUTCDate())}`;
 }
 
-/** Mengubah `Date` hasil engine menjadi Date tengah malam UTC untuk disimpan. */
-export function milestoneToDatabaseDate(value: Date | null): Date | null {
-  if (value === null) {
-    return null;
-  }
-
-  return new Date(`${format(value, 'yyyy-MM-dd')}T00:00:00.000Z`);
-}
-
 export function periodIndexFromParts(year: number, month: number): number {
   return year * 12 + month;
 }

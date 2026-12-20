@@ -93,6 +93,10 @@
    * benar-benar terpotong (teknik background-attachment: local + scroll).
    */
   .matrix-scroll {
+    /* Tinggi seragam baris ringkasan yang dipin di bawah area gulir. */
+    --matrix-summary-row-height: 2.5rem;
+    /* Fokus keyboard tidak tersembunyi di balik baris ringkasan yang dipin. */
+    scroll-padding-bottom: calc(var(--matrix-summary-row-height) * 3);
     overflow: auto;
     overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
@@ -152,6 +156,42 @@
     color: var(--color-rose-800);
     box-shadow: inset 0 0 0 1px var(--color-rose-300);
     font-weight: 700;
+  }
+
+  /*
+   * Baris ringkasan (Total Cash Out, Nett Cash Flow, Cumulative Cash Balance)
+   * menempel di bawah area gulir matriks agar tetap terbaca saat baris PO
+   * digulir. Offset bertingkat memakai tinggi baris yang sama.
+   */
+  .matrix-summary-cell {
+    position: sticky;
+    z-index: 15;
+    height: var(--matrix-summary-row-height);
+  }
+
+  .matrix-summary-row--cashout .matrix-summary-cell {
+    bottom: calc(var(--matrix-summary-row-height) * 2);
+    box-shadow: inset 0 1px 0 var(--color-rose-300);
+  }
+
+  .matrix-summary-row--nett .matrix-summary-cell {
+    bottom: var(--matrix-summary-row-height);
+  }
+
+  .matrix-summary-row--balance .matrix-summary-cell {
+    bottom: 0;
+  }
+
+  /* Kolom komponen tetap di atas sel ringkasan lain saat digeser horizontal. */
+  .matrix-summary-cell.sticky-col {
+    z-index: 25;
+  }
+
+  .matrix-summary-row--cashout .matrix-summary-cell.sticky-col {
+    box-shadow:
+      inset -1px 0 0 var(--color-slate-200),
+      10px 0 14px -12px rgb(15 23 42 / 0.55),
+      inset 0 1px 0 var(--color-rose-300);
   }
 
   .toast-enter {

@@ -61,7 +61,6 @@ const TERM_COLUMNS: TableColumn[] = [
   { header: 'No Giro', key: 'giroNumber', width: 16 },
   { header: 'Jatuh Tempo Giro', key: 'giroDueDate', width: 16 },
   { header: 'Tanggal Lunas', key: 'paidDate', width: 14 },
-  { header: 'Sumber', key: 'source', width: 14 },
   { header: 'Catatan', key: 'notes', width: 28 },
 ];
 
@@ -198,7 +197,6 @@ function buildTermSheet(
       giroNumber: row.giroNumber ?? '—',
       giroDueDate: row.giroDueDate ?? '—',
       paidDate: row.paidDate ?? '—',
-      source: row.source === 'TERM' ? 'Termin Fleksibel' : 'Jadwal MOS',
       notes: row.notes ?? '',
     });
 

@@ -39,7 +39,7 @@ function makeNotification(overrides: Partial<NotificationDTO> = {}): Notificatio
     kind: 'PAYMENT_OVERDUE',
     purchaseOrderId: 'po-1',
     poNumber: 'PO-001',
-    installmentType: 'PELUNASAN',
+    installmentType: 'Pelunasan',
     overdueCycle: 1,
     billingId: null,
     invoiceNumber: null,

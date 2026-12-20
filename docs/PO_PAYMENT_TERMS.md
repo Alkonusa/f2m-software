@@ -2,6 +2,10 @@
 
 Ditambahkan: 2026-12-17
 
+> **Diperbarui 2026-12-20:** `PoPaymentTerm` kini satu-satunya sumber Cash Out;
+> `CashOutSchedule`, jadwal MOS otomatis, dan milestone PO dihapus. Lihat
+> [`TERMIN_PEMBAYARAN_SEBAGAI_SUMBER_CASH_OUT.md`](TERMIN_PEMBAYARAN_SEBAGAI_SUMBER_CASH_OUT.md).
+
 ## Ringkasan
 
 Setiap `PurchaseOrderItem` kini dapat memiliki 1..20 termin pembayaran
@@ -217,6 +221,24 @@ dan mutasi tercatat di `ActivityLog`.
   menampilkan aksi. DTO periode memuat `giroNumber`/`giroDueDate` agar dialog
   memiliki konteks giro.
 
+### Konsistensi Aksi Termin dengan Metode Pembayaran (2026-12-20)
+
+`availableTermActions()` di `finance-po-action-dialog.tsx` (dipakai tab Cash
+Flow dan halaman Semua PO) menentukan aksi dari **status + metode**:
+
+| Status | Metode | Aksi yang tampil |
+| --- | --- | --- |
+| `BELUM_BAYAR` | `GIRO` | **Serahkan Giro** |
+| `BELUM_BAYAR` | `TRANSFER` / `CASH` / null | **Bayar Termin** |
+| `GIRO_BEREDAR` | `GIRO` | **Cairkan Giro**, **Batalkan Status Pembayaran** |
+| `LUNAS` | apa pun | **Batalkan Status Pembayaran** |
+
+Dengan aturan ini tombol **Serahkan Giro** tidak lagi muncul pada termin
+ber-metode transfer (dan tombol **Bayar Termin** tidak muncul pada termin
+giro yang belum diserahkan, karena aksi `bayar` mengubah metode menjadi
+TRANSFER/CASH). Bila giro batal, alurnya: **Batalkan Status Pembayaran** →
+ubah metode di editor termin (`ADMIN`/`PURCHASING`) → **Bayar Termin**.
+
 ## Pengujian
 
 - `src/core/engine/__tests__/paymentTerms.test.ts` (12 test) — resolusi,
@@ -228,6 +250,11 @@ dan mutasi tercatat di `ActivityLog`.
   tanggal, skema penggantian termin, aksi termin.
 - `src/components/finance/__tests__/finance-po-view.test.tsx` — KPI, toggle
   Per Termin, visibilitas aksi per role, export Excel, empty state.
+- `src/components/finance/__tests__/finance-po-action-dialog.test.ts` —
+  `availableTermActions` per kombinasi status × metode (TRANSFER, CASH, GIRO).
+- `src/components/projects/__tests__/finance-closing-buttons.test.tsx` —
+  tombol aksi termin di tab Cash Flow: termin TRANSFER tanpa **Serahkan Giro**,
+  termin GIRO hanya **Serahkan Giro**, serta GIRO_BEREDAR/terkunci.
 
 ## Catatan & Tindak Lanjut
 
@@ -245,4 +272,10 @@ dan mutasi tercatat di `ActivityLog`.
   menyinkronkan tabel `po_payment_terms` tanpa kehilangan data.
 - `npx tsc --noEmit` lulus.
 - `npx vitest run` 34 file / 334 test lulus.
+- `npx next build` sukses.
+
+## Status verifikasi 2026-12-20 (konsistensi aksi termin)
+
+- `npx tsc --noEmit` lulus.
+- `npx vitest run` 51 file / 455 test lulus.
 - `npx next build` sukses.

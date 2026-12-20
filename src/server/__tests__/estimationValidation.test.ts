@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  estimationHeaderCreateSchema,
+  estimationItemInputSchema,
+  saveEstimationBudgetSchema,
+  saveEstimationHeaderSchema,
+} from '../validation/estimation';
+import { materialOptionQuerySchema } from '../validation/masterData';
+
+const validItem = {
+  materialMasterId: 'mat-1',
+  qty: '150',
+  uom: 'MTR',
+  hargaSatuan: '25000',
+};
+
+describe('Validasi estimasi budget', () => {
+  it('menerima item valid dan mengisi deskripsi tarikan kosong', () => {
+    const parsed = estimationItemInputSchema.parse(validItem);
+
+    expect(parsed.qty).toBe('150');
+    expect(parsed.hargaSatuan).toBe('25000');
+    expect(parsed.deskripsiTarikan).toBe('');
+  });
+
+  it('mengubah angka dan input kosong menjadi string desimal', () => {
+    expect(estimationItemInputSchema.parse({ ...validItem, qty: 12.5 }).qty).toBe('12.5');
+    expect(estimationItemInputSchema.parse({ ...validItem, qty: '' }).qty).toBe('0');
+    expect(estimationItemInputSchema.parse({ ...validItem, hargaSatuan: '' }).hargaSatuan).toBe(
+      '0',
+    );
+  });
+
+  it('menolak nominal negatif, bukan angka, dan desimal berlebih', () => {
+    expect(() => estimationItemInputSchema.parse({ ...validItem, qty: '-1' })).toThrow();
+    expect(() => estimationItemInputSchema.parse({ ...validItem, hargaSatuan: 'abc' })).toThrow();
+    expect(() =>
+      estimationItemInputSchema.parse({ ...validItem, hargaSatuan: '1000.123' }),
+    ).toThrow();
+    expect(() => estimationItemInputSchema.parse({ ...validItem, qty: '1.12345' })).toThrow();
+  });
+
+  it('mewajibkan material master dan UOM', () => {
+    expect(() =>
+      estimationItemInputSchema.parse({ ...validItem, materialMasterId: '  ' }),
+    ).toThrow();
+    expect(() => estimationItemInputSchema.parse({ ...validItem, uom: ' ' })).toThrow();
+  });
+
+  it('menolak id item duplikat dalam satu payload', () => {
+    expect(() =>
+      saveEstimationHeaderSchema.parse({
+        items: [
+          { ...validItem, id: 'item-1' },
+          { ...validItem, id: 'item-1' },
+        ],
+      }),
+    ).toThrow();
+
+    expect(saveEstimationHeaderSchema.parse({ items: [] })).toEqual({ items: [] });
+  });
+
+  it('membatasi maksimal 500 item per pekerjaan dan 50 header per proyek', () => {
+    const items = Array.from({ length: 501 }, () => validItem);
+
+    expect(() => saveEstimationHeaderSchema.parse({ items })).toThrow();
+
+    const headers = Array.from({ length: 51 }, (_, index) => ({
+      headerId: `hdr-${index}`,
+      items: [],
+    }));
+
+    expect(() => saveEstimationBudgetSchema.parse({ headers })).toThrow();
+    expect(
+      saveEstimationBudgetSchema.parse({ headers: headers.slice(0, 50) }).headers,
+    ).toHaveLength(50);
+  });
+
+  it('header baru wajib memiliki nama pekerjaan', () => {
+    expect(estimationHeaderCreateSchema.parse({ namaPekerjaan: '  Elektrikal ' })).toEqual({
+      namaPekerjaan: 'Elektrikal',
+    });
+    expect(() => estimationHeaderCreateSchema.parse({ namaPekerjaan: '   ' })).toThrow();
+    expect(() => estimationHeaderCreateSchema.parse({ namaPekerjaan: 'x'.repeat(121) })).toThrow();
+  });
+
+  it('query opsi material menerima kata kunci kosong/terisi dan menolak > 150 karakter', () => {
+    expect(materialOptionQuerySchema.parse({})).toEqual({});
+    expect(materialOptionQuerySchema.parse({ q: ' kabel ' })).toEqual({ q: 'kabel' });
+    expect(() => materialOptionQuerySchema.parse({ q: 'x'.repeat(151) })).toThrow();
+  });
+});

@@ -163,50 +163,25 @@ describe('paymentTerms.resolvePoCashOutView', () => {
     },
   ];
 
-  it('memakai termin dan mengabaikan jadwal lama (tanpa double counting)', () => {
+  it('memakai termin sebagai satu-satunya sumber Cash Out', () => {
     const view = resolvePoCashOutView({
       poValue: '1000',
       paymentTerms: terms,
-      cashOutSchedules: [
-        { paymentType: 'DP', periodYear: 2026, periodMonth: 4, amount: '200', isPaid: true },
-        { paymentType: 'PELUNASAN', periodYear: 2026, periodMonth: 9, amount: '800', isPaid: false },
-      ],
     });
 
-    expect(view.source).toBe('TERM');
     expect(view.rows).toHaveLength(3);
     expect(view.rows.map((row) => row.periodMonth)).toEqual([5, 6, 8]);
   });
 
-  it('fallback ke CashOutSchedule bila PO tidak punya termin', () => {
+  it('termin tanpa tanggal efektif masuk kategori unassigned', () => {
     const view = resolvePoCashOutView({
       poValue: '1000',
-      paymentTerms: [],
-      cashOutSchedules: [
-        {
-          id: 's1',
-          paymentType: 'DP',
-          dueDate: '2026-04-15',
-          periodYear: 2026,
-          periodMonth: 4,
-          amount: '200',
-          isPaid: false,
-        },
-        {
-          id: 's2',
-          paymentType: 'PELUNASAN',
-          dueDate: '2026-09-15',
-          periodYear: 2026,
-          periodMonth: 9,
-          amount: '800',
-          isPaid: false,
-        },
-      ],
+      paymentTerms: [{ id: 't1', label: 'DP', amount: '200' }],
     });
 
-    expect(view.source).toBe('SCHEDULE');
-    expect(view.rows).toHaveLength(2);
-    expect(view.rows.map((row) => row.label)).toEqual(['DP', 'Pelunasan']);
+    expect(view.rows).toHaveLength(1);
+    expect(view.rows[0].periodYear).toBeNull();
+    expect(view.rows[0].periodMonth).toBeNull();
   });
 
   it('agregasi periode dan unassigned dihitung dengan Decimal', () => {

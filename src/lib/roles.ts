@@ -27,6 +27,32 @@ export const FINANCE_PO_ROLES: Role[] = ['ADMIN', 'DIREKSI', 'KEUANGAN', 'PURCHA
  */
 export const FINANCE_BILLING_ROLES: Role[] = ['ADMIN', 'DIREKSI', 'KEUANGAN', 'PIC_PROYEK'];
 
+/**
+ * Role yang boleh membuka modul Master Data (supplier, material, subkon).
+ * Untuk sementara hanya ADMIN yang mengelola sekaligus membaca.
+ */
+export const MASTER_DATA_ROLES: Role[] = ['ADMIN'];
+
+/**
+ * Role yang boleh membuka modul Estimasi (Budget Proyek).
+ * Disamakan dengan RBAC Master Data sesuai keputusan pemilik produk.
+ */
+export const ESTIMATION_ROLES: Role[] = MASTER_DATA_ROLES;
+
+/**
+ * Role yang boleh membuka modul Operasional Kantor (FPB).
+ * ADMIN mengelola dokumen; DIREKSI membaca dan memutuskan approval.
+ */
+export const OPERASIONAL_ROLES: Role[] = ['ADMIN', 'DIREKSI'];
+
+/** Role yang boleh menyetujui atau menolak FPB. */
+export const OPERASIONAL_APPROVER_ROLES: Role[] = ['ADMIN', 'DIREKSI'];
+
+/** Hanya ADMIN yang boleh membuat, mengubah, dan menghapus FPB. */
+export function canManageMaterialRequest(role: string): boolean {
+  return role === 'ADMIN';
+}
+
 export const FINANCE_PO_STATUS_LABELS: Record<string, string> = {
   FORECAST: 'Forecast',
   LUNAS: 'Lunas',
@@ -143,9 +169,17 @@ export const ENTITY_LABELS: Record<string, string> = {
   PurchaseOrderItem: 'Item PO',
   PoPaymentTerm: 'Termin Pembayaran PO',
   MonthlyProgressPlan: 'Progres Rencana',
-  CashOutSchedule: 'Jadwal Bayar',
+  MonthlyProgressRealization: 'Progres Realisasi',
+  ContractBilling: 'Tagihan Kontrak',
   PeriodSnapshot: 'Snapshot Periode',
   PeriodReopen: 'Buka Kembali Periode',
   ProjectMember: 'Anggota Proyek',
+  Supplier: 'Master Supplier',
+  MaterialMaster: 'Master Material',
+  Subcontractor: 'Master Subkon',
+  EstimationBudgetHeader: 'Kode Budget Estimasi',
+  EstimationBudgetItem: 'Item Estimasi',
+  MaterialRequest: 'Form Permintaan Barang',
+  MaterialRequestItem: 'Item Permintaan Barang',
   User: 'Pengguna',
 };

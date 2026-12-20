@@ -38,14 +38,10 @@ Pisahkan logika bisnis inti dari framework UI dan ORM agar mudah diuji secara te
    - Setiap proyek memiliki identitas, nilai kontrak utama & addendum, konfigurasi lead-time, divisi pekerjaan (standar A–E), serta rentang bulan cash flow masing-masing.
    - Halaman utama (`/`) menampilkan **Portfolio Executive Dashboard** (gabungan saldo kas, kontrak, dan status proyek aktif) sekaligus daftar proyek untuk masuk ke detail proyek (`/projects/[id]`).
 
-2. **5-Milestone Backward Scheduling (dari `mosTargetDate`):**
-   - Gunakan konfigurasi lead-time milik proyek (`approvalLeadDays` default `20`, `poLeadDays` default `18`, `dpLeadDays` default `15`, `giroLeadDays` default `2`) serta `productionLeadDays` dan `settlementTermDays` pada masing-masing item PO:
-     - `maxApprovalDate` = `mosTargetDate - (productionLeadDays + approvalLeadDays)` hari
-     - `maxPoDate` = `mosTargetDate - (productionLeadDays + poLeadDays)` hari
-     - `dpDueDate` = `mosTargetDate - (productionLeadDays + dpLeadDays)` hari
-     - `giroDate` = `mosTargetDate - giroLeadDays` hari
-     - `settlementDueDate` = `giroDate + settlementTermDays` hari (TOP)
-   - Jika `mosTargetDate` bernilai `null`, kelima tanggal milestone dikembalikan sebagai `null` (jangan melempar error runtime).
+2. **MOS sebagai Penanda & Cash Out dari Termin Pembayaran:**
+   - `mosTargetDate` hanya penanda target material tiba. Tidak ada lagi rumus lead-time mundur (5 milestone) maupun jadwal bayar otomatis dari MOS.
+   - Cash Out proyek dibaca dari `PoPaymentTerm` (minimal 1 termin per PO): `plannedDate` = rencana bayar (Purchasing), `paidDate`/`giroDueDate` = realisasi bayar (KEUANGAN).
+   - Label termin bebas: DP, Pelunasan, CBD, Termin 1, dst. Nominal seluruh termin wajib sama dengan nilai PO (CQ = 0).
 
 3. **Penanganan Multi-PO / Split PO (Zero Double-Counting):**
    - Satu item anggaran (`MaterialBudgetItem` dengan `pbBudgetValue`) dapat dipecah menjadi 1 atau lebih transaksi `PurchaseOrderItem` (berbeda merk, supplier, termin, atau jadwal MOS).
@@ -251,3 +247,92 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 - **UI:** `portfolio-dashboard.tsx` (KPI + tabel), `portfolio-cash-flow-chart.tsx` (4 batang: Cash In/Cash Out rencana & realisasi; 2 garis: saldo proyeksi & realisasi), `portfolio-cash-flow-matrix.tsx` (matriks + total).
 - **Batasan:** DP awal realisasi belum punya tabel pembayaran sendiri sehingga saldo realisasi mengikuti neto progres (tanpa DP awal); termin tanpa tanggal tidak masuk kurva; saldo awal proyek masih 0.
 - **Verifikasi 2026-12-19:** `npx tsc --noEmit` lulus; `npx vitest run` 48 file / 437 test lulus; `npx next build` sukses. Rincian: `docs/PORTFOLIO_CASH_FLOW.md`.
+
+## 18. Master Data Global: Supplier, Material, Subkon (Ditambahkan 2026-12-19)
+
+- **Lokasi:** grup sidebar baru **Master Data** → `/master` dengan 3 sub-tab (Supplier, Material, Subkon). Berbeda dari tab **Master** di workspace proyek (identitas proyek, kontrak, lead-time, anggota): modul ini global lintas proyek. Menu dan seluruh API hanya untuk `ADMIN`.
+- **Skema aditif:** enum `SupplierCategory` (`MATERIAL`/`JASA`/`ALAT`/`LAINNYA`), enum `MaterialCategory` (`UTAMA`/`BANTU`), model `Supplier` (`suppliers`), `MaterialMaster` (`material_masters`), dan `Subcontractor` (`subcontractors`). Tidak ada kolom/tabel lama yang diubah. Diterapkan via `npx prisma db push` + `npx prisma generate`.
+- **Material versi umum:** hanya `code`, `name`, `category` (UTAMA/BANTU), `unit`. Tanpa harga/stok/merek/spesifikasi. Aksi material untuk sementara **Ubah** dan **Hapus permanen**; tambahkan `isActive` saat material sudah direferensikan PO/item anggaran.
+- **Supplier/Subkon:** tidak dihapus permanen, cukup `isActive = false`. Nama unik; email divalidasi; termin default 0–365 hari.
+- **Kode otomatis (Diperbarui 2026-12-20):** `code` supplier/material/subkon dibuat server (`SUP-0001`, `MAT-0001`, `SUB-0001`) dan **tidak ada UI input/ubah kode** di dialog tambah maupun ubah; schema create/update tidak menerima `code`, service selalu memakai `nextCode` saat CREATE dan tidak memetakan `code` saat UPDATE.
+- **RBAC:** entity `Supplier`, `MaterialMaster`, `Subcontractor` di `AUDIT_ENTITIES`/`ENTITY_FIELDS`; hanya `ADMIN` memiliki aksi/field (role lain `403`). Ditegakkan di backend via `authorizeGlobalAccess` + `assertFieldPermissions`, bukan hanya sembunyikan menu.
+- **Audit:** CREATE/UPDATE/DELETE dicatat ke `ActivityLog` dalam transaksi yang sama (`Supplier`, `MaterialMaster`, `Subcontractor`; label di `ENTITY_LABELS`).
+- **Validasi & service:** `src/server/validation/masterData.ts`, `src/server/services/masterDataService.ts` (DTO + list/create/update/delete). Duplikat kode/nama → `409`; data hilang → `404`.
+- **API:** `GET/POST /api/master/suppliers`, `PATCH /api/master/suppliers/[id]`, `GET/POST /api/master/materials`, `PATCH/DELETE /api/master/materials/[id]`, `GET/POST /api/master/subcontractors`, `PATCH /api/master/subcontractors/[id]`. Semua memakai `toErrorResponse(error, { route, method, userId })`.
+- **UI:** `src/app/master/page.tsx` + `src/components/master/` (KPI mini, sub-tab aksesibel, tabel, dialog supplier/material/subkon, toast sukses, Alert error di modal, loading guard). `README.md` dan `docs/MASTER_DATA.md` memuat rincian.
+- **Pagination & performa (Ditambahkan 2026-12-19):** tabel master menampilkan **maksimal 10 baris per halaman**. Halaman `/master` hanya memuat **tab aktif** dan KPI memakai `COUNT`; service memakai `count` + `findMany({ skip, take })` dan menjepit halaman ke rentang valid. Pencarian di-debounce 300 ms dan multi-filter (q + status + kategori) dikerjakan di server; state ada di URL (`?tab=&page=&q=&status=&category=`) sehingga back/tab tetap ringan. Index komposit: `suppliers(isActive, name)`, `subcontractors(isActive, name)`, `material_masters(category, name)`. Hasil ukur 1000 baris: payload supplier 495,2 KB → 4,9 KB dan material 185,4 KB → 1,8 KB per halaman; query 2,75–17,47 ms. Index trigram ditunda sampai hasil ukur menunjukkan perlu.
+- **Tindak lanjut:** integrasi supplier ke form PO, prefill material ke item anggaran, dan pemakaian subkon. Iterasi ini sengaja master-only agar `supplierName` teks bebas di PO tetap aman.
+- **Seed demo 1000 baris (Ditambahkan 2026-12-20):** `prisma/seed.ts` mengisi supplier/material/subkon hingga **1000 baris per jenis** pada mode demo (bukan produksi) dengan kode berurutan `SUP-####`/`MAT-####`/`SUB-####` dan `createMany({ skipDuplicates: true })` sehingga idempoten. Verifikasi: `npx prisma db seed` 2× sukses (run kedua tidak menambah baris) dan `npx tsc --noEmit` lulus. Rincian: `docs/MASTER_DATA.md`.
+- **Verifikasi 2026-12-19:** `npx prisma db push` sukses (index komposit); `npx tsc --noEmit` lulus; `npx vitest run` 51 file / 460 test lulus; `npx next build` sukses. Rincian: `docs/MASTER_DATA.md`.
+- **Verifikasi 2026-12-20 (kode otomatis tanpa UI):** `npx tsc --noEmit` lulus; `npx vitest run` 53 file / 480 test lulus; `npx next build` sukses.
+
+## 19. Master Proyek di `/master` & Tab Master Workspace jadi Anggota Saja (Ditambahkan 2026-12-20)
+
+- **Tab baru Master Proyek:** `/master?tab=proyek` menjadi tab pertama dan default Master Data (ADMIN). Isinya tabel daftar proyek (seperti Master Material): pencarian kode/nama/lokasi/owner, filter status `ProjectStatus`, 10 baris/halaman, tombol **Tambah Proyek** di atas tabel, dan tombol **Edit** per baris. Urutan tab: Proyek, Supplier, Material, Subkon. KPI mini menjadi 5 kartu: Proyek, Supplier Aktif, Material, Subkon Aktif, Total Master (proyek + supplier + material + subkon).
+- **Data proyek:** `listProjectMasters` di `src/server/services/projectMasterService.ts` (ADMIN, `projectMasterListQuerySchema`, `resolveMasterPage`, `sumMoney` + `decimalToMoneyString`) memakai sumber data yang sama dengan Daftar Proyek Portfolio Dashboard, sehingga proyek baru otomatis muncul di dashboard. Tidak ada perubahan skema maupun endpoint baru.
+- **Halaman edit `/master/proyek/[id]`:** ADMIN. Berisi **Identitas Proyek + Lead-Time** (`project-identity-form.tsx`, `PATCH /api/projects/[id]`) dan **Ringkasan Kontrak** (`project-contract-summary.tsx`, `ContractDialog` + `POST/DELETE` kontrak). Komponen diekstrak dari tab Master workspace; `ContractDialog` dipakai ulang.
+- **Tambah Proyek pindah:** `new-project-dialog.tsx` dipindah dari `src/components/dashboard/` ke `src/components/master/` dan diberi prop opsional `onCreated`. Dari Master Proyek sukses tambah = tutup dialog + `router.refresh()` + toast (tombol **Simpan Proyek**); tanpa `onCreated` perilaku lama (buka workspace) tetap. Tombol **Tambah Proyek Baru** dihapus dari Portfolio Dashboard; empty state ADMIN menautkan ke `/master?tab=proyek`.
+- **Tab Master workspace = Anggota saja:** `master-tab.tsx` hanya berisi tabel Anggota Proyek + `MemberDialog` (+ banner tautan ke Master Proyek untuk ADMIN). Label tab di `project-workspace.tsx` menjadi **Master Anggota** (caption “Anggota & role proyek”); `TAB_HELPERS.master` disesuaikan. Tab lain tidak berubah.
+- **Helper & validasi:** `src/lib/master.ts` — `MasterTabKey` mencakup `proyek`, `PROJECT_MASTER_STATUS_FILTERS`, `normalizeMasterStatus(tab, value)`; `src/server/validation/masterData.ts` — `projectMasterListQuerySchema` (`q`, `status` enum `ProjectStatus`, `page`, `pageSize` maks. 10).
+- **Verifikasi 2026-12-20:** `npx tsc --noEmit` lulus; `npx vitest run` 52 file / 473 test lulus; `npx next build` sukses. Rincian: `docs/MASTER_DATA.md`.
+
+## 20. Pemilih Supplier pada Dialog PO (Ditambahkan 2026-12-20)
+
+- **Field Supplier PO:** input teks bebas diganti tombol `type="button"` di `purchase-order-dialog.tsx` yang membuka `SupplierPickerModal` (`src/components/projects/supplier-picker-modal.tsx`). Belum ada supplier → label **Tambah**; sudah ada → tampil nama supplier + **Edit** (modal yang sama untuk mengganti/mengosongkan). Nilai tetap disimpan ke `PurchaseOrderItem.supplierName` (tanpa perubahan skema).
+- **Modal pemilih:** search bar di atas; daftar muncul hanya setelah mengetik (debounce 300 ms), **maksimal 5 hasil**, hanya supplier aktif, tanpa paginasi. Tiap baris hanya **nama supplier + tombol Tambah** (baris terpilih → "Dipilih" nonaktif). Tidak ada form tambah supplier baru di modal ini; sumber data murni master supplier yang sudah ada (supplier baru dibuat ADMIN lewat `/master?tab=supplier`).
+- **API & RBAC:** `GET /api/master/suppliers/options?q=` (maks. 5 `{ id, name }`, `q` kosong → `[]`) untuk **ADMIN** dan **PURCHASING** via `listSupplierOptions` (`masterDataService.ts`). Master supplier penuh tetap ADMIN-only. Validasi: `supplierOptionQuerySchema`, `SUPPLIER_OPTION_LIMIT = 5`.
+- **Modal bertumpuk:** `Escape` hanya menutup modal pemilih selama pemilih terbuka; pemilih dirender di luar `<form>` PO. Error memuat daftar tampil sebagai `Alert` di dalam modal.
+- **Verifikasi 2026-12-20:** `npx next typegen` + `npx tsc --noEmit` lulus; `npx vitest run` 53 file / 480 test lulus; `npx next build` sukses. Rincian: `docs/MASTER_DATA.md`.
+
+## 21. Cash Out Hanya dari Termin Pembayaran; MOS Hanya Penanda (Ditambahkan 2026-12-20)
+
+- **Ringkasan:** bagian ini menggantikan aturan lama yang menyebut `CashOutSchedule`, jadwal DP/Pelunasan otomatis dari MOS, atau 5 milestone backward scheduling. `mosTargetDate` tetap disimpan dan tampil sebagai penanda target material, tetapi tidak lagi menggerakkan tanggal bayar.
+- **Satu sumber Cash Out:** `PoPaymentTerm` (minimal 1 termin per PO, maksimal 20). `plannedDate` diisi PURCHASING sebagai rencana bayar; status (`BELUM_BAYAR`/`GIRO_BEREDAR`/`LUNAS`), `paidDate`, dan data giro dikelola KEUANGAN/ADMIN. Label bebas: DP, Pelunasan, CBD, Termin 1, dst.
+- **Skema:** model `CashOutSchedule` dan enum `PaymentType` dihapus; field lead-time proyek (`approvalLeadDays`, `poLeadDays`, `dpLeadDays`, `giroLeadDays`), `productionLeadDays`, `settlementTermDays`, serta 5 kolom milestone PO dihapus. `dpPercentage` tetap sebagai shortcut pengisian termin DP. `Notification` kini memakai `paymentTermId` dengan unique `[userId, paymentTermId, overdueCycle]`; `installmentType` menjadi label teks.
+- **Engine:** `scheduler.ts` dan `cashOutDistributor.ts` dipensiunkan; helper tanggal murni dipindah ke `src/core/engine/dates.ts`. `resolvePoCashOutView` hanya membaca termin; termin tanpa tanggal masuk kategori *unassigned* (tidak digeser ke MOS). `paymentTerms.ts` tetap memakai `decimal.js` dan `date-fns`.
+- **Server:** `procurementService` tidak lagi membangun distribution plan, milestone, atau jadwal legacy; PO baru otomatis mendapat satu termin 100% tanpa tanggal. `regenerateProjectCashOut` dihapus. Perubahan nilai PO saat termin ada hanya diizinkan bila seluruh termin belum diproses; nominal termin direkonsiliasi ulang (CQ = 0). `cashFlowService`, `financePoService`, dan `reminderService` membaca termin; pengingat jatuh tempo tetap berjalan dengan siklus 14 hari.
+- **API & UI:** aksi `set-paid` pada `POST /api/projects/[id]/cashflow` dihapus (pembayaran termin memakai alur `PoPaymentTerm`). Master Proyek tidak lagi menampilkan input lead-time; dialog PO tidak menampilkan milestone, `productionLeadDays`, atau `settlementTermDays`; editor termin tidak lagi mem-prefill tanggal dari MOS.
+- **RBAC & governance:** otorisasi tetap ditegakkan backend (`PURCHASING`: susun termin + `plannedDate`; `KEUANGAN`: status pembayaran/giro; `DIREKSI`: read-only). Rekonsiliasi CQ = 0, penguncian periode Snapshot, dan `ActivityLog` tetap berlaku.
+- **Data & seeder:** database di-reset (`npx prisma db push --force-reset`) dan seeder baru mengisi PO dengan termin campuran (DP, Termin 1, CBD, Pelunasan; status belum bayar, giro beredar, lunas) serta progres rencana/realisasi.
+- **Verifikasi 2026-12-20:** `npx prisma db push --force-reset` + seeder sukses (rekonsiliasi CQ = 0); `npx tsc --noEmit` lulus; `npx vitest run` 51 file / 450 test lulus; `npx next build` sukses. Rincian: `docs/TERMIN_PEMBAYARAN_SEBAGAI_SUMBER_CASH_OUT.md`.
+
+## 22. Konsistensi Aksi Termin dengan Metode Pembayaran (Ditambahkan 2026-12-20)
+
+- **Masalah:** `availableTermActions()` (`src/components/finance/finance-po-action-dialog.tsx`) hanya melihat status, sehingga termin ber-metode TRANSFER/CASH tetap menampilkan tombol **Serahkan Giro** pada rincian Cash Out per PO (tab Cash Flow) dan halaman Semua PO.
+- **Aturan baru:** aksi ditentukan oleh status + metode: `BELUM_BAYAR` + `GIRO` → hanya **Serahkan Giro**; `BELUM_BAYAR` + `TRANSFER`/`CASH`/null → hanya **Bayar Termin**; `GIRO_BEREDAR` → **Cairkan Giro** + **Batalkan Status Pembayaran**; `LUNAS` → **Batalkan Status Pembayaran**. Aksi `bayar` mengubah metode termin menjadi TRANSFER/CASH di server, sehingga tidak ditawarkan pada termin giro.
+- **Dampak:** helper bersama dipakai `cash-flow-tab.tsx` dan `finance-po-view.tsx`; tidak ada perubahan API, skema, maupun service. Bila giro batal: **Batalkan** → ubah metode di editor termin (`ADMIN`/`PURCHASING`) → **Bayar Termin**.
+- **Tes diperbarui:** `src/components/finance/__tests__/finance-po-action-dialog.test.ts` (status × metode), `finance-po-view.test.tsx` (TRANSFER tanpa Serahkan Giro, GIRO tanpa Bayar), `finance-closing-buttons.test.tsx` (tombol tab Cash Flow).
+- **Verifikasi 2026-12-20:** `npx tsc --noEmit` lulus; `npx vitest run` 51 file / 455 test lulus; `npx next build` sukses. Rincian: `docs/PO_PAYMENT_TERMS.md`.
+
+## 23. Baris Ringkasan Matriks Cash Flow Dipin Saat Scroll (Ditambahkan 2026-12-20)
+
+- **Tujuan:** Di Matriks Cash Flow Bulanan (tab Cash Flow), baris **Total Cash Out**, **Nett Cash Flow**, dan **Cumulative Cash Balance** tetap terlihat menempel di bawah area gulir (`matrix-scroll max-h-[660px]`) saat baris PO digulir; baris lain tetap bergulir normal.
+- **Implementasi:** `cash-flow-tab.tsx` menandai 3 baris dengan `matrix-summary-row` + modifier `--cashout`/`--nett`/`--balance`, dan setiap selnya `matrix-summary-cell` dengan latar solid. `globals.css` memakai `position: sticky` per sel dengan offset bawah bertingkat dari `--matrix-summary-row-height` (2,5rem): balance `0`, nett `1×`, cashout `2×`; kolom komponen (`.sticky-col`) diberi `z-index` lebih tinggi (25) agar tetap di atas saat digeser horizontal.
+- **Nilai tetap dihitung ulang:** pinning hanya visual; Nett (`Cash In − Cash Out`) dan Cumulative (akumulasi Nett) tetap berubah saat jadwal termin PO berubah.
+- **Tes:** `finance-closing-buttons.test.tsx` menambah 1 test yang memastikan tiga baris ringkasan memakai class/modifier sticky.
+- **Verifikasi 2026-12-20:** `npx tsc --noEmit` lulus; `npx vitest run` 51 file / 456 test lulus; `npx next build` sukses.
+
+## 24. Modul Estimasi Budget Proyek (Ditambahkan 2026-12-20)
+
+- **Ringkasan:** modul mandiri **Estimasi** di sidebar (setara Finance dan Master Data) dengan halaman `/estimasi/budget` dan workspace Master-Detail `/estimasi/budget/[idproject]`. Belum terhubung ke PO, termin, maupun Cash Flow F2M; hanya memakai identitas `Project` dan **Master Material**.
+- **Skema aditif:** `EstimationBudgetHeader` (`estimation_budget_headers`, unique `[projectId, kodeBudget]`) dan `EstimationBudgetItem` (`estimation_budget_items`, unique `[headerId, no]`, `qty Decimal(18,4)`, `hargaSatuan Decimal(18,2)`). `projectId` FK ke `Project` hanya untuk scoping; `materialMasterId` FK opsional ke `MaterialMaster` (`SetNull`) dengan snapshot `materialName`. Tidak ada kolom `lineTotal`; total selalu dihitung `decimal.js`.
+- **Kode budget otomatis:** `I.A → I.B → … → I.Z → II.A` via `nextBudgetCode()` (`src/core/engine/estimation.ts`). Header hanya bisa **tambah/hapus**, tidak bisa diedit; hapus = konfirmasi + cascade item. Nomor item (`I.A.1`) dibuat server via `nextItemNo()`.
+- **Material:** satu-satunya sumber adalah Master Material. Modal **Tambah Item** menampilkan pencarian + **maksimal 15 material** dengan checkbox; material terpilih menjadi baris dengan UOM dari master, sedangkan QTY, deskripsi tarikan, spesifikasi, dan harga satuan diisi estimator. Tidak ada input material manual.
+- **API:** `GET/PUT /api/estimation/budget/[projectId]`, `POST /api/estimation/budget/[projectId]/headers`, `PUT/DELETE /api/estimation/budget/[projectId]/headers/[headerId]`, dan `GET /api/master/materials/options?q=`. Semua memakai `toErrorResponse(error, { route, method, userId })`; server menghitung ulang total dan membuat `no`.
+- **Simpan:** **Simpan Pekerjaan** per Kode Budget aktif dan **Simpan Semua** seluruh proyek (satu transaksi). **Cancel** mengembalikan draft ke snapshot terakhir. Batas 500 item/pekerjaan dan 50 header/proyek.
+- **RBAC & audit:** `ESTIMATION_ROLES = MASTER_DATA_ROLES` (saat ini `ADMIN`). Entity estimasi terdaftar di `AUDIT_ENTITIES`/`ENTITY_FIELDS`; CREATE/UPDATE/DELETE dicatat ke `ActivityLog` dalam transaksi yang sama dan tampil di halaman superadmin.
+- **UI:** judul "Divisi Estimasi - Breakdown Material & Tarikan", Total Estimasi Keseluruhan, tabel HEADER `max-h-[200px]` + baris terpilih ter-highlight + auto-select baris pertama, tabel CONTENT `max-h-[360px]` dengan `thead` sticky, 8 kolom (No, Material/Spesifikasi, Tarikan, QTY, UOM, Harga Satuan, Total Harga readonly, Hapus), footer total aktif, serta tombol aksi bawah. Nominal diformat `id-ID`.
+- **Verifikasi 2026-12-20:** `npx prisma db push` + `npx prisma generate` sukses; `npx tsc --noEmit` lulus; `npx vitest run` 54 file test lulus; `npx next build` sukses. Rincian: `docs/ESTIMASI_BUDGET.md`.
+
+## 25. Operasional Kantor: Form Permintaan Barang (Ditambahkan 2026-12-20)
+
+- **Ringkasan:** modul Operasional Kantor tahap pertama hanya FPB; PO dan Tanda Terima Material ditunda agar alur tidak bercampur. FPB punya 3 tipe: Material Utama (`FPB-P`, dari Estimation Budget proyek, dengan validasi sisa budget), Material Bantu (`FPB-MB`, dari Master Material kategori `BANTU`, tanpa budgeting), dan Non Project (`FPB-NP`, dari seluruh Master Material tanpa filter kategori; proyek wajib untuk atribusi).
+- **Skema aditif:** `MaterialRequest`, `MaterialRequestItem`, `OperationalDocumentCounter`, enum `MaterialRequestType`, `MaterialRequestStatus`. Tidak ada tabel PO/TTM yang dibuat sekarang.
+- **Nomor FPB:** `{urut 4 digit}/{FPB-P|FPB-MB|FPB-NP}/{kode proyek}[/{nama ADMIN}]/ATI-SBY/{MM-yy}` (segmen nama ADMIN hanya untuk FPB-NP), satu seri berjalan lintas tipe, periode WIB, dibuat server dan terkunci. Engine murni `src/core/engine/operational.ts`.
+- **Alur status:** `DRAFT → DIAJUKAN → DISETUJUI/DITOLAK`; `DIBATALKAN` dari DRAFT/DIAJUKAN/DISETUJUI. Approval penuh atau tolak (tanpa qty parsial). `DIPROSES_PO`/`SELESAI` menunggu modul PO.
+- **Validasi budget:** FPB-P dibatasi `qty budget − Σ FPB aktif`; baris budget dikunci `FOR UPDATE` saat submit/approve. Snapshot nama/UOM diambil server dari sumber.
+- **RBAC:** menu & baca untuk ADMIN/DIREKSI; buat/ubah/hapus/ajukan/batalkan hanya ADMIN; setujui/tolak ADMIN+DIREKSI. Entity `MaterialRequest`/`MaterialRequestItem` terdaftar di `AUDIT_ENTITIES`/`ENTITY_FIELDS`, dan setiap mutasi tercatat di `ActivityLog`.
+- **API:** `GET/POST /api/operasional/fpb`, `GET/PATCH/DELETE /api/operasional/fpb/[id]`, `POST /api/operasional/fpb/[id]/action`, `GET /api/operasional/fpb/source/estimation`, `GET /api/operasional/fpb/source/materials?scope=BANTU|ALL`. Semua memakai `toErrorResponse`.
+- **UI:** sidebar grup Operasional → `/operasional/fpb`; daftar dengan KPI/filter/pagination 10 baris, kolom **Catatan**, dialog buat/ubah dengan pemilih sumber, dan dialog detail untuk aksi workflow.
+- **Pencarian:** `q` mencakup nomor FPB, catatan, kode/nama proyek, pemohon, dan nama material. `normalizeMaterialRequestSearch` mengubah pola manual seperti `*pipa*` menjadi pencarian contains `pipa`.
+- **Verifikasi 2026-12-20:** `npx prisma generate` + `npx prisma db push` sukses; `npx tsc --noEmit` lulus; `npx vitest run` 58 file / 517 test lulus; `npx next build` sukses. Rincian: `docs/OPERASIONAL_KANTOR.md`.

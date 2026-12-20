@@ -3,6 +3,9 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
+  Calculator,
+  ClipboardList,
+  Database,
   LayoutDashboard,
   Menu,
   PanelLeftClose,
@@ -26,6 +29,9 @@ const ICONS: Record<string, LucideIcon> = {
   '/admin/users': Users,
   '/admin/activity-logs': ScrollText,
   '/finance/po': ReceiptText,
+  '/estimasi/budget': Calculator,
+  '/operasional/fpb': ClipboardList,
+  '/master': Database,
 };
 
 function iconFor(item: NavItem): LucideIcon {
@@ -89,7 +95,7 @@ function NavList({
 }
 
 /**
- * Sidebar navigasi utama dengan dua grup (F2M & Finance).
+ * Sidebar navigasi utama dengan tiga grup (F2M, Finance, Master Data).
  *
  * - Desktop: panel kiri yang dapat diciutkan (collapsed) agar tabel lebar
  *   mendapat ruang maksimal; status disimpan di localStorage.

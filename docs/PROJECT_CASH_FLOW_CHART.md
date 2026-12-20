@@ -1,5 +1,9 @@
 # Grafik Cash Flow Proyek (Live Workspace & Snapshot)
 
+> **Diperbarui 2026-12-20:** Cash Out kini hanya dari `PoPaymentTerm`;
+> `CashOutSchedule` dan jadwal MOS otomatis dihapus. Lihat
+> [`TERMIN_PEMBAYARAN_SEBAGAI_SUMBER_CASH_OUT.md`](TERMIN_PEMBAYARAN_SEBAGAI_SUMBER_CASH_OUT.md).
+
 Dokumen ini mencatat implementasi grafik arus kas per proyek pada halaman
 `/projects/[id]`, termasuk keterkaitan data Live Workspace dan Snapshot tutup
 periode. Tanggal pengerjaan awal: **2026-12-16**. Diperbarui: **2026-12-18**
@@ -161,8 +165,21 @@ File: `src/core/engine/__tests__/cashFlowChart.test.ts` dan
 13. Tabel Cash In menampilkan kolom Opsi B (`Rencana %`, `Realisasi %`,
     `Deviasi`, `Uang Rencana`, `Uang Realisasi`, `Pot. DP`, `Retensi`, `Netto`,
     `Cash In`).
+14. Matriks Cash Flow Bulanan memin baris ringkasan `Total Cash Out`,
+    `Nett Cash Flow`, dan `Cumulative Cash Balance` di bawah area gulir
+    (`matrix-summary-cell` di `globals.css`, offset bertingkat dari
+    `--matrix-summary-row-height`). Pinning hanya visual; nilai Nett dan
+    Cumulative tetap dihitung ulang dari Cash Out.
 
 ## 6. Status Verifikasi
+
+### 2026-12-20 (baris ringkasan dipin)
+
+| Perintah | Hasil |
+| --- | --- |
+| `npx tsc --noEmit` | Lulus, tanpa error. |
+| `npx vitest run` | **51 file / 456 test lulus** (1 test baru untuk baris ringkasan sticky). |
+| `npx next build` | Sukses (exit 0). |
 
 ### 2026-12-18 (realisasi progres)
 

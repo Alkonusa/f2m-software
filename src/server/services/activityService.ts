@@ -46,7 +46,7 @@ export interface AdminActivityLogPageDTO {
  * `ActivityLog` (yang tidak memiliki kolom `projectId`) ke proyek asalnya.
  */
 async function collectProjectEntityIds(projectId: string): Promise<string[]> {
-  const [divisions, contracts, budgets, members, snapshots, reopens, orders, schedules] =
+  const [divisions, contracts, budgets, members, snapshots, reopens, orders] =
     await Promise.all([
       db.division.findMany({ where: { projectId }, select: { id: true } }),
       db.contract.findMany({ where: { projectId }, select: { id: true } }),
@@ -56,10 +56,6 @@ async function collectProjectEntityIds(projectId: string): Promise<string[]> {
       db.periodReopen.findMany({ where: { projectId }, select: { id: true } }),
       db.purchaseOrderItem.findMany({
         where: { budgetItem: { projectId } },
-        select: { id: true },
-      }),
-      db.cashOutSchedule.findMany({
-        where: { purchaseOrderItem: { budgetItem: { projectId } } },
         select: { id: true },
       }),
     ]);
@@ -73,7 +69,6 @@ async function collectProjectEntityIds(projectId: string): Promise<string[]> {
     ...snapshots.map((row) => row.id),
     ...reopens.map((row) => row.id),
     ...orders.map((row) => row.id),
-    ...schedules.map((row) => row.id),
   ];
 }
 
@@ -214,7 +209,6 @@ export async function listActivityLogs(
     contractRows,
     budgetRows,
     orderRows,
-    scheduleRows,
     snapshotRows,
     memberRows,
     reopenRows,
@@ -247,17 +241,6 @@ export async function listActivityLogs(
       : db.purchaseOrderItem.findMany({
           where: { id: { in: idsByEntity(['PurchaseOrderItem']) } },
           select: { id: true, budgetItem: { select: { projectId: true } } },
-        }),
-    idsByEntity(['CashOutSchedule']).length === 0
-      ? Promise.resolve([])
-      : db.cashOutSchedule.findMany({
-          where: { id: { in: idsByEntity(['CashOutSchedule']) } },
-          select: {
-            id: true,
-            purchaseOrderItem: {
-              select: { budgetItem: { select: { projectId: true } } },
-            },
-          },
         }),
     idsByEntity(['PeriodSnapshot']).length === 0
       ? Promise.resolve([])
@@ -299,12 +282,8 @@ export async function listActivityLogs(
       `PurchaseOrderItem:${row.id}`,
       row.budgetItem.projectId,
     );
-  }
-  for (const row of scheduleRows) {
-    projectIdByEntityKey.set(
-      `CashOutSchedule:${row.id}`,
-      row.purchaseOrderItem.budgetItem.projectId,
-    );
+    // Log termin memakai ID PO induk sebagai entityId.
+    projectIdByEntityKey.set(`PoPaymentTerm:${row.id}`, row.budgetItem.projectId);
   }
   for (const row of snapshotRows) {
     projectIdByEntityKey.set(`PeriodSnapshot:${row.id}`, row.projectId);

@@ -1,0 +1,409 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+
+import { Alert } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Field, Textarea } from '@/components/ui/field';
+import { Modal } from '@/components/ui/modal';
+import { useToast } from '@/components/ui/toast';
+import { apiRequest, errorMessage } from '@/lib/api';
+import { formatCurrency, formatDateTimeWib } from '@/lib/format';
+import type { MaterialRequestDTO } from '@/lib/dto';
+import {
+  MaterialRequestStatusBadge,
+  MaterialRequestTypeBadge,
+} from './material-request-badges';
+
+type RequestAction = 'submit' | 'approve' | 'reject' | 'cancel';
+
+const ACTION_SUCCESS_MESSAGE: Record<RequestAction, string> = {
+  submit: 'FPB berhasil diajukan untuk persetujuan.',
+  approve: 'FPB berhasil disetujui.',
+  reject: 'FPB ditolak.',
+  cancel: 'FPB dibatalkan.',
+};
+
+/**
+ * Detail FPB sekaligus pusat aksi workflow.
+ * Hanya ADMIN yang mengubah/menghapus/membatalkan; ADMIN & DIREKSI memutuskan.
+ */
+export function MaterialRequestDetailDialog({
+  open,
+  requestId,
+  viewerRole,
+  onClose,
+  onEdit,
+  onChanged,
+}: {
+  open: boolean;
+  requestId: string;
+  viewerRole: string;
+  onClose: () => void;
+  onEdit: (request: MaterialRequestDTO) => void;
+  onChanged: (message: string) => void;
+}) {
+  const { toast } = useToast();
+  const [detail, setDetail] = useState<MaterialRequestDTO | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [rejecting, setRejecting] = useState(false);
+  const [rejectReason, setRejectReason] = useState('');
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setError(null);
+    setRejecting(false);
+    setRejectReason('');
+
+    apiRequest<{ materialRequest: MaterialRequestDTO }>(
+      `/api/operasional/fpb/${requestId}`,
+      { signal: controller.signal },
+    )
+      .then((data) => {
+        if (!controller.signal.aborted) setDetail(data.materialRequest);
+      })
+      .catch((caught: unknown) => {
+        if (!controller.signal.aborted) {
+          setError(caught);
+          toast('danger', errorMessage(caught));
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [requestId, toast]);
+
+  const runAction = async (action: RequestAction, reason?: string) => {
+    if (actionLoading) return;
+
+    setActionLoading(action);
+    setError(null);
+
+    try {
+      const data = await apiRequest<{ materialRequest: MaterialRequestDTO }>(
+        `/api/operasional/fpb/${requestId}/action`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ action, reason }),
+        },
+      );
+
+      setDetail(data.materialRequest);
+      setRejecting(false);
+      setRejectReason('');
+      toast('success', ACTION_SUCCESS_MESSAGE[action]);
+      onChanged(ACTION_SUCCESS_MESSAGE[action]);
+    } catch (caught) {
+      setError(caught);
+      toast('danger', errorMessage(caught));
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const remove = async () => {
+    if (!detail || actionLoading) return;
+    if (!window.confirm(`Hapus FPB ${detail.requestNumber}? Tindakan ini permanen.`)) return;
+
+    setActionLoading('delete');
+    setError(null);
+
+    try {
+      await apiRequest(`/api/operasional/fpb/${detail.id}`, { method: 'DELETE' });
+      const message = `FPB ${detail.requestNumber} berhasil dihapus.`;
+      toast('success', message);
+      onChanged(message);
+      onClose();
+    } catch (caught) {
+      setError(caught);
+      toast('danger', errorMessage(caught));
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const isAdmin = viewerRole === 'ADMIN';
+  const canDecide = viewerRole === 'ADMIN' || viewerRole === 'DIREKSI';
+  const status = detail?.status ?? 'DRAFT';
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      size="xl"
+      title={detail ? `Detail FPB ${detail.requestNumber}` : 'Detail FPB'}
+      description="Rincian item, status, dan riwayat keputusan Form Permintaan Barang."
+      footer={
+        detail ? (
+          <div className="flex w-full flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {isAdmin && status === 'DRAFT' ? (
+                <Button
+                  type="button"
+                  loading={actionLoading === 'submit'}
+                  disabled={actionLoading !== null && actionLoading !== 'submit'}
+                  onClick={() => void runAction('submit')}
+                >
+                  Ajukan FPB
+                </Button>
+              ) : null}
+
+              {canDecide && status === 'DIAJUKAN' ? (
+                <>
+                  <Button
+                    type="button"
+                    variant="success"
+                    loading={actionLoading === 'approve'}
+                    disabled={actionLoading !== null && actionLoading !== 'approve'}
+                    onClick={() => void runAction('approve')}
+                  >
+                    Setujui
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="danger"
+                    loading={actionLoading === 'reject'}
+                    disabled={actionLoading !== null && actionLoading !== 'reject'}
+                    onClick={() => setRejecting((current) => !current)}
+                  >
+                    Tolak
+                  </Button>
+                </>
+              ) : null}
+
+              {isAdmin && status === 'DRAFT' ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={actionLoading !== null}
+                  onClick={() => onEdit(detail)}
+                >
+                  Ubah
+                </Button>
+              ) : null}
+
+              {isAdmin && ['DRAFT', 'DIAJUKAN', 'DISETUJUI'].includes(status) ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  loading={actionLoading === 'cancel'}
+                  disabled={actionLoading !== null && actionLoading !== 'cancel'}
+                  onClick={() => void runAction('cancel')}
+                >
+                  Batalkan
+                </Button>
+              ) : null}
+
+              {isAdmin && status === 'DRAFT' ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="text-rose-700 hover:bg-rose-50"
+                  loading={actionLoading === 'delete'}
+                  disabled={actionLoading !== null && actionLoading !== 'delete'}
+                  onClick={() => void remove()}
+                >
+                  Hapus
+                </Button>
+              ) : null}
+            </div>
+
+            <Button type="button" variant="outline" onClick={onClose}>
+              Tutup
+            </Button>
+          </div>
+        ) : (
+          <Button type="button" variant="outline" onClick={onClose}>
+            Tutup
+          </Button>
+        )
+      }
+    >
+      <div className="space-y-4">
+        {error ? (
+          <Alert tone="danger" title="Operasi FPB gagal">
+            {errorMessage(error)}
+          </Alert>
+        ) : null}
+
+        {loading ? (
+          <p role="status" className="text-sm font-semibold text-indigo-700">
+            Memuat detail FPB…
+          </p>
+        ) : null}
+
+        {detail ? (
+          <>
+            <div className="grid gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">Jenis</p>
+                <div className="mt-1">
+                  <MaterialRequestTypeBadge type={detail.type} />
+                </div>
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">Status</p>
+                <div className="mt-1">
+                  <MaterialRequestStatusBadge status={detail.status} />
+                </div>
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">Proyek</p>
+                <p className="mt-1 font-medium text-slate-900">
+                  {detail.project ? `${detail.project.code} — ${detail.project.name}` : 'Non Project'}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">Pemohon</p>
+                <p className="mt-1 text-slate-800">{detail.requestedBy.name}</p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">Dibuat</p>
+                <p className="mt-1 text-slate-800">{formatDateTimeWib(detail.createdAt)}</p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">Diajukan</p>
+                <p className="mt-1 text-slate-800">{formatDateTimeWib(detail.submittedAt)}</p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">Disetujui</p>
+                <p className="mt-1 text-slate-800">
+                  {detail.approvedAt
+                    ? `${formatDateTimeWib(detail.approvedAt)}${detail.approvedBy ? ` • ${detail.approvedBy.name}` : ''}`
+                    : '—'}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">Ditolak</p>
+                <p className="mt-1 text-slate-800">
+                  {detail.rejectedAt
+                    ? `${formatDateTimeWib(detail.rejectedAt)}${detail.rejectedBy ? ` • ${detail.rejectedBy.name}` : ''}`
+                    : '—'}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                  Total Estimasi
+                </p>
+                <p className="mt-1 font-semibold text-slate-900">
+                  {formatCurrency(detail.totalEstimated)}
+                </p>
+              </div>
+            </div>
+
+            {detail.rejectedReason ? (
+              <Alert tone="danger" title="Alasan penolakan">
+                {detail.rejectedReason}
+              </Alert>
+            ) : null}
+
+            {detail.notes ? (
+              <Alert tone="info" title="Catatan pemohon">
+                {detail.notes}
+              </Alert>
+            ) : null}
+
+            {rejecting ? (
+              <div className="space-y-2 rounded-lg border border-rose-200 bg-rose-50 p-3">
+                <Field label="Alasan penolakan" required>
+                  <Textarea
+                    value={rejectReason}
+                    onChange={(event) => setRejectReason(event.target.value)}
+                    placeholder="Jelaskan alasan FPB ditolak…"
+                    maxLength={500}
+                  />
+                </Field>
+                <div className="flex flex-wrap justify-end gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setRejecting(false);
+                      setRejectReason('');
+                    }}
+                    disabled={actionLoading !== null}
+                  >
+                    Batal
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="danger"
+                    loading={actionLoading === 'reject'}
+                    disabled={!rejectReason.trim() || actionLoading !== null}
+                    onClick={() => void runAction('reject', rejectReason)}
+                  >
+                    Kirim Penolakan
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+
+            <div className="overflow-x-auto rounded-lg border border-slate-200">
+              <table className="w-full min-w-[820px] border-collapse text-sm">
+                <caption className="sr-only">
+                  Daftar item material pada FPB {detail.requestNumber}
+                </caption>
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-700">
+                    <th scope="col" className="px-2 py-2 font-semibold">Sumber / No</th>
+                    <th scope="col" className="px-2 py-2 font-semibold">Material</th>
+                    <th scope="col" className="px-2 py-2 font-semibold">Spesifikasi / Tarikan</th>
+                    <th scope="col" className="px-2 py-2 font-semibold">UOM</th>
+                    <th scope="col" className="px-2 py-2 text-right font-semibold">QTY</th>
+                    <th scope="col" className="px-2 py-2 text-right font-semibold">Harga Est.</th>
+                    <th scope="col" className="px-2 py-2 text-right font-semibold">Total Est.</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {detail.items.map((item) => (
+                    <tr key={item.id} className="border-b border-slate-100 last:border-0">
+                      <td className="px-2 py-2 text-xs text-slate-600">
+                        {item.kodeBudget ? (
+                          <>
+                            <p className="font-semibold text-slate-800">{item.kodeBudget}</p>
+                            <p>{item.noEstimasi}</p>
+                          </>
+                        ) : item.materialMasterId ? (
+                          <p className="font-semibold text-slate-800">Master Material</p>
+                        ) : (
+                          <p className="font-semibold text-slate-800">Non Project</p>
+                        )}
+                      </td>
+                      <td className="px-2 py-2">
+                        <p className="font-medium text-slate-900">{item.materialName}</p>
+                        {item.namaPekerjaan ? (
+                          <p className="text-xs text-slate-600">{item.namaPekerjaan}</p>
+                        ) : null}
+                      </td>
+                      <td className="px-2 py-2 text-xs text-slate-700">
+                        <p>{item.specification ?? '—'}</p>
+                        {item.deskripsiTarikan ? (
+                          <p className="text-slate-500">Tarikan: {item.deskripsiTarikan}</p>
+                        ) : null}
+                      </td>
+                      <td className="px-2 py-2 text-slate-700">{item.uom}</td>
+                      <td className="px-2 py-2 text-right tabular-nums text-slate-800">
+                        {item.qtyRequested}
+                      </td>
+                      <td className="px-2 py-2 text-right tabular-nums text-slate-700">
+                        {item.estimatedUnitPrice ? formatCurrency(item.estimatedUnitPrice) : '—'}
+                      </td>
+                      <td className="px-2 py-2 text-right font-semibold tabular-nums text-slate-900">
+                        {item.lineEstimate ? formatCurrency(item.lineEstimate) : '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        ) : null}
+      </div>
+    </Modal>
+  );
+}

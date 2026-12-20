@@ -474,12 +474,6 @@ function buildSummarySheet(
   );
   addInfoRow(
     worksheet,
-    'Lead-Time (hari)',
-    `Approval ${project.leadTime.approvalLeadDays} • PO ${project.leadTime.poLeadDays} • DP ${project.leadTime.dpLeadDays} • Giro ${project.leadTime.giroLeadDays}`,
-    columnCount,
-  );
-  addInfoRow(
-    worksheet,
     'Jumlah Data',
     `${project.contractCount} kontrak • ${project.divisionCount} divisi • ${project.budgetItemCount} item anggaran • ${project.purchaseOrderCount} PO`,
     columnCount,
@@ -628,7 +622,7 @@ function buildSummarySheet(
     'Termasuk DP awal dan pemotongan retensi proporsional',
     columnCount,
   );
-  addKpiRow(worksheet, 'Total Cash Out', cashFlow.totals.totalCashOut, 'Jadwal pembayaran seluruh PO', columnCount);
+  addKpiRow(worksheet, 'Total Cash Out', cashFlow.totals.totalCashOut, 'Termin pembayaran seluruh PO', columnCount);
   addKpiRow(
     worksheet,
     'Nett Cash Flow',
@@ -649,7 +643,7 @@ function buildSummarySheet(
     worksheet,
     'Rekonsiliasi Cash Out (CQ)',
     null,
-    'SUM(CashOutSchedule.amount) harus sama dengan nilai PO',
+    'SUM(PoPaymentTerm.amount) harus sama dengan nilai PO',
     columnCount,
     {
       valueText: cashFlow.reconciliation.isBalanced
@@ -758,7 +752,7 @@ function itemAggregateSummary(item: ProcurementBudgetItemDTO): string {
 
 function purchaseOrderReconciliationText(purchaseOrder: PurchaseOrderDTO): string {
   if (purchaseOrder.heldSchedules.held) {
-    return 'Ditahan — MOS kosong';
+    return 'Ditahan — termin tanpa tanggal';
   }
 
   if (purchaseOrder.reconciliation.isBalanced) {
@@ -778,7 +772,7 @@ function buildProcurementSheet(
   },
 ): void {
   const { project, procurement, generatedAt, generatedBy } = params;
-  const columnCount = 22;
+  const columnCount = 17;
 
   const worksheet = workbook.addWorksheet(SHEET_PROCUREMENT, {
     properties: { tabColor: { argb: 'FF0369A1' } },
@@ -793,7 +787,7 @@ function buildProcurementSheet(
     views: [{ state: 'frozen', xSplit: 3, ySplit: 0 }],
   });
 
-  const widths = [5, 9, 12, 38, 22, 17, 9, 16, 12, 14, 19, 17, 8, 16, 17, 13, 13, 13, 13, 13, 13, 34];
+  const widths = [5, 9, 12, 38, 22, 17, 9, 16, 12, 14, 19, 17, 8, 16, 17, 13, 34];
 
   widths.forEach((width, index) => {
     worksheet.getColumn(index + 1).width = width;
@@ -830,11 +824,6 @@ function buildProcurementSheet(
       'Nominal DP (Rp)',
       'Pelunasan (Rp)',
       'Target MOS',
-      'Max Approval',
-      'Max PO',
-      'DP Due',
-      'Giro',
-      'Pelunasan Due',
       'Cek CQ / Selisih',
     ],
     columnCount,
@@ -855,11 +844,6 @@ function buildProcurementSheet(
         'right',
         'right',
         'right',
-        'center',
-        'center',
-        'center',
-        'center',
-        'center',
         'center',
         'left',
       ],
@@ -928,11 +912,6 @@ function buildProcurementSheet(
         '',
         '',
         '',
-        '',
-        '',
-        '',
-        '',
-        '',
         itemAggregateSummary(item),
       ]);
 
@@ -952,7 +931,7 @@ function buildProcurementSheet(
       });
       styleCell(itemRow.getCell(7), { align: 'center', fill: COLORS.itemRow });
       styleCell(itemRow.getCell(9), { size: 9, align: 'center', fill: COLORS.itemRow });
-      styleCell(itemRow.getCell(22), {
+      styleCell(itemRow.getCell(17), {
         size: 9,
         color: new Decimal(item.aggregate.variance).isNegative()
           ? COLORS.dangerText
@@ -968,7 +947,7 @@ function buildProcurementSheet(
           item.itemCode,
           '— Belum ada PO untuk item ini —',
         ]);
-        worksheet.mergeCells(emptyPoRow.number, 4, emptyPoRow.number, 21);
+        worksheet.mergeCells(emptyPoRow.number, 4, emptyPoRow.number, 16);
         emptyPoRow.height = 18;
         styleCell(emptyPoRow.getCell(4), {
           italic: true,
@@ -1002,11 +981,6 @@ function buildProcurementSheet(
           toMoneyNumber(purchaseOrder.dpAmount),
           toMoneyNumber(purchaseOrder.settlementAmount),
           formatDateLabel(purchaseOrder.mosTargetDate),
-          formatDateLabel(purchaseOrder.milestones.maxApprovalDate),
-          formatDateLabel(purchaseOrder.milestones.maxPoDate),
-          formatDateLabel(purchaseOrder.milestones.dpDueDate),
-          formatDateLabel(purchaseOrder.milestones.giroDate),
-          formatDateLabel(purchaseOrder.milestones.settlementDueDate),
           purchaseOrderReconciliationText(purchaseOrder),
         ]);
 
@@ -1037,10 +1011,10 @@ function buildProcurementSheet(
         });
         styleCell(poRow.getCell(14), { size: 9, align: 'right', format: MONEY_FORMAT });
         styleCell(poRow.getCell(15), { size: 9, align: 'right', format: MONEY_FORMAT });
-        [16, 17, 18, 19, 20, 21].forEach((column) => {
+        [16].forEach((column) => {
           styleCell(poRow.getCell(column), { size: 9, align: 'center' });
         });
-        styleCell(poRow.getCell(22), {
+        styleCell(poRow.getCell(17), {
           size: 9,
           bold: true,
           color:
@@ -1076,12 +1050,12 @@ function buildProcurementSheet(
       format: MONEY_FORMAT,
       fill: COLORS.section,
     });
-    divisionTotalRow.getCell(22).value = divisionVariance.isZero()
+    divisionTotalRow.getCell(17).value = divisionVariance.isZero()
       ? 'Sesuai anggaran PB'
       : divisionVariance.isNegative()
         ? `Melebihi PB ${formatRupiahText(divisionVariance.abs())}`
         : `Sisa ${formatRupiahText(divisionVariance)}`;
-    styleCell(divisionTotalRow.getCell(22), {
+    styleCell(divisionTotalRow.getCell(17), {
       size: 9,
       bold: true,
       color: divisionVariance.isNegative() ? COLORS.dangerText : COLORS.cashInText,
@@ -1115,12 +1089,12 @@ function buildProcurementSheet(
     fill: COLORS.header,
     color: COLORS.white,
   });
-  grandTotalRow.getCell(22).value = grandVariance.isZero()
+  grandTotalRow.getCell(17).value = grandVariance.isZero()
     ? 'Sesuai anggaran PB'
     : grandVariance.isNegative()
       ? `Melebihi PB ${formatRupiahText(grandVariance.abs())}`
       : `Sisa ${formatRupiahText(grandVariance)}`;
-  styleCell(grandTotalRow.getCell(22), {
+  styleCell(grandTotalRow.getCell(17), {
     size: 9,
     bold: true,
     color: COLORS.white,

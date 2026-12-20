@@ -124,8 +124,7 @@ function DueDateCell({ row }: { row: FinancePoRowDTO }) {
   }
 
   const overdue = row.daysUntilDue !== null && row.daysUntilDue < 0;
-  const label =
-    row.nextDueLabel ?? (row.nextDuePaymentType === 'DP' ? 'DP' : 'Pelunasan');
+  const label = row.nextDueLabel ?? 'Termin';
 
   return (
     <div className="space-y-0.5">
@@ -623,7 +622,7 @@ export function FinancePoView({
                             {term.poNumber ?? (term.isForecast ? 'Forecast' : '—')}
                           </span>
                           <span className="block text-xs text-slate-600">
-                            {term.source === 'TERM' ? 'Termin Fleksibel' : 'Jadwal MOS'}
+                            Termin Pembayaran PO
                           </span>
                         </td>
                         <td className="px-2 py-2.5">

@@ -45,7 +45,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
   };
 });
 
-import { NewProjectDialog } from '../new-project-dialog';
+import { NewProjectDialog } from '@/components/master/new-project-dialog';
 import { MemberDialog } from '@/components/projects/member-dialog';
 import { MasterTab } from '@/components/projects/master-tab';
 import { ContractDialog } from '@/components/projects/contract-dialog';
@@ -127,6 +127,23 @@ describe('NewProjectDialog', () => {
     });
     expect(onClose).toHaveBeenCalled();
     expect(routerMock.refresh).toHaveBeenCalled();
+  });
+
+  it('dengan onCreated: tidak membuka workspace, memanggil onCreated untuk refresh daftar master', async () => {
+    apiRequestMock.mockResolvedValue({ project: { id: 'project-9' } });
+    const onClose = vi.fn();
+    const onCreated = vi.fn();
+    const user = userEvent.setup();
+    render(<NewProjectDialog open onClose={onClose} onCreated={onCreated} />);
+    fillRequiredProjectFields();
+
+    const submit = screen.getByRole('button', { name: 'Simpan Proyek' });
+    expect(submit).toHaveAttribute('type', 'submit');
+    await user.click(submit);
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith('project-9'));
+    expect(routerMock.push).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalled();
   });
 
   it('menahan loading ganda dan melepas loading saat server menolak (409)', async () => {
@@ -344,7 +361,7 @@ describe('MasterTab & ContractDialog', () => {
     confirmSpy.mockRestore();
   });
 
-  it('tombol Simpan Perubahan master menonaktifkan input untuk non-admin', () => {
+  it('non-admin hanya melihat daftar anggota tanpa form identitas atau tombol kelola', () => {
     render(
       <MasterTab
         project={makeProject()}
@@ -355,9 +372,30 @@ describe('MasterTab & ContractDialog', () => {
       />,
     );
 
-    expect(screen.getByLabelText(/Nama Proyek/i)).toBeDisabled();
-    expect(screen.queryByRole('button', { name: 'Simpan Perubahan' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Nama Proyek/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('Ringkasan Kontrak')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Tambah Anggota' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Keluarkan' })).not.toBeInTheDocument();
+    expect(screen.getByText(/Peran efektif Anda pada proyek ini/i)).toBeInTheDocument();
+  });
+
+  it('ADMIN melihat tautan ke Master Proyek karena identitas, lead-time, dan kontrak pindah ke sana', () => {
+    render(
+      <MasterTab
+        project={makeProject()}
+        users={ASSIGNABLE_USERS}
+        globalRole="ADMIN"
+        effectiveRole="ADMIN"
+        notify={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('link', { name: 'Buka Master Proyek' })).toHaveAttribute(
+      'href',
+      '/master/proyek/project-1',
+    );
+    expect(screen.queryByLabelText(/Nama Proyek/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('Ringkasan Kontrak')).not.toBeInTheDocument();
   });
 
   it('ContractDialog: Batal type button dan Simpan Kontrak melepas loading saat gagal', async () => {

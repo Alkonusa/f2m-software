@@ -216,10 +216,6 @@ export function ProcurementTab({
           <Badge tone="violet">TERMIN</Badge>
           pembayaran PO dipecah per termin
         </span>
-        <span className="inline-flex items-center gap-1.5">
-          <Badge tone="neutral">Milestone</Badge>
-          5 tanggal backward dari target MOS
-        </span>
         {canEditMos ? (
           <span className="inline-flex items-center gap-1.5 font-medium text-indigo-700">
             <TriangleAlert aria-hidden className="size-3.5" />
@@ -392,7 +388,7 @@ export function ProcurementTab({
                         </p>
                       ) : (
                         <div className="matrix-scroll max-h-[560px] rounded-lg border-t border-slate-200">
-                          <table className="w-full min-w-[1240px] border-collapse text-sm">
+                          <table className="w-full min-w-[860px] border-collapse text-sm">
                             <thead>
                               <tr className="border-b border-slate-200 bg-slate-100 text-left text-xs uppercase tracking-wide text-slate-700">
                                 <th className="sticky top-0 z-10 bg-slate-100 px-3 py-2.5 font-bold">Status / No. PO</th>
@@ -400,11 +396,6 @@ export function ProcurementTab({
                                 <th className="sticky top-0 z-10 bg-slate-100 px-2 py-2.5 text-right font-bold">Nilai PO</th>
                                 <th className="sticky top-0 z-10 bg-slate-100 px-2 py-2.5 text-right font-bold">DP / Pelunasan</th>
                                 <th className="sticky top-0 z-10 bg-slate-100 px-2 py-2.5 font-bold">Target MOS</th>
-                                <th className="sticky top-0 z-10 bg-slate-100 px-2 py-2.5 font-bold">Approval</th>
-                                <th className="sticky top-0 z-10 bg-slate-100 px-2 py-2.5 font-bold">Maks. PO</th>
-                                <th className="sticky top-0 z-10 bg-slate-100 px-2 py-2.5 font-bold">DP Due</th>
-                                <th className="sticky top-0 z-10 bg-slate-100 px-2 py-2.5 font-bold">Giro</th>
-                                <th className="sticky top-0 z-10 bg-slate-100 px-2 py-2.5 font-bold">Pelunasan</th>
                                 <th className="sticky top-0 z-10 bg-slate-100 px-3 py-2.5 text-right font-bold">Aksi</th>
                               </tr>
                             </thead>
@@ -438,14 +429,12 @@ export function ProcurementTab({
                                         {order.heldSchedules.held ? (
                                           <Badge tone="warning">
                                             <TriangleAlert aria-hidden className="size-3.5" />
-                                            Jadwal ditahan
+                                            Termin tanpa tanggal
                                           </Badge>
                                         ) : null}
-                                        {order.hasPaymentTerms ? (
-                                          <Badge tone="violet">
-                                            {order.paymentTerms.length} termin fleksibel
-                                          </Badge>
-                                        ) : null}
+                                        <Badge tone="violet">
+                                          {order.paymentTerms.length} termin
+                                        </Badge>
                                       </div>
                                     </PoTermToggleCell>
                                   </td>
@@ -471,24 +460,8 @@ export function ProcurementTab({
                                       {formatDate(order.mosTargetDate)}
                                     </span>
                                     <span className="block text-xs text-slate-600">
-                                      {order.productionLeadDays} hari produksi • TOP{' '}
-                                      {order.settlementTermDays} hari
+                                      Penanda material
                                     </span>
-                                  </td>
-                                  <td className="px-2 py-2.5 align-top tabular-nums text-slate-700">
-                                    {formatDate(order.milestones.maxApprovalDate)}
-                                  </td>
-                                  <td className="px-2 py-2.5 align-top tabular-nums text-slate-700">
-                                    {formatDate(order.milestones.maxPoDate)}
-                                  </td>
-                                  <td className="px-2 py-2.5 align-top tabular-nums text-slate-700">
-                                    {formatDate(order.milestones.dpDueDate)}
-                                  </td>
-                                  <td className="px-2 py-2.5 align-top tabular-nums text-slate-700">
-                                    {formatDate(order.milestones.giroDate)}
-                                  </td>
-                                  <td className="px-2 py-2.5 align-top tabular-nums text-slate-700">
-                                    {formatDate(order.milestones.settlementDueDate)}
                                   </td>
                                   <td className="px-3 py-2.5 align-top text-right">
                                     <div className="flex flex-col items-end gap-1">
@@ -543,7 +516,7 @@ export function ProcurementTab({
                                 <td className="px-2 py-2 text-right tabular-nums">
                                   {formatCurrency(item.aggregate.totalPoValue)}
                                 </td>
-                                <td className="px-2 py-2 text-right text-slate-600" colSpan={8}>
+                                <td className="px-2 py-2 text-right text-slate-600" colSpan={3}>
                                   Sisa terhadap PB: {formatCurrency(item.aggregate.variance)}
                                 </td>
                               </tr>
@@ -618,7 +591,7 @@ function PoTermDetailRow({ row }: { row: PoTermRow }) {
 
   return (
     <tr className="border-b border-slate-100 bg-violet-50/40 last:border-0">
-      <td colSpan={11} className="px-3 py-2">
+      <td colSpan={6} className="px-3 py-2">
         <div className="ml-5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-700">
           <span className="font-mono text-[11px] text-slate-500">
             Termin {row.index + 1}/{row.count}

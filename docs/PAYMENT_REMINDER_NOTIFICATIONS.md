@@ -1,5 +1,10 @@
 # Pengingat Jatuh Tempo Pembayaran Berulang (2 Mingguan)
 
+> **Diperbarui 2026-12-20:** pengingat kini memindai `PoPaymentTerm`, bukan
+> `CashOutSchedule`; perilaku 14 hari dan penerima KEUANGAN tidak berubah.
+> Lihat
+> [`TERMIN_PEMBAYARAN_SEBAGAI_SUMBER_CASH_OUT.md`](TERMIN_PEMBAYARAN_SEBAGAI_SUMBER_CASH_OUT.md).
+
 Fitur ini mengirim notifikasi in-app kepada divisi **Keuangan** ketika jadwal
 pembayaran PO (DP atau Pelunasan) terlewat **14 hari atau lebih**, lalu
 mengulanginya setiap kelipatan 14 hari. `ADMIN` dapat memantau seluruh

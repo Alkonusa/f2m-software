@@ -1,4 +1,11 @@
-import { FINANCE_BILLING_ROLES, FINANCE_PO_ROLES, type Role } from './roles';
+import {
+  ESTIMATION_ROLES,
+  FINANCE_BILLING_ROLES,
+  FINANCE_PO_ROLES,
+  MASTER_DATA_ROLES,
+  OPERASIONAL_ROLES,
+  type Role,
+} from './roles';
 
 /**
  * Konfigurasi navigasi Sidebar aplikasi.
@@ -14,7 +21,7 @@ export interface NavItem {
 }
 
 export interface NavGroup {
-  id: 'f2m' | 'finance';
+  id: 'f2m' | 'finance' | 'estimation' | 'operasional' | 'master';
   label: string;
   items: NavItem[];
 }
@@ -68,6 +75,42 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         label: 'Semua Tagihan',
         description: 'Daftar tagihan kontrak lintas proyek beserta status bayar dan jatuh tempo.',
         roles: FINANCE_BILLING_ROLES,
+      },
+    ],
+  },
+  {
+    id: 'estimation',
+    label: 'Estimasi',
+    items: [
+      {
+        href: '/estimasi/budget',
+        label: 'Budget Proyek',
+        description: 'Estimasi material dan tarikan per pekerjaan untuk setiap proyek.',
+        roles: ESTIMATION_ROLES,
+      },
+    ],
+  },
+  {
+    id: 'operasional',
+    label: 'Operasional',
+    items: [
+      {
+        href: '/operasional/fpb',
+        label: 'Permintaan Barang',
+        description: 'Form Permintaan Barang (FPB) material utama, bantu, dan non project.',
+        roles: OPERASIONAL_ROLES,
+      },
+    ],
+  },
+  {
+    id: 'master',
+    label: 'Master Data',
+    items: [
+      {
+        href: '/master',
+        label: 'Master Data',
+        description: 'Master proyek, supplier, material (utama/bantu), dan subkon lintas proyek.',
+        roles: MASTER_DATA_ROLES,
       },
     ],
   },

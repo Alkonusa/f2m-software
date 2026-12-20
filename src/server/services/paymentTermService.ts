@@ -3,11 +3,8 @@ import Decimal from 'decimal.js';
 
 import {
   buildReconciledPaymentTerms,
-  distributeCashOut,
   formatDateOnly,
-  rebalanceCashOutRows,
   resolvePaymentTerms,
-  type LeadTimeSettings,
   type PaymentTermCalcInput,
   type ResolvedPaymentTerm,
 } from '../../core/engine';
@@ -23,7 +20,7 @@ import {
   decimalToPercentString,
   pickDefined,
 } from '../serializers';
-import { formatDatabaseDate, milestoneToDatabaseDate, toDatabaseDate } from '../validation/dates';
+import { formatDatabaseDate, toDatabaseDate } from '../validation/dates';
 import {
   paymentTermActionSchema,
   replacePoPaymentTermsSchema,
@@ -33,7 +30,6 @@ import {
 import {
   getClosedPeriodKeys,
   isPeriodClosed,
-  isScheduleLocked,
   LOCKED_PERIOD_MESSAGE,
 } from './periodLock';
 
@@ -153,20 +149,6 @@ export function isPaymentTermLocked(
   );
 }
 
-function resolveLeadTimes(project: {
-  approvalLeadDays: number;
-  poLeadDays: number;
-  dpLeadDays: number;
-  giroLeadDays: number;
-}): LeadTimeSettings {
-  return {
-    approvalLeadDays: project.approvalLeadDays,
-    poLeadDays: project.poLeadDays,
-    dpLeadDays: project.dpLeadDays,
-    giroLeadDays: project.giroLeadDays,
-  };
-}
-
 function normalizeTermState(term: {
   paymentMethod?: PoPaymentMethod | null;
   status?: PoPaymentTermStatus | null;
@@ -220,10 +202,10 @@ function normalizeTermState(term: {
 /**
  * Mengganti seluruh termin pembayaran satu PO (khusus ADMIN/PURCHASING).
  *
+ * - Minimal satu termin wajib ada (PO tanpa termin ditolak).
  * - Nominal direkonsiliasi otomatis agar `SUM(amount) = poValue` (CQ = 0).
  * - Status pembayaran/giro milik termin lama tetap dipertahankan (dikelola KEUANGAN).
  * - Termin LUNAS pada periode tertutup (Snapshot) terkunci: tidak boleh dihapus/diubah.
- * - Bila seluruh termin dihapus, jadwal MOS legacy diregenerasi ulang.
  */
 export async function replacePoPaymentTerms(
   userId: string,
@@ -243,8 +225,6 @@ export async function replacePoPaymentTerms(
     where: { id: purchaseOrderItemId, budgetItem: { projectId } },
     include: {
       paymentTerms: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] },
-      cashOutSchedules: true,
-      budgetItem: { select: { project: true } },
     },
   });
 
@@ -340,21 +320,16 @@ export async function replacePoPaymentTerms(
 
   let resolvedTerms: ResolvedPaymentTerm[];
 
-  if (mergedInputs.length === 0) {
-    // Seluruh termin dihapus: PO kembali memakai jadwal MOS legacy.
-    resolvedTerms = [];
-  } else {
-    try {
-      resolvedTerms = buildReconciledPaymentTerms(
-        po.poValue.toString(),
-        mergedInputs,
-      );
-    } catch (error) {
-      if (error instanceof RangeError) {
-        throw new ValidationError(`Termin pembayaran tidak valid: ${error.message}`);
-      }
-      throw error;
+  try {
+    resolvedTerms = buildReconciledPaymentTerms(
+      po.poValue.toString(),
+      mergedInputs,
+    );
+  } catch (error) {
+    if (error instanceof RangeError) {
+      throw new ValidationError(`Termin pembayaran tidak valid: ${error.message}`);
     }
+    throw error;
   }
 
   // Termin terkunci tidak boleh berubah nominal, label, jadwal, maupun state bayarnya.
@@ -438,72 +413,10 @@ export async function replacePoPaymentTerms(
       }
     }
 
-    // Seluruh termin dihapus → kembalikan ke perilaku jadwal MOS legacy.
-    if (resolvedTerms.length === 0) {
-      const lockedLegacy = po.cashOutSchedules.some((schedule) =>
-        isScheduleLocked(schedule, closedPeriodKeys),
-      );
-
-      if (lockedLegacy) {
-        throw new ConflictError(LOCKED_PERIOD_MESSAGE, { purchaseOrderItemId });
-      }
-
-      await tx.cashOutSchedule.deleteMany({ where: { purchaseOrderItemId } });
-
-      const project = po.budgetItem.project;
-      const distribution = distributeCashOut({
-        poValue: po.poValue.toString(),
-        dpPercentage: po.dpPercentage.toString(),
-        mosTargetDate: formatDatabaseDate(po.mosTargetDate),
-        productionLeadDays: po.productionLeadDays,
-        settlementTermDays: po.settlementTermDays,
-        leadTimes: resolveLeadTimes(project),
-      });
-      const rebalanced = rebalanceCashOutRows(
-        distribution.rows,
-        distribution.split.poValue,
-      );
-      const held = rebalanced.rows.some(
-        (row) => row.periodYear === null || row.periodMonth === null,
-      );
-
-      if (!held && rebalanced.rows.length > 0) {
-        await tx.cashOutSchedule.createMany({
-          data: rebalanced.rows.map((row) => ({
-            purchaseOrderItemId,
-            paymentType: row.paymentType,
-            dueDate: row.dueDate,
-            periodYear: row.periodYear as number,
-            periodMonth: row.periodMonth as number,
-            amount: row.amount.toFixed(2),
-            isPaid: false,
-          })),
-        });
-      }
-
-      await tx.purchaseOrderItem.update({
-        where: { id: purchaseOrderItemId },
-        data: {
-          maxApprovalDate: milestoneToDatabaseDate(distribution.milestones.maxApprovalDate),
-          maxPoDate: milestoneToDatabaseDate(distribution.milestones.maxPoDate),
-          dpDueDate: milestoneToDatabaseDate(distribution.milestones.dpDueDate),
-          giroDate: milestoneToDatabaseDate(distribution.milestones.giroDate),
-          settlementDueDate: milestoneToDatabaseDate(
-            distribution.milestones.settlementDueDate,
-          ),
-        },
-      });
-    }
-
     await logActivity(
       {
         userId,
-        action:
-          po.paymentTerms.length === 0 && resolvedTerms.length > 0
-            ? 'CREATE'
-            : resolvedTerms.length === 0 && po.paymentTerms.length > 0
-              ? 'DELETE'
-              : 'UPDATE',
+        action: po.paymentTerms.length === 0 ? 'CREATE' : 'UPDATE',
         entityName: 'PoPaymentTerm',
         entityId: purchaseOrderItemId,
         oldValue: { purchaseOrderItemId, terms: oldSnapshot },

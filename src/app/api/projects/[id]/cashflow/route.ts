@@ -7,13 +7,11 @@ import {
   reopenPeriod,
   saveMonthlyProgressPlans,
   saveMonthlyProgressRealizations,
-  setCashOutSchedulePaid,
 } from '@/server/services';
 import type {
   CreateSnapshotInput,
   ReopenPeriodInput,
   SaveProgressPlansInput,
-  SetCashOutPaidInput,
 } from '@/server/validation';
 
 /** GET /api/projects/[id]/cashflow — matriks arus kas + daftar snapshot periode. */
@@ -41,13 +39,12 @@ export async function GET(
 type CashFlowAction =
   | { action: 'save-progress'; payload: SaveProgressPlansInput }
   | { action: 'save-realization-progress'; payload: SaveProgressPlansInput }
-  | { action: 'set-paid'; scheduleId: string; payload: SetCashOutPaidInput }
   | { action: 'create-snapshot'; payload: CreateSnapshotInput }
   | { action: 'reopen-period'; payload: ReopenPeriodInput };
 
 /**
  * POST /api/projects/[id]/cashflow — aksi tulis pada modul arus kas:
- * simpan progres rencana, verifikasi pembayaran, atau tutup periode (snapshot).
+ * simpan progres rencana/realisasi atau tutup periode (snapshot).
  */
 export async function POST(
   request: Request,
@@ -74,16 +71,6 @@ export async function POST(
       const result = await saveMonthlyProgressRealizations(user.id, id, body.payload);
 
       return Response.json({ progress: result });
-    }
-
-    if (body.action === 'set-paid') {
-      if (!body.scheduleId) {
-        throw new ValidationError('ID jadwal pembayaran wajib diisi.');
-      }
-
-      const schedule = await setCashOutSchedulePaid(user.id, body.scheduleId, body.payload);
-
-      return Response.json({ schedule });
     }
 
     if (body.action === 'create-snapshot') {

@@ -22,18 +22,16 @@ export type FinancePoStatus = (typeof FINANCE_PO_STATUSES)[number];
 /** Ambang "jatuh tempo dekat": tagihan dengan sisa hari ≤ 14 ditandai. */
 export const FINANCE_PO_DUE_SOON_DAYS = 14;
 
-export type FinancePoPaymentType = 'DP' | 'PELUNASAN';
 export type FinancePoPaymentMethod = 'TRANSFER' | 'GIRO' | 'CASH';
 export type FinancePoTermStatus = 'BELUM_BAYAR' | 'GIRO_BEREDAR' | 'LUNAS';
 
 export interface FinancePoScheduleInput {
-  paymentType: FinancePoPaymentType;
   amount: Decimal.Value;
   isPaid: boolean;
   /** Tanggal efektif/jatuh tempo `YYYY-MM-DD` atau `null`. */
   dueDate: string | null;
-  /** Label termin (mis. "DP", "Pelunasan Produksi") bila sumbernya `PoPaymentTerm`. */
-  label?: string | null;
+  /** Label termin (mis. "DP", "Pelunasan Produksi", "CBD"). */
+  label: string;
   paymentMethod?: FinancePoPaymentMethod | null;
   termStatus?: FinancePoTermStatus | null;
 }
@@ -49,7 +47,6 @@ export interface FinancePoSummary {
   paidAmount: string;
   remainingAmount: string;
   nextDueDate: string | null;
-  nextDuePaymentType: FinancePoPaymentType | null;
   nextDueLabel: string | null;
   daysUntilDue: number | null;
   dueSoonOrOverdueAmount: string;
@@ -134,11 +131,7 @@ export function summarizeFinancePo(
     paidAmount: toMoney(paidAmount),
     remainingAmount: toMoney(remainingAmount),
     nextDueDate: next?.dueDate ?? null,
-    nextDuePaymentType: next?.paymentType ?? null,
-    nextDueLabel:
-      next === null
-        ? null
-        : (next.label ?? (next.paymentType === 'DP' ? 'DP' : 'Pelunasan')),
+    nextDueLabel: next?.label ?? null,
     daysUntilDue,
     dueSoonOrOverdueAmount: toMoney(dueSoonOrOverdueAmount),
     giroOutstandingAmount: toMoney(giroOutstandingAmount),

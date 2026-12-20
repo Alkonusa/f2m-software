@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
 
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -10,8 +10,8 @@ import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
 import { apiRequest, errorMessage, fieldErrorMessage } from "@/lib/api";
 import type { ProcurementBudgetItemDTO } from "@/lib/dto";
-import { formatDate } from "@/lib/format";
 import { PoPaymentTermsEditor } from "./po-payment-terms-editor";
+import { SupplierPickerModal } from "./supplier-picker-modal";
 import { sanitizeDecimalInput } from "@/lib/decimal-input";
 
 type PurchaseOrderRow = ProcurementBudgetItemDTO["purchaseOrders"][number];
@@ -51,21 +51,18 @@ export function PurchaseOrderDialog({
   const [dpPercentage, setDpPercentage] = useState(
     purchaseOrder ? String(Number(purchaseOrder.dpPercentage)) : "20",
   );
-  const [settlementTermDays, setSettlementTermDays] = useState(
-    String(purchaseOrder?.settlementTermDays ?? 30),
-  );
-  const [productionLeadDays, setProductionLeadDays] = useState(
-    String(purchaseOrder?.productionLeadDays ?? 14),
-  );
   const [mosTargetDate, setMosTargetDate] = useState(
     purchaseOrder?.mosTargetDate ?? "",
   );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [supplierPickerOpen, setSupplierPickerOpen] = useState(false);
+  const supplierTriggerId = useId();
 
   // Sinkronkan ulang state setiap kali modal dibuka atau item PO berubah
   useEffect(() => {
     if (!open) return;
+    setSupplierPickerOpen(false);
     setPoNumber(purchaseOrder?.poNumber ?? "");
     setIsForecast(purchaseOrder?.isForecast ?? true);
     setBrand(purchaseOrder?.brand ?? "");
@@ -74,8 +71,6 @@ export function PurchaseOrderDialog({
     setDpPercentage(
       purchaseOrder ? String(Number(purchaseOrder.dpPercentage)) : "20",
     );
-    setSettlementTermDays(String(purchaseOrder?.settlementTermDays ?? 30));
-    setProductionLeadDays(String(purchaseOrder?.productionLeadDays ?? 14));
     setMosTargetDate(purchaseOrder?.mosTargetDate ?? "");
     setError(null);
     setLoading(false);
@@ -95,10 +90,6 @@ export function PurchaseOrderDialog({
 
     const cleanPoValue = sanitizeDecimalInput(poValue);
     const cleanDp = sanitizeDecimalInput(dpPercentage) || "0";
-    const cleanSettlement =
-      settlementTermDays.trim() === "" ? 0 : Number(settlementTermDays);
-    const cleanLeadDays =
-      productionLeadDays.trim() === "" ? 0 : Number(productionLeadDays);
 
     if (canEditDetails) {
       if (!isForecast && poNumber.trim() === "") {
@@ -123,14 +114,6 @@ export function PurchaseOrderDialog({
         fail(new Error("Persentase DP harus di antara 0 sampai 100."));
         return;
       }
-      if (Number.isNaN(cleanSettlement) || cleanSettlement < 0) {
-        fail(new Error("Termin pelunasan (hari) tidak valid."));
-        return;
-      }
-      if (Number.isNaN(cleanLeadDays) || cleanLeadDays < 0) {
-        fail(new Error("Lead-time produksi (hari) tidak valid."));
-        return;
-      }
     }
 
     setLoading(true);
@@ -145,8 +128,6 @@ export function PurchaseOrderDialog({
         supplierName.trim() === "" ? null : supplierName.trim();
       payload.poValue = cleanPoValue;
       payload.dpPercentage = cleanDp;
-      payload.settlementTermDays = Math.trunc(cleanSettlement);
-      payload.productionLeadDays = Math.trunc(cleanLeadDays);
     }
 
     if (canEditMos) {
@@ -172,10 +153,10 @@ export function PurchaseOrderDialog({
 
       onSaved?.(
         detailsOnly
-          ? "Target MOS berhasil diperbarui. Milestone dan jadwal pembayaran telah dihitung ulang."
+          ? "Target MOS berhasil diperbarui."
           : purchaseOrder
             ? "Item PO berhasil diperbarui."
-            : "Item PO berhasil ditambahkan.",
+            : "Item PO berhasil ditambahkan. Lengkapi termin pembayaran pada dialog Ubah PO.",
       );
       onClose();
       router.refresh();
@@ -192,16 +173,26 @@ export function PurchaseOrderDialog({
       : "Ubah Item PO"
     : "Tambah Item PO";
 
+  // Saat pemilih supplier terbuka di atas modal PO, Escape/closing hanya
+  // menutup pemilih supplier saja.
+  const handleModalClose = () => {
+    if (supplierPickerOpen) return;
+    onClose();
+  };
+
+  const hasSupplier = supplierName.trim() !== "";
+
   return (
+    <>
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={handleModalClose}
       size="lg"
       title={title}
       description={
         detailsOnly
           ? "Role PIC/PM Proyek hanya diizinkan mengubah tanggal target MOS."
-          : "Milestone dan jadwal cash out dihitung otomatis saat target MOS disimpan. Setelah PO tersimpan, termin pembayaran fleksibel dapat diatur pada bagian Termin Pembayaran."
+          : "Target MOS hanya penanda material. Tanggal bayar DP, pelunasan, CBD, atau termin lain diatur Purchasing pada bagian Termin Pembayaran setelah PO tersimpan."
       }
     >
       <form onSubmit={submit} className="space-y-4">
@@ -262,12 +253,33 @@ export function PurchaseOrderDialog({
             </Field>
             <Field
               label="Supplier"
+              htmlFor={supplierTriggerId}
               error={fieldErrorMessage(error, "supplierName")}
             >
-              <Input
-                value={supplierName}
-                onChange={(event) => setSupplierName(event.target.value)}
-              />
+              <button
+                id={supplierTriggerId}
+                type="button"
+                onClick={() => setSupplierPickerOpen(true)}
+                aria-haspopup="dialog"
+                aria-expanded={supplierPickerOpen}
+                aria-label={`Supplier: ${
+                  hasSupplier ? supplierName.trim() : "belum ada supplier"
+                }, ${hasSupplier ? "Edit" : "Tambah"}`}
+                className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-left text-sm shadow-sm outline-none transition hover:border-slate-400 focus-visible:border-indigo-500 focus-visible:ring-2 focus-visible:ring-indigo-200"
+              >
+                <span
+                  className={
+                    hasSupplier
+                      ? "min-w-0 truncate text-slate-900"
+                      : "text-slate-400"
+                  }
+                >
+                  {hasSupplier ? supplierName.trim() : "Belum ada supplier"}
+                </span>
+                <span className="shrink-0 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-semibold text-indigo-700">
+                  {hasSupplier ? "Edit" : "Tambah"}
+                </span>
+              </button>
             </Field>
             <Field
               label="Nilai PO (Rp)"
@@ -292,75 +304,25 @@ export function PurchaseOrderDialog({
                 inputMode="decimal"
               />
             </Field>
-            <Field
-              label="Termin Pelunasan (hari)"
-              error={fieldErrorMessage(error, "settlementTermDays")}
-            >
-              <Input
-                type="number"
-                min={0}
-                max={365}
-                value={settlementTermDays}
-                onChange={(event) => setSettlementTermDays(event.target.value)}
-              />
-            </Field>
-            <Field
-              label="Lead-Time Produksi (hari)"
-              error={fieldErrorMessage(error, "productionLeadDays")}
-            >
-              <Input
-                type="number"
-                min={0}
-                max={365}
-                value={productionLeadDays}
-                onChange={(event) => setProductionLeadDays(event.target.value)}
-              />
-            </Field>
           </div>
         ) : null}
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field
-            label="Target MOS (tanggal material siap)"
-            hint={
-              canEditMos
-                ? "Menentukan 5 milestone backward scheduling."
-                : "Hanya role PIC/PM Proyek atau ADMIN yang dapat mengubah tanggal ini."
-            }
-            error={fieldErrorMessage(error, "mosTargetDate")}
-          >
-            <Input
-              type="date"
-              value={mosTargetDate}
-              onChange={(event) => setMosTargetDate(event.target.value)}
-              disabled={!canEditMos}
-            />
-          </Field>
-          {purchaseOrder ? (
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-700">
-              <p className="font-semibold text-slate-700">Milestone saat ini</p>
-              <p className="mt-1 grid grid-cols-2 gap-x-2 gap-y-0.5">
-                <span>
-                  Approval:{" "}
-                  {formatDate(purchaseOrder.milestones.maxApprovalDate)}
-                </span>
-                <span>
-                  PO: {formatDate(purchaseOrder.milestones.maxPoDate)}
-                </span>
-                <span>
-                  DP: {formatDate(purchaseOrder.milestones.dpDueDate)}
-                </span>
-                <span>
-                  Giro: {formatDate(purchaseOrder.milestones.giroDate)}
-                </span>
-                <span className="col-span-2">
-                  Pelunasan:{" "}
-                  {formatDate(purchaseOrder.milestones.settlementDueDate)}
-                </span>
-              </p>
-            </div>
-          ) : null}
-        </div>
+        <Field
+          label="Target MOS (tanggal material siap)"
+          hint={
+            canEditMos
+              ? "Penanda target material tiba. Tidak lagi mengatur jadwal pembayaran."
+              : "Hanya role PIC/PM Proyek atau ADMIN yang dapat mengubah tanggal ini."
+          }
+          error={fieldErrorMessage(error, "mosTargetDate")}
+        >
+          <Input
+            type="date"
+            value={mosTargetDate}
+            onChange={(event) => setMosTargetDate(event.target.value)}
+            disabled={!canEditMos}
+          />
+        </Field>
 
         {purchaseOrder && canEditDetails ? (
           <PoPaymentTermsEditor
@@ -392,5 +354,15 @@ export function PurchaseOrderDialog({
         </div>
       </form>
     </Modal>
+    {canEditDetails ? (
+      <SupplierPickerModal
+        open={open && supplierPickerOpen}
+        currentSupplierName={supplierName}
+        onSelect={(name) => setSupplierName(name)}
+        onClear={() => setSupplierName("")}
+        onClose={() => setSupplierPickerOpen(false)}
+      />
+    ) : null}
+    </>
   );
 }

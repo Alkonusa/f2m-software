@@ -12,11 +12,12 @@ function makeRealizationCashFlow() {
   flow.contracts[0].months[0].realizedCashIn = '1000000.00';
   flow.items[0].periods = [
     {
-      scheduleId: 'term-1',
-      paymentType: 'DP',
       termId: 'term-1',
       label: 'DP',
+      paymentMethod: 'TRANSFER',
       termStatus: 'LUNAS',
+      giroNumber: null,
+      giroDueDate: null,
       dueDate: '2026-01-31',
       periodYear: 2026,
       periodMonth: 1,
@@ -27,47 +28,18 @@ function makeRealizationCashFlow() {
       isClosedPeriod: false,
     },
     {
-      scheduleId: 'term-2',
-      paymentType: 'PELUNASAN',
       termId: 'term-2',
       label: 'Pelunasan',
+      paymentMethod: 'TRANSFER',
       termStatus: 'BELUM_BAYAR',
+      giroNumber: null,
+      giroDueDate: null,
       dueDate: '2026-02-20',
       periodYear: 2026,
       periodMonth: 2,
       amount: '900000.00',
       // Status termin harus menang atas isPaid yang menyesatkan.
       isPaid: true,
-      paidAt: null,
-      isLocked: false,
-      isClosedPeriod: false,
-    },
-    {
-      scheduleId: 'legacy-paid',
-      paymentType: 'PELUNASAN',
-      termId: null,
-      label: null,
-      termStatus: null,
-      dueDate: '2026-03-10',
-      periodYear: 2026,
-      periodMonth: 3,
-      amount: '100000.00',
-      isPaid: true,
-      paidAt: '2026-03-10T00:00:00.000Z',
-      isLocked: false,
-      isClosedPeriod: false,
-    },
-    {
-      scheduleId: 'legacy-unpaid',
-      paymentType: 'DP',
-      termId: null,
-      label: null,
-      termStatus: null,
-      dueDate: '2026-03-20',
-      periodYear: 2026,
-      periodMonth: 3,
-      amount: '50000.00',
-      isPaid: false,
       paidAt: null,
       isLocked: false,
       isClosedPeriod: false,
@@ -86,7 +58,7 @@ function money(value: string): string {
 }
 
 describe('RealizationMatrix', () => {
-  it('menampilkan Cash In realisasi, Cash Out LUNAS/legacy lunas, dan nett per periode', () => {
+  it('menampilkan Cash In realisasi, Cash Out LUNAS, dan nett per periode', () => {
     render(<RealizationMatrix cashFlow={makeRealizationCashFlow()} />);
 
     expect(
@@ -106,16 +78,13 @@ describe('RealizationMatrix', () => {
       .getByText('Total Cash Out Realisasi')
       .closest('tr') as HTMLElement | null;
     expect(normalizedText(cashOutRow)).toContain(money('400000.00'));
-    expect(normalizedText(cashOutRow)).toContain(money('100000.00'));
-    // BELUM_BAYAR dan jadwal legacy belum lunas tidak boleh masuk realisasi.
+    // Termin BELUM_BAYAR tidak boleh masuk realisasi.
     expect(normalizedText(cashOutRow)).not.toContain(money('900000.00'));
-    expect(normalizedText(cashOutRow)).not.toContain(money('50000.00'));
 
     const nettRow = screen
       .getByText('Nett Cash Flow (Realisasi)')
       .closest('tr') as HTMLElement | null;
     expect(normalizedText(nettRow)).toContain(money('600000.00'));
-    expect(normalizedText(nettRow)).toContain(money('-100000.00'));
   });
 
   it('menampilkan pesan kosong bila belum ada Cash Out realisasi', () => {

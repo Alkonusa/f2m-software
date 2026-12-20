@@ -45,7 +45,6 @@ export interface FinancePoRowDTO {
   remainingAmount: string;
   giroOutstandingAmount: string;
   nextDueDate: string | null;
-  nextDuePaymentType: 'DP' | 'PELUNASAN' | null;
   nextDueLabel: string | null;
   daysUntilDue: number | null;
   dueSoonOrOverdueAmount: string;
@@ -55,9 +54,7 @@ export interface FinancePoRowDTO {
 
 export interface FinancePoTermRowDTO {
   id: string;
-  termId: string | null;
-  scheduleId: string | null;
-  source: 'TERM' | 'SCHEDULE';
+  termId: string;
   projectId: string;
   projectCode: string;
   projectName: string;
@@ -210,17 +207,6 @@ async function collectFinancePoDataset(
             project: { select: { id: true, code: true, name: true, status: true } },
           },
         },
-        cashOutSchedules: {
-          select: {
-            id: true,
-            paymentType: true,
-            amount: true,
-            isPaid: true,
-            dueDate: true,
-            periodYear: true,
-            periodMonth: true,
-          },
-        },
         paymentTerms: {
           orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
         },
@@ -307,12 +293,6 @@ async function collectFinancePoDataset(
         giroDueDate: formatDatabaseDate(term.giroDueDate),
         paidDate: formatDatabaseDate(term.paidDate),
       })),
-      cashOutSchedules: order.cashOutSchedules,
-      dpDueDate: formatDatabaseDate(order.dpDueDate),
-      settlementDueDate: formatDatabaseDate(order.settlementDueDate),
-      fallbackDate:
-        formatDatabaseDate(order.settlementDueDate) ??
-        formatDatabaseDate(order.mosTargetDate),
     });
 
     const termRows: FinancePoTermRowDTO[] = view.rows.map((row, index) => {
@@ -329,10 +309,8 @@ async function collectFinancePoDataset(
           (effectiveDate !== null && isPeriodClosed(...periodFromIso(effectiveDate), closedKeys)));
 
       return {
-        id: `${order.id}:${row.termId ?? row.scheduleId ?? `row-${index}`}`,
-        termId: row.termId,
-        scheduleId: row.scheduleId,
-        source: row.source,
+        id: `${order.id}:${row.termId ?? `row-${index}`}`,
+        termId: row.termId ?? "",
         projectId: project.id,
         projectCode: project.code,
         projectName: project.name,
@@ -365,7 +343,6 @@ async function collectFinancePoDataset(
         poValue: order.poValue,
         isForecast: order.isForecast,
         schedules: view.rows.map((row) => ({
-          paymentType: row.paymentType ?? 'PELUNASAN',
           amount: row.amount.toString(),
           isPaid: row.isPaid,
           dueDate: row.effectiveDate === null ? null : formatDateOnly(row.effectiveDate),
@@ -417,7 +394,6 @@ async function collectFinancePoDataset(
         remainingAmount: summary.remainingAmount,
         giroOutstandingAmount: summary.giroOutstandingAmount,
         nextDueDate: summary.nextDueDate,
-        nextDuePaymentType: summary.nextDuePaymentType,
         nextDueLabel: summary.nextDueLabel,
         daysUntilDue: summary.daysUntilDue,
         dueSoonOrOverdueAmount: summary.dueSoonOrOverdueAmount,

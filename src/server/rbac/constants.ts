@@ -7,13 +7,19 @@ export const AUDIT_ENTITIES = [
   'MaterialBudgetItem',
   'PurchaseOrderItem',
   'PoPaymentTerm',
-  'CashOutSchedule',
   'MonthlyProgressPlan',
   'MonthlyProgressRealization',
   'ContractBilling',
   'PeriodSnapshot',
   'PeriodReopen',
   'ProjectMember',
+  'Supplier',
+  'MaterialMaster',
+  'Subcontractor',
+  'EstimationBudgetHeader',
+  'EstimationBudgetItem',
+  'MaterialRequest',
+  'MaterialRequestItem',
   'User',
 ] as const;
 
@@ -37,10 +43,6 @@ export const ENTITY_FIELDS: Readonly<Record<AuditEntity, readonly string[]>> = O
     'cashFlowStartMonth',
     'cashFlowEndYear',
     'cashFlowEndMonth',
-    'approvalLeadDays',
-    'poLeadDays',
-    'dpLeadDays',
-    'giroLeadDays',
   ],
   Contract: [
     'type',
@@ -73,11 +75,8 @@ export const ENTITY_FIELDS: Readonly<Record<AuditEntity, readonly string[]>> = O
     'supplierName',
     'poValue',
     'dpPercentage',
-    'settlementTermDays',
-    'productionLeadDays',
     'mosTargetDate',
   ],
-  CashOutSchedule: ['isPaid'],
   PoPaymentTerm: [
     'label',
     'sortOrder',
@@ -108,6 +107,62 @@ export const ENTITY_FIELDS: Readonly<Record<AuditEntity, readonly string[]>> = O
   PeriodSnapshot: ['snapshotName', 'periodYear', 'periodMonth'],
   PeriodReopen: [],
   ProjectMember: ['userId', 'projectRole'],
+  Supplier: [
+    'code',
+    'name',
+    'category',
+    'contactPerson',
+    'phone',
+    'email',
+    'address',
+    'city',
+    'npwp',
+    'bankName',
+    'bankAccountNumber',
+    'bankAccountName',
+    'defaultPaymentTermDays',
+    'isActive',
+    'notes',
+  ],
+  MaterialMaster: ['code', 'name', 'category', 'unit'],
+  EstimationBudgetHeader: ['namaPekerjaan'],
+  EstimationBudgetItem: [
+    'materialMasterId',
+    'specification',
+    'deskripsiTarikan',
+    'qty',
+    'uom',
+    'hargaSatuan',
+  ],
+  MaterialRequest: ['type', 'notes', 'rejectedReason'],
+  MaterialRequestItem: [
+    'estimationBudgetItemId',
+    'materialMasterId',
+    'materialName',
+    'specification',
+    'deskripsiTarikan',
+    'uom',
+    'qtyRequested',
+    'estimatedUnitPrice',
+  ],
+  Subcontractor: [
+    'code',
+    'name',
+    'workScope',
+    'contactPerson',
+    'phone',
+    'email',
+    'address',
+    'city',
+    'npwp',
+    'nib',
+    'bankName',
+    'bankAccountNumber',
+    'bankAccountName',
+    'defaultPaymentTermDays',
+    'isActive',
+    'notes',
+  ],
   User: ['username', 'email', 'name', 'role', 'isActive', 'passwordHash'],
 });
 
@@ -116,10 +171,8 @@ export const ENTITY_FIELDS: Readonly<Record<AuditEntity, readonly string[]>> = O
  *
  * Daftar ini berlaku GLOBAL lintas entity dan diperiksa sebelum policy role,
  * jadi jangan masukkan field yang sah untuk entity lain. Contohnya `amount`
- * (sah untuk `PoPaymentTerm`) dan `dueDate` (sah untuk `ContractBilling`):
- * penolakan untuk `CashOutSchedule` tetap terjadi karena `ENTITY_FIELDS`
- * entity tersebut hanya mengizinkan `isPaid`. Test invarian di
- * `permissions.test.ts` menjaga aturan ini.
+ * (sah untuk `PoPaymentTerm`) dan `dueDate` (sah untuk `ContractBilling`).
+ * Test invarian di `permissions.test.ts` menjaga aturan ini.
  */
 export const SYSTEM_MANAGED_FIELDS: readonly string[] = Object.freeze([
   'id',
@@ -131,15 +184,6 @@ export const SYSTEM_MANAGED_FIELDS: readonly string[] = Object.freeze([
   'purchaseOrderItemId',
   'createdById',
   'payloadJson',
-  'paidAt',
-  'paymentType',
-  'periodYear_schedule',
-  'maxApprovalDate',
-  'maxPoDate',
-  'dpDueDate',
-  'giroDate',
-  'settlementDueDate',
-  'productionStartDate',
 ]);
 
 type EntityPolicy = 'all' | readonly string[];
@@ -193,8 +237,6 @@ export const ROLE_FIELD_POLICIES: Readonly<Record<SystemRole, Readonly<Record<st
         'supplierName',
         'poValue',
         'dpPercentage',
-        'settlementTermDays',
-        'productionLeadDays',
       ],
       PoPaymentTerm: [
         'label',
@@ -221,7 +263,6 @@ export const ROLE_FIELD_POLICIES: Readonly<Record<SystemRole, Readonly<Record<st
         'status',
         'notes',
       ],
-      CashOutSchedule: ['isPaid'],
       PoPaymentTerm: [
         'status',
         'paymentMethod',
@@ -260,7 +301,6 @@ export const ROLE_ACTION_POLICIES: Readonly<
     MonthlyProgressPlan: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
     MonthlyProgressRealization: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
     ContractBilling: typeSafeActions('CREATE', 'UPDATE'),
-    CashOutSchedule: typeSafeActions('UPDATE'),
     PoPaymentTerm: typeSafeActions('UPDATE'),
     // Snapshot periode bersifat immutable: tidak ada edit/hapus untuk role mana pun.
     PeriodSnapshot: typeSafeActions('CREATE'),

@@ -39,11 +39,6 @@ enum ContractType {
   ADDENDUM
 }
 
-enum PaymentType {
-  DP
-  PELUNASAN
-}
-
 enum ActivityAction {
   CREATE
   UPDATE
@@ -77,6 +72,20 @@ enum ContractBillingStatus {
   LUNAS
 }
 
+/// Jenis mitra pada master supplier.
+enum SupplierCategory {
+  MATERIAL
+  JASA
+  ALAT
+  LAINNYA
+}
+
+/// Kategori material: material utama atau material bantu.
+enum MaterialCategory {
+  UTAMA
+  BANTU
+}
+
 // ---------------------------------------------------------------------------
 // Identitas & Akses
 // ---------------------------------------------------------------------------
@@ -98,6 +107,10 @@ model User {
   periodReopens PeriodReopen[]   @relation("PeriodReopenBy")
   notifications Notification[]
 
+  materialRequests         MaterialRequest[] @relation("MaterialRequestRequester")
+  approvedMaterialRequests MaterialRequest[] @relation("MaterialRequestApprover")
+  rejectedMaterialRequests MaterialRequest[] @relation("MaterialRequestRejecter")
+
   @@map("users")
 }
 
@@ -114,22 +127,18 @@ model Project {
   cashFlowEndYear    Int
   cashFlowEndMonth   Int
 
-  // Konfigurasi lead-time proyek (hari kalender)
-  approvalLeadDays Int @default(20)
-  poLeadDays       Int @default(18)
-  dpLeadDays       Int @default(15)
-  giroLeadDays     Int @default(2)
-
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  contracts     Contract[]
-  divisions     Division[]
-  budgetItems   MaterialBudgetItem[]
-  members       ProjectMember[]
-  snapshots     PeriodSnapshot[]
-  periodReopens PeriodReopen[]
-  notifications Notification[]
+  contracts               Contract[]
+  divisions               Division[]
+  budgetItems             MaterialBudgetItem[]
+  estimationBudgetHeaders EstimationBudgetHeader[]
+  materialRequests        MaterialRequest[]
+  members                 ProjectMember[]
+  snapshots               PeriodSnapshot[]
+  periodReopens           PeriodReopen[]
+  notifications           Notification[]
 
   @@index([status])
   @@map("projects")
@@ -175,13 +184,13 @@ model Contract {
   billingTopDays        Int           @default(30)
   retentionPeriodMonths Int?
 
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  project       Project               @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  progressPlans MonthlyProgressPlan[]
+  project              Project                      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  progressPlans        MonthlyProgressPlan[]
   progressRealizations MonthlyProgressRealization[]
-  billings      ContractBilling[]
+  billings             ContractBilling[]
 
   @@unique([projectId, type, name])
   @@index([projectId])
@@ -231,19 +240,19 @@ model MonthlyProgressRealization {
 /// Dokumen tagihan (invoice/BAPP) per kontrak. Nominal netto mendukung
 /// tagihan parsial; `dueDate` dihitung dari TOP kontrak bila kosong.
 model ContractBilling {
-  id            String                @id @default(cuid())
-  contractId    String
-  periodYear    Int
-  periodMonth   Int
-  invoiceNumber String
-  submittedDate DateTime              @db.Date
-  dueDate       DateTime              @db.Date
-  paidDate      DateTime?             @db.Date
-  amountNetto   Decimal               @db.Decimal(18, 2)
+  id                String                @id @default(cuid())
+  contractId        String
+  periodYear        Int
+  periodMonth       Int
+  invoiceNumber     String
+  submittedDate     DateTime              @db.Date
+  dueDate           DateTime              @db.Date
+  paidDate          DateTime?             @db.Date
+  amountNetto       Decimal               @db.Decimal(18, 2)
   /// Persentase progres yang ditagih pada invoice ini (0–100).
-  billedProgressPct Decimal?          @db.Decimal(7, 4)
-  status        ContractBillingStatus @default(DIAJUKAN)
-  notes         String?
+  billedProgressPct Decimal?              @db.Decimal(7, 4)
+  status            ContractBillingStatus @default(DIAJUKAN)
+  notes             String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -310,28 +319,18 @@ model PurchaseOrderItem {
   brand        String?
   supplierName String?
 
-  poValue            Decimal @db.Decimal(18, 2)
-  dpPercentage       Decimal @default(20) @db.Decimal(5, 2)
-  settlementTermDays Int     @default(30)
-  productionLeadDays Int     @default(0)
+  poValue      Decimal @db.Decimal(18, 2)
+  dpPercentage Decimal @default(20) @db.Decimal(5, 2)
 
-  // Target material tiba di lokasi
+  /// Penanda target material tiba di lokasi. Tidak lagi menggerakkan jadwal bayar.
   mosTargetDate DateTime? @db.Date
-
-  // Computed/cached milestone (dihitung scheduler)
-  maxApprovalDate   DateTime? @db.Date
-  maxPoDate         DateTime? @db.Date
-  dpDueDate         DateTime? @db.Date
-  giroDate          DateTime? @db.Date
-  settlementDueDate DateTime? @db.Date
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  budgetItem       MaterialBudgetItem @relation(fields: [budgetItemId], references: [id], onDelete: Cascade)
-  cashOutSchedules CashOutSchedule[]
-  paymentTerms     PoPaymentTerm[]
-  notifications    Notification[]
+  budgetItem    MaterialBudgetItem @relation(fields: [budgetItemId], references: [id], onDelete: Cascade)
+  paymentTerms  PoPaymentTerm[]
+  notifications Notification[]
 
   @@index([budgetItemId])
   @@index([poNumber])
@@ -339,8 +338,8 @@ model PurchaseOrderItem {
   @@map("purchase_order_items")
 }
 
-/// Termin pembayaran PO yang fleksibel (1..n baris sesuai kesepakatan supplier).
-/// Aditif: PO lama tanpa termin tetap memakai `CashOutSchedule` hasil jadwal MOS.
+/// Termin pembayaran PO: satu-satunya sumber Cash Out (minimal 1 per PO).
+/// `plannedDate` diisi Purchasing; status/`paidDate`/giro dikelola KEUANGAN.
 model PoPaymentTerm {
   id                  String              @id @default(cuid())
   purchaseOrderItemId String
@@ -367,6 +366,7 @@ model PoPaymentTerm {
   updatedAt DateTime @updatedAt
 
   purchaseOrderItem PurchaseOrderItem @relation(fields: [purchaseOrderItemId], references: [id], onDelete: Cascade)
+  notifications     Notification[]
 
   @@index([purchaseOrderItemId, sortOrder])
   @@index([status])
@@ -376,61 +376,39 @@ model PoPaymentTerm {
 }
 
 // ---------------------------------------------------------------------------
-// Cash Out (Vendor)
-// ---------------------------------------------------------------------------
-
-model CashOutSchedule {
-  id                  String      @id @default(cuid())
-  purchaseOrderItemId String
-  paymentType         PaymentType
-  dueDate             DateTime?   @db.Date
-  periodYear          Int
-  periodMonth         Int
-  amount              Decimal     @db.Decimal(18, 2)
-  isPaid              Boolean     @default(false)
-  paidAt              DateTime?
-  createdAt           DateTime    @default(now())
-  updatedAt           DateTime    @updatedAt
-
-  purchaseOrderItem PurchaseOrderItem @relation(fields: [purchaseOrderItemId], references: [id], onDelete: Cascade)
-
-  @@unique([purchaseOrderItemId, paymentType])
-  @@index([periodYear, periodMonth])
-  @@map("cash_out_schedules")
-}
-
-// ---------------------------------------------------------------------------
 // Notifikasi Pengingat Jatuh Tempo (Kelipatan 2 Minggu)
 // ---------------------------------------------------------------------------
 
-// Dua jenis pengingat: (1) jadwal PO lewat jatuh tempo untuk KEUANGAN, dengan
-// unique `[userId, purchaseOrderId, installmentType, overdueCycle]` per siklus
-// 14 hari; (2) tagihan kontrak lewat jatuh tempo H+2 untuk PIC Proyek, dengan
-// unique `[userId, contractBillingId, billingCycle]`. Kolom nullable membuat
-// kedua unique constraint saling lepas (NULL dianggap berbeda oleh PostgreSQL),
+// Dua jenis pengingat: (1) termin PO lewat jatuh tempo untuk KEUANGAN, dengan
+// unique `[userId, paymentTermId, overdueCycle]` per siklus 14 hari; (2) tagihan
+// kontrak lewat jatuh tempo H+2 untuk PIC Proyek, dengan unique
+// `[userId, contractBillingId, billingCycle]`. Kolom nullable membuat kedua
+// unique constraint saling lepas (NULL dianggap berbeda oleh PostgreSQL),
 // sehingga cron berulang tidak pernah membuat duplikat.
 model Notification {
-  id                String      @id @default(cuid())
+  id                String   @id @default(cuid())
   userId            String
   projectId         String
   purchaseOrderId   String?
-  installmentType   PaymentType?
-  overdueCycle      Int         @default(0)
+  paymentTermId     String?
+  installmentType   String?
+  overdueCycle      Int      @default(0)
   contractBillingId String?
   billingCycle      Int?
   title             String
   message           String
-  dueDate           DateTime    @db.Date
-  amount            Decimal     @db.Decimal(18, 2)
-  isRead            Boolean     @default(false)
-  createdAt         DateTime    @default(now())
+  dueDate           DateTime @db.Date
+  amount            Decimal  @db.Decimal(18, 2)
+  isRead            Boolean  @default(false)
+  createdAt         DateTime @default(now())
 
-  user              User              @relation(fields: [userId], references: [id], onDelete: Cascade)
-  project           Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user              User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project           Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
   purchaseOrderItem PurchaseOrderItem? @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  paymentTerm       PoPaymentTerm?     @relation(fields: [paymentTermId], references: [id], onDelete: Cascade)
   contractBilling   ContractBilling?   @relation(fields: [contractBillingId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, purchaseOrderId, installmentType, overdueCycle])
+  @@unique([userId, paymentTermId, overdueCycle])
   @@unique([userId, contractBillingId, billingCycle])
   @@index([userId, isRead])
   @@index([projectId])
@@ -495,4 +473,221 @@ model ActivityLog {
   @@index([userId])
   @@index([createdAt])
   @@map("activity_logs")
+}
+
+// ---------------------------------------------------------------------------
+// Master Data Global (Supplier, Material, Subkon)
+// ---------------------------------------------------------------------------
+
+/// Master supplier lintas proyek. `code` diisi otomatis (SUP-0001) bila kosong.
+model Supplier {
+  id                     String           @id @default(cuid())
+  code                   String           @unique
+  name                   String           @unique
+  category               SupplierCategory @default(MATERIAL)
+  contactPerson          String?
+  phone                  String?
+  email                  String?
+  address                String?
+  city                   String?
+  npwp                   String?
+  bankName               String?
+  bankAccountNumber      String?
+  bankAccountName        String?
+  defaultPaymentTermDays Int              @default(30)
+  isActive               Boolean          @default(true)
+  notes                  String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive, name])
+  @@index([category])
+  @@map("suppliers")
+}
+
+/// Master material versi umum: kode, nama, kategori (utama/bantu), satuan.
+/// Harga dan stok tidak disimpan di sini karena berbeda per proyek/periode.
+model MaterialMaster {
+  id       String           @id @default(cuid())
+  code     String           @unique
+  name     String
+  category MaterialCategory
+  unit     String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  estimationBudgetItems EstimationBudgetItem[]
+  materialRequestItems  MaterialRequestItem[]
+
+  @@index([category, name])
+  @@index([name])
+  @@map("material_masters")
+}
+
+/// Master subkontraktor lintas proyek. `code` diisi otomatis (SUB-0001) bila kosong.
+model Subcontractor {
+  id                     String  @id @default(cuid())
+  code                   String  @unique
+  name                   String  @unique
+  workScope              String
+  contactPerson          String?
+  phone                  String?
+  email                  String?
+  address                String?
+  city                   String?
+  npwp                   String?
+  nib                    String?
+  bankName               String?
+  bankAccountNumber      String?
+  bankAccountName        String?
+  defaultPaymentTermDays Int     @default(30)
+  isActive               Boolean @default(true)
+  notes                  String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive, name])
+  @@map("subcontractors")
+}
+
+// ---------------------------------------------------------------------------
+// Modul Estimasi Budget Proyek (mandiri, belum terhubung ke PO/Cash Flow F2M)
+// ---------------------------------------------------------------------------
+
+/// Satu Kode Budget (mis. "I.A") beserta nama pekerjaannya.
+/// Kode dibuat otomatis oleh server dan tidak dapat diedit.
+model EstimationBudgetHeader {
+  id            String @id @default(cuid())
+  projectId     String
+  kodeBudget    String
+  namaPekerjaan String
+  sortOrder     Int    @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project Project                @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  items   EstimationBudgetItem[]
+
+  @@unique([projectId, kodeBudget])
+  @@index([projectId, sortOrder])
+  @@map("estimation_budget_headers")
+}
+
+/// Rincian material & tarikan di bawah satu Kode Budget.
+/// `no` (mis. "I.A.1") dibuat server; `materialName` adalah snapshot master.
+model EstimationBudgetItem {
+  id               String  @id @default(cuid())
+  headerId         String
+  materialMasterId String?
+  no               String
+  materialName     String
+  specification    String?
+  deskripsiTarikan String  @default("")
+  qty              Decimal @db.Decimal(18, 4)
+  uom              String
+  hargaSatuan      Decimal @db.Decimal(18, 2)
+  sortOrder        Int     @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  header               EstimationBudgetHeader @relation(fields: [headerId], references: [id], onDelete: Cascade)
+  materialMaster       MaterialMaster?        @relation(fields: [materialMasterId], references: [id], onDelete: SetNull)
+  materialRequestItems MaterialRequestItem[]
+
+  @@unique([headerId, no])
+  @@index([headerId, sortOrder])
+  @@index([materialMasterId])
+  @@map("estimation_budget_items")
+}
+
+// ---------------------------------------------------------------------------
+// Modul Operasional Kantor — Form Permintaan Barang (FPB)
+// ---------------------------------------------------------------------------
+
+enum MaterialRequestType {
+  MATERIAL_UTAMA
+  MATERIAL_BANTU
+  NON_PROJECT
+}
+
+enum MaterialRequestStatus {
+  DRAFT
+  DIAJUKAN
+  DISETUJUI
+  DITOLAK
+  DIBATALKAN
+}
+
+/// Counter nomor dokumen operasional agar tetap unik saat disimpan bersamaan.
+model OperationalDocumentCounter {
+  key        String   @id
+  lastNumber Int      @default(0)
+  updatedAt  DateTime @updatedAt
+
+  @@map("operational_document_counters")
+}
+
+/// Form Permintaan Barang (FPB) dari lapangan/kantor.
+/// Nomor dokumen dibuat server dan terkunci; lihat `buildMaterialRequestNumber`.
+model MaterialRequest {
+  id             String                @id @default(cuid())
+  requestNumber  String                @unique
+  type           MaterialRequestType
+  status         MaterialRequestStatus @default(DRAFT)
+  projectId      String?
+  requestedById  String
+  submittedAt    DateTime?
+  approvedById   String?
+  approvedAt     DateTime?
+  rejectedById   String?
+  rejectedAt     DateTime?
+  rejectedReason String?
+  notes          String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project     Project?              @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  requestedBy User                  @relation("MaterialRequestRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+  approvedBy  User?                 @relation("MaterialRequestApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  rejectedBy  User?                 @relation("MaterialRequestRejecter", fields: [rejectedById], references: [id], onDelete: SetNull)
+  items       MaterialRequestItem[]
+
+  @@index([type, status])
+  @@index([status, createdAt])
+  @@index([projectId])
+  @@index([requestedById])
+  @@map("material_requests")
+}
+
+/// Baris material FPB dengan snapshot data sumber (estimation/master/input bebas).
+model MaterialRequestItem {
+  id                     String   @id @default(cuid())
+  materialRequestId      String
+  estimationBudgetItemId String?
+  materialMasterId       String?
+  materialName           String
+  specification          String?
+  deskripsiTarikan       String   @default("")
+  uom                    String
+  qtyRequested           Decimal  @db.Decimal(18, 4)
+  estimatedUnitPrice     Decimal? @db.Decimal(18, 2)
+  sortOrder              Int      @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  materialRequest     MaterialRequest       @relation(fields: [materialRequestId], references: [id], onDelete: Cascade)
+  estimationBudgetItem EstimationBudgetItem? @relation(fields: [estimationBudgetItemId], references: [id], onDelete: SetNull)
+  materialMaster      MaterialMaster?       @relation(fields: [materialMasterId], references: [id], onDelete: SetNull)
+
+  @@index([materialRequestId, sortOrder])
+  @@index([estimationBudgetItemId])
+  @@index([materialMasterId])
+  @@map("material_request_items")
 }

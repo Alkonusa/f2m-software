@@ -70,9 +70,11 @@ describe('Navigasi RBAC Sidebar & AppHeader', () => {
     if (role === 'ADMIN') {
       expect(screen.getAllByRole('link', { name: 'Kelola Anggota' }).length).toBeGreaterThan(0);
       expect(screen.getAllByRole('link', { name: 'Activity Log' }).length).toBeGreaterThan(0);
+      expect(screen.getAllByRole('link', { name: 'Master Data' }).length).toBeGreaterThan(0);
     } else {
       expect(screen.queryByRole('link', { name: 'Kelola Anggota' })).not.toBeInTheDocument();
       expect(screen.queryByRole('link', { name: 'Activity Log' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Master Data' })).not.toBeInTheDocument();
     }
 
     const canSeeFinance = ['ADMIN', 'DIREKSI', 'KEUANGAN', 'PURCHASING'].includes(role);

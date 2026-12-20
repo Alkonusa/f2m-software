@@ -26,7 +26,7 @@ npx tsc --noEmit
 npx next build
 ```
 
-Status verifikasi terakhir (2026-12-17): 34 file / 334 test lulus, type check
+Status verifikasi terakhir (2026-12-20): 51 file / 450 test lulus, type check
 dan build produksi sukses.
 
 Rincian dokumentasi:
@@ -47,6 +47,13 @@ Rincian dokumentasi:
 - [`docs/PO_PAYMENT_TERMS.md`](docs/PO_PAYMENT_TERMS.md) — termin pembayaran
   fleksibel PO (`PoPaymentTerm`), rekonsiliasi CQ = 0, arus kas berbasis
   tanggal efektif (termasuk giro mundur), API, dan RBAC.
+- [`docs/TERMIN_PEMBAYARAN_SEBAGAI_SUMBER_CASH_OUT.md`](docs/TERMIN_PEMBAYARAN_SEBAGAI_SUMBER_CASH_OUT.md)
+  — penyederhanaan terbaru: termin sebagai satu-satunya sumber Cash Out, MOS
+  hanya penanda, penghapusan `CashOutSchedule` dan milestone.
+- [`docs/MASTER_DATA.md`](docs/MASTER_DATA.md) — master data global: Master
+  Proyek (daftar proyek, edit identitas + kontrak di `/master/proyek/[id]`),
+  supplier, material (utama/bantu), dan subkon: skema, RBAC ADMIN, API, UI,
+  dan roadmap.
 
 ## Deployment Produksi
 

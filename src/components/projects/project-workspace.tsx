@@ -48,8 +48,8 @@ const TABS: Array<{ key: TabKey; step: number; label: string; caption: string }>
   {
     key: 'master',
     step: 1,
-    label: 'Master Kontrak & Lead-Time',
-    caption: 'Kontrak, lead-time, anggota',
+    label: 'Master Anggota',
+    caption: 'Anggota & role proyek',
   },
   {
     key: 'procurement',
@@ -82,13 +82,13 @@ const TAB_HELPERS: Record<
   { title: string; description: string; steps: string[] }
 > = {
   master: {
-    title: 'Langkah 1 — Lengkapi master proyek',
+    title: 'Langkah 1 — Kelola anggota proyek',
     description:
-      'Mulai dari identitas proyek, lead-time, kontrak, lalu tugaskan anggota. Semua tab lain mengikuti data di sini.',
+      'Identitas proyek, lead-time, dan ringkasan kontrak kini dikelola di Master Data → Proyek. Tab ini khusus menugaskan anggota dan role proyek.',
     steps: [
-      'Periksa nama, status, dan periode cash flow.',
-      'Sesuaikan lead-time bila kebijakan proyek berbeda.',
-      'Tambahkan kontrak/addendum lalu atur anggota proyek.',
+      'Buka Master Data → Proyek untuk mengubah identitas, lead-time, atau kontrak.',
+      'Tambahkan pengguna aktif sebagai anggota proyek.',
+      'Pilih role proyek bila berbeda dari role global anggota.',
     ],
   },
   procurement: {

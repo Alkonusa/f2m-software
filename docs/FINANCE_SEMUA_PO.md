@@ -2,6 +2,10 @@
 
 Ditambahkan: 2026-12-17
 
+> **Diperbarui 2026-12-20:** seluruh baris Cash Out berasal dari
+> `PoPaymentTerm`; `CashOutSchedule` dan kolom milestone dihapus. Lihat
+> [`TERMIN_PEMBAYARAN_SEBAGAI_SUMBER_CASH_OUT.md`](TERMIN_PEMBAYARAN_SEBAGAI_SUMBER_CASH_OUT.md).
+
 ## Ringkasan
 
 Halaman `/finance/po` menampilkan seluruh `PurchaseOrderItem` lintas proyek

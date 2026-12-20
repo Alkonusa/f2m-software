@@ -31,10 +31,6 @@ interface FormState {
   startMonth: string;
   endYear: string;
   endMonth: string;
-  approvalLeadDays: string;
-  poLeadDays: string;
-  dpLeadDays: string;
-  giroLeadDays: string;
   contractName: string;
   contractValue: string;
   dpPercentage: string;
@@ -59,10 +55,6 @@ function initialState(): FormState {
     startMonth: '1',
     endYear: String(year + 1),
     endMonth: '12',
-    approvalLeadDays: '20',
-    poLeadDays: '18',
-    dpLeadDays: '15',
-    giroLeadDays: '2',
     contractName: 'Kontrak Utama',
     contractValue: '',
     dpPercentage: '20',
@@ -73,12 +65,21 @@ function initialState(): FormState {
   };
 }
 
+/**
+ * Form tambah proyek baru (1 Master = 1 Proyek).
+ *
+ * Dipakai dari tab Master Proyek (`/master?tab=proyek`). Jika `onCreated`
+ * diberikan, pemanggil yang menentukan kelanjutan (mis. refresh daftar);
+ * tanpa prop tersebut dialog membuka workspace proyek seperti semula.
+ */
 export function NewProjectDialog({
   open,
   onClose,
+  onCreated,
 }: {
   open: boolean;
   onClose: () => void;
+  onCreated?: (projectId: string) => void;
 }) {
   const router = useRouter();
   const { toast } = useToast();
@@ -114,12 +115,6 @@ export function NewProjectDialog({
           cashFlowStartMonth: Number(form.startMonth),
           cashFlowEndYear: Number(form.endYear),
           cashFlowEndMonth: Number(form.endMonth),
-          leadTimes: {
-            approvalLeadDays: Number(form.approvalLeadDays),
-            poLeadDays: Number(form.poLeadDays),
-            dpLeadDays: Number(form.dpLeadDays),
-            giroLeadDays: Number(form.giroLeadDays),
-          },
           contracts: [
             {
               type: 'UTAMA',
@@ -138,9 +133,15 @@ export function NewProjectDialog({
 
       setForm(initialState());
       onClose();
-      toast('success', `Proyek "${form.name.trim()}" berhasil dibuat dan siap dibuka.`);
-      router.push(`/projects/${result.project.id}`);
-      router.refresh();
+
+      if (onCreated) {
+        toast('success', `Proyek "${form.name.trim()}" berhasil dibuat dan masuk daftar proyek.`);
+        onCreated(result.project.id);
+      } else {
+        toast('success', `Proyek "${form.name.trim()}" berhasil dibuat dan siap dibuka.`);
+        router.push(`/projects/${result.project.id}`);
+        router.refresh();
+      }
     } catch (caught) {
       setError(caught);
       toast('danger', errorMessage(caught));
@@ -220,7 +221,7 @@ export function NewProjectDialog({
 
         <section className="space-y-3">
           <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-            Rentang Cash Flow &amp; Lead-Time
+            Rentang Cash Flow
           </h4>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Periode Awal">
@@ -258,40 +259,6 @@ export function NewProjectDialog({
                   ))}
                 </Select>
               </div>
-            </Field>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-4">
-            <Field label="Approval (hari)">
-              <Input
-                type="number"
-                min={0}
-                value={form.approvalLeadDays}
-                onChange={(event) => update('approvalLeadDays', event.target.value)}
-              />
-            </Field>
-            <Field label="PO (hari)">
-              <Input
-                type="number"
-                min={0}
-                value={form.poLeadDays}
-                onChange={(event) => update('poLeadDays', event.target.value)}
-              />
-            </Field>
-            <Field label="DP (hari)">
-              <Input
-                type="number"
-                min={0}
-                value={form.dpLeadDays}
-                onChange={(event) => update('dpLeadDays', event.target.value)}
-              />
-            </Field>
-            <Field label="Giro (hari)">
-              <Input
-                type="number"
-                min={0}
-                value={form.giroLeadDays}
-                onChange={(event) => update('giroLeadDays', event.target.value)}
-              />
             </Field>
           </div>
         </section>
@@ -377,7 +344,7 @@ export function NewProjectDialog({
             Batal
           </Button>
           <Button type="submit" loading={loading}>
-            Simpan &amp; Buka Workspace
+            {onCreated ? 'Simpan Proyek' : 'Simpan & Buka Workspace'}
           </Button>
         </div>
       </form>

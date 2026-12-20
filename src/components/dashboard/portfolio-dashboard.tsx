@@ -7,13 +7,11 @@ import {
   BadgeCheck,
   Building2,
   ClipboardList,
-  Plus,
   TrendingUp,
   TriangleAlert,
   Wallet,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useState } from 'react';
 
 import { Alert, EmptyState } from '@/components/ui/alert';
 import { Badge, ProjectStatusBadge } from '@/components/ui/badge';
@@ -24,7 +22,6 @@ import { KpiCard } from '@/components/ui/kpi-card';
 import type { PortfolioSummaryDTO } from '@/server/services';
 import { formatCurrency, periodLabel } from '@/lib/format';
 import { isReadOnlyRole } from '@/lib/roles';
-import { NewProjectDialog } from './new-project-dialog';
 import { PortfolioCashFlowChart } from './portfolio-cash-flow-chart';
 import { PortfolioCashFlowMatrix } from './portfolio-cash-flow-matrix';
 
@@ -35,7 +32,6 @@ export function PortfolioDashboard({
   role: string;
   portfolio: PortfolioSummaryDTO;
 }) {
-  const [dialogOpen, setDialogOpen] = useState(false);
   const { totals } = portfolio;
   const isAdmin = role === 'ADMIN';
   const firstMonth = portfolio.months[0];
@@ -56,11 +52,6 @@ export function PortfolioDashboard({
               : ''}
           </p>
         </div>
-        {isAdmin ? (
-          <Button onClick={() => setDialogOpen(true)} leadingIcon={<Plus aria-hidden className="size-4" />}>
-            Tambah Proyek Baru
-          </Button>
-        ) : null}
       </div>
 
       <HelperBanner
@@ -189,12 +180,14 @@ export function PortfolioDashboard({
               title="Belum ada proyek"
               description={
                 isAdmin
-                  ? 'Mulai dengan membuat proyek baru. Lima divisi standar A–E akan dibuat otomatis.'
+                  ? 'Tambahkan proyek melalui Master Data → Proyek. Proyek baru otomatis muncul di daftar ini.'
                   : 'Anda belum ditugaskan pada proyek mana pun. Hubungi administrator.'
               }
               action={
                 isAdmin ? (
-                  <Button onClick={() => setDialogOpen(true)}>Tambah Proyek Baru</Button>
+                  <Link href="/master?tab=proyek">
+                    <Button variant="outline">Buka Master Proyek</Button>
+                  </Link>
                 ) : undefined
               }
             />
@@ -289,10 +282,6 @@ export function PortfolioDashboard({
           </div>
         )}
       </Card>
-
-      {isAdmin ? (
-        <NewProjectDialog open={dialogOpen} onClose={() => setDialogOpen(false)} />
-      ) : null}
     </div>
   );
 }

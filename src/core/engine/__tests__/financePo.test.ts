@@ -12,7 +12,7 @@ const TODAY = '2026-06-15';
 
 function schedule(overrides: Partial<FinancePoScheduleInput> = {}): FinancePoScheduleInput {
   return {
-    paymentType: 'PELUNASAN',
+    label: 'Pelunasan',
     amount: '1000000',
     isPaid: false,
     dueDate: TODAY,
@@ -68,7 +68,7 @@ describe('financePo.summarizeFinancePo', () => {
         poValue: '1000000',
         isForecast: false,
         schedules: [
-          schedule({ paymentType: 'DP', amount: '200000', isPaid: true }),
+          schedule({ label: 'DP', amount: '200000', isPaid: true }),
           schedule({ dueDate: '2026-12-31', amount: '800000' }),
         ],
       },
@@ -109,15 +109,15 @@ describe('financePo.summarizeFinancePo', () => {
         poValue: '1000000',
         isForecast: false,
         schedules: [
-          schedule({ paymentType: 'PELUNASAN', dueDate: '2026-08-01', amount: '800000' }),
-          schedule({ paymentType: 'DP', dueDate: '2026-06-20', amount: '200000' }),
+          schedule({ label: 'Pelunasan', dueDate: '2026-08-01', amount: '800000' }),
+          schedule({ label: 'DP', dueDate: '2026-06-20', amount: '200000' }),
         ],
       },
       TODAY,
     );
 
     expect(result.nextDueDate).toBe('2026-06-20');
-    expect(result.nextDuePaymentType).toBe('DP');
+    expect(result.nextDueLabel).toBe('DP');
   });
 });
 

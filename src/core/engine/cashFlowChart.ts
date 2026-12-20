@@ -12,17 +12,14 @@ import { comparePeriod, isValidPeriod, type Period } from './period';
  *                        Skema belum menyimpan realisasi progres, sehingga
  *                        sumber opsional ini bernilai 0 selama belum diisi.
  * - `cashOutRencana`   : baris `PoPaymentTerm` yang belum dibayar (status selain
- *                        `LUNAS`), ditempatkan pada `plannedDate` / jadwal MOS.
+ *                        `LUNAS`), ditempatkan pada tanggal efektif rencananya.
  * - `cashOutRealisasi` : baris `PoPaymentTerm` berstatus `LUNAS`, ditempatkan pada
  *                        `paidDate` (untuk Giro memakai tanggal jatuh tempo/cair).
  *
  * Aturan bisnis:
- * - Hanya dua status pembayaran: `BELUM_BAYAR` dan `LUNAS`. `LUNAS` = realisasi,
- *   status lain diperlakukan sebagai rencana tanpa menambah status baru.
+ * - `LUNAS` = realisasi; status lain diperlakukan sebagai rencana.
  * - Cash Out dihitung per baris termin (bukan per PO utuh) agar PO parsial akurat.
  * - Tidak ada saldo kas akhir pada output; hanya flag `isDeficit` dari matriks.
- * - Baris PO lama tanpa `PoPaymentTerm` tetap dibaca melalui fallback
- *   `CashOutSchedule` (`isPaid`), sesuai logika lama.
  *
  * Modul ini murni: tanpa React/Next/Prisma/I/O.
  */
@@ -127,9 +124,8 @@ function chartNumber(value: Decimal | undefined): number {
 }
 
 /**
- * Apakah baris period merupakan termin fleksibel (`PoPaymentTerm`)?
- * `termId`/`termStatus` hanya diisi untuk baris termin; baris jadwal MOS
- * legacy tidak memilikinya.
+ * Apakah baris period memiliki status termin? Fallback `isPaid` dipakai untuk
+ * payload lama yang belum menyimpan `termStatus`.
  */
 function isPaymentTermRow(row: CashFlowChartItemPeriodInput): boolean {
   const hasTermId = typeof row.termId === 'string' && row.termId.length > 0;

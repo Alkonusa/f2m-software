@@ -1,7 +1,7 @@
 "use client";
 
 import Decimal from "decimal.js";
-import { ArrowLeftRight, Check, Lock, Save, TriangleAlert } from "lucide-react";
+import { ArrowLeftRight, Lock, Save, TriangleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, type ReactNode } from "react";
 
@@ -296,7 +296,6 @@ export function CashFlowTab({
   const [savingRealizationContract, setSavingRealizationContract] = useState<
     string | null
   >(null);
-  const [pendingSchedule, setPendingSchedule] = useState<string | null>(null);
   const [termAction, setTermAction] = useState<{
     open: boolean;
     term: TermActionTarget | null;
@@ -404,32 +403,6 @@ export function CashFlowTab({
       notify("danger", errorMessage(error));
     } finally {
       setSavingRealizationContract(null);
-    }
-  };
-
-  const togglePaid = async (scheduleId: string, isPaid: boolean) => {
-    if (pendingSchedule) return;
-    setPendingSchedule(scheduleId);
-
-    try {
-      await apiRequest(`/api/projects/${project.id}/cashflow`, {
-        method: "POST",
-        body: JSON.stringify({
-          action: "set-paid",
-          scheduleId,
-          payload: { isPaid },
-        }),
-      });
-
-      notify(
-        "success",
-        isPaid ? "Pembayaran ditandai lunas." : "Status lunas dibatalkan.",
-      );
-      router.refresh();
-    } catch (error) {
-      notify("danger", errorMessage(error));
-    } finally {
-      setPendingSchedule(null);
     }
   };
 
@@ -812,31 +785,31 @@ export function CashFlowTab({
                   </tr>
                 ) : null}
 
-                <tr className="bg-rose-100/80 font-semibold text-rose-900">
-                  <td className="sticky-col border-b border-rose-200 bg-rose-100 px-3 py-2">
+                <tr className="matrix-summary-row matrix-summary-row--cashout bg-rose-100/80 font-semibold text-rose-900">
+                  <td className="matrix-summary-cell sticky-col border-b border-rose-200 bg-rose-100 px-3 py-2">
                     Total Cash Out
                   </td>
                   {monthRows.map((month) => (
                     <td
                       key={periodKey(month.periodYear, month.periodMonth)}
-                      className={cellClass}
+                      className={`${cellClass} matrix-summary-cell bg-rose-100`}
                     >
                       {formatCurrency(month.totalCashOut)}
                     </td>
                   ))}
                 </tr>
 
-                <tr className="bg-slate-100 font-semibold text-slate-900">
-                  <td className="sticky-col border-b border-slate-300 bg-slate-100 px-3 py-2">
+                <tr className="matrix-summary-row matrix-summary-row--nett bg-slate-100 font-semibold text-slate-900">
+                  <td className="matrix-summary-cell sticky-col border-b border-slate-300 bg-slate-100 px-3 py-2">
                     Nett Cash Flow
                   </td>
                   {monthRows.map((month) => (
                     <td
                       key={periodKey(month.periodYear, month.periodMonth)}
-                      className={`${cellClass} ${
+                      className={`${cellClass} matrix-summary-cell ${
                         month.hasNegativeNett
                           ? "bg-rose-50 font-bold text-rose-700"
-                          : "text-slate-900"
+                          : "bg-slate-100 text-slate-900"
                       }`}
                     >
                       {formatCurrency(month.nettCashFlow)}
@@ -844,8 +817,8 @@ export function CashFlowTab({
                   ))}
                 </tr>
 
-                <tr className="font-semibold text-indigo-950">
-                  <td className="sticky-col border-b border-indigo-200 bg-indigo-100 px-3 py-2.5">
+                <tr className="matrix-summary-row matrix-summary-row--balance font-semibold text-indigo-950">
+                  <td className="matrix-summary-cell sticky-col border-b border-indigo-200 bg-indigo-100 px-3 py-2.5">
                     <span className="flex flex-wrap items-center gap-1.5">
                       Cumulative Cash Balance
                       {cashFlow.hasDeficitAlert ? (
@@ -859,7 +832,7 @@ export function CashFlowTab({
                   {monthRows.map((month) => (
                     <td
                       key={periodKey(month.periodYear, month.periodMonth)}
-                      className={`${cellClass} ${
+                      className={`${cellClass} matrix-summary-cell ${
                         month.isCumulativeDeficit
                           ? "deficit-cell"
                           : "bg-indigo-50 text-indigo-950"
@@ -1358,62 +1331,40 @@ export function CashFlowTab({
                       </thead>
                       <tbody>
                         {item.periods.map((period) => {
-                          const termCandidate: TermActionCandidate | null = period.termId
-                            ? {
-                                termId: period.termId,
-                                label: period.label ?? "Termin",
-                                status:
-                                  period.termStatus ??
-                                  (period.isPaid ? "LUNAS" : "BELUM_BAYAR"),
-                                amount: period.amount,
-                                paymentMethod: period.paymentMethod ?? null,
-                                poNumber: item.poNumber,
-                                projectCode: project.code,
-                                projectName: project.name,
-                                giroNumber: period.giroNumber ?? null,
-                                giroDueDate: period.giroDueDate ?? null,
-                                effectiveDate: period.dueDate,
-                                source: "TERM",
-                              }
-                            : null;
-                          const termTarget = termCandidate
-                            ? toTermActionTarget(termCandidate)
-                            : null;
-                          const termActions = termTarget
-                            ? availableTermActions(termTarget)
-                            : [];
+                          const termCandidate: TermActionCandidate = {
+                            termId: period.termId,
+                            label: period.label,
+                            status: period.termStatus,
+                            amount: period.amount,
+                            paymentMethod: period.paymentMethod,
+                            poNumber: item.poNumber,
+                            projectCode: project.code,
+                            projectName: project.name,
+                            giroNumber: period.giroNumber,
+                            giroDueDate: period.giroDueDate,
+                            effectiveDate: period.dueDate,
+                          };
+                          const termTarget = toTermActionTarget(termCandidate);
+                          const termActions = availableTermActions(termCandidate);
 
                           return (
                           <tr
-                            key={period.scheduleId}
+                            key={period.termId}
                             className="border-b border-slate-100 last:border-0 odd:bg-white even:bg-slate-50/60"
                           >
                             <td className="px-3 py-2">
-                              <Badge
-                                tone={
-                                  period.termId
-                                    ? period.isPaid
-                                      ? "success"
-                                      : "violet"
-                                    : period.paymentType === "DP"
-                                      ? "info"
-                                      : "violet"
-                                }
-                              >
-                                {period.label ?? period.paymentType}
+                              <Badge tone={period.isPaid ? "success" : "violet"}>
+                                {period.label}
                               </Badge>
-                              {period.termId ? (
-                                <span className="mt-1 block text-xs text-slate-600">
-                                  {period.paymentMethod
-                                    ? (PO_PAYMENT_METHOD_LABELS[
-                                        period.paymentMethod
-                                      ] ?? period.paymentMethod)
-                                    : "Termin fleksibel"}
-                                  {period.termStatus
-                                    ? ` • ${PO_PAYMENT_TERM_STATUS_LABELS[period.termStatus] ?? period.termStatus}`
-                                    : ""}
-                                </span>
-                              ) : null}
+                              <span className="mt-1 block text-xs text-slate-600">
+                                {PO_PAYMENT_METHOD_LABELS[
+                                  period.paymentMethod
+                                ] ?? period.paymentMethod}
+                                {" • "}
+                                {PO_PAYMENT_TERM_STATUS_LABELS[
+                                  period.termStatus
+                                ] ?? period.termStatus}
+                              </span>
                             </td>
                             <td className="px-2 py-2 text-slate-800">
                               {periodLabel(
@@ -1435,127 +1386,76 @@ export function CashFlowTab({
                               {formatCurrency(period.amount)}
                             </td>
                             <td className="px-3 py-2 text-right">
-                              {period.termId ? (
-                                <div className="flex flex-col items-end gap-1">
-                                  <span className="inline-flex flex-wrap items-center justify-end gap-1.5">
-                                    <Badge
-                                      tone={
-                                        period.isPaid
-                                          ? "success"
-                                          : period.termStatus === "GIRO_BEREDAR"
-                                            ? "info"
-                                            : "warning"
-                                      }
-                                      dot
-                                    >
-                                      {period.isPaid
-                                        ? "Lunas"
-                                        : (PO_PAYMENT_TERM_STATUS_LABELS[
-                                            period.termStatus ?? "BELUM_BAYAR"
-                                          ] ?? "Belum Bayar")}
-                                    </Badge>
-                                    {period.isLocked ? (
-                                      <Badge
-                                        tone="neutral"
-                                        title="Periode sudah ditutup (Snapshot)."
-                                      >
-                                        <Lock
-                                          aria-hidden
-                                          className="size-3.5"
-                                        />
-                                        Terkunci
-                                      </Badge>
-                                    ) : null}
-                                  </span>
-                                  {period.isLocked ? null : canManageFinance &&
-                                    termTarget &&
-                                    termActions.length > 0 ? (
-                                    <div className="flex flex-wrap items-center justify-end gap-1">
-                                      {termActions.map((action) => (
-                                        <Button
-                                          key={action}
-                                          type="button"
-                                          size="sm"
-                                          variant={
-                                            action === "batalkan"
-                                              ? "ghost"
-                                              : action === "bayar"
-                                                ? "primary"
-                                                : "outline"
-                                          }
-                                          className={
-                                            action === "batalkan"
-                                              ? "text-rose-700 hover:bg-rose-50"
-                                              : undefined
-                                          }
-                                          onClick={() =>
-                                            termTarget &&
-                                            setTermAction({
-                                              open: true,
-                                              term: termTarget,
-                                              action,
-                                            })
-                                          }
-                                        >
-                                          {TERM_ACTION_LABELS[action]}
-                                        </Button>
-                                      ))}
-                                    </div>
-                                  ) : canManageFinance ? (
-                                    <span className="text-xs text-slate-500">
-                                      Tidak ada aksi tersedia
-                                    </span>
-                                  ) : (
-                                    <span className="text-xs text-slate-500">
-                                      Hanya lihat
-                                    </span>
-                                  )}
-                                </div>
-                              ) : period.isLocked ? (
+                              <div className="flex flex-col items-end gap-1">
                                 <span className="inline-flex flex-wrap items-center justify-end gap-1.5">
                                   <Badge
-                                    tone="neutral"
-                                    title="Periode bulan ini sudah ditutup (Snapshot). Status lunas dan nominal transaksi terkunci."
+                                    tone={
+                                      period.isPaid
+                                        ? "success"
+                                        : period.termStatus === "GIRO_BEREDAR"
+                                          ? "info"
+                                          : "warning"
+                                    }
+                                    dot
                                   >
-                                    <Lock aria-hidden className="size-3.5" />
-                                    Terkunci (Snapshot)
+                                    {period.isPaid
+                                      ? "Lunas"
+                                      : (PO_PAYMENT_TERM_STATUS_LABELS[
+                                          period.termStatus
+                                        ] ?? period.termStatus)}
                                   </Badge>
+                                  {period.isLocked ? (
+                                    <Badge
+                                      tone="neutral"
+                                      title="Periode sudah ditutup (Snapshot)."
+                                    >
+                                      <Lock aria-hidden className="size-3.5" />
+                                      Terkunci
+                                    </Badge>
+                                  ) : null}
                                 </span>
-                              ) : canManageFinance ? (
-                                <Button
-                                  size="sm"
-                                  variant={
-                                    period.isPaid ? "success" : "outline"
-                                  }
-                                  loading={
-                                    pendingSchedule === period.scheduleId
-                                  }
-                                  aria-pressed={period.isPaid}
-                                  title={
-                                    !period.isPaid && period.isClosedPeriod
-                                      ? "Periode jadwal sudah ditutup; pembayaran akan dicatat pada periode aktif berjalan."
-                                      : undefined
-                                  }
-                                  onClick={() =>
-                                    togglePaid(
-                                      period.scheduleId,
-                                      !period.isPaid,
-                                    )
-                                  }
-                                  leadingIcon={
-                                    <Check aria-hidden className="size-4" />
-                                  }
-                                >
-                                  {period.isPaid ? "Lunas" : "Tandai Lunas"}
-                                </Button>
-                              ) : (
-                                <Badge
-                                  tone={period.isPaid ? "success" : "warning"}
-                                  dot
-                                >
-                                  {period.isPaid ? "Lunas" : "Belum dibayar"}
-                                </Badge>
-                              )}
+                                {period.isLocked ? null : canManageFinance &&
+                                  termActions.length > 0 ? (
+                                  <div className="flex flex-wrap items-center justify-end gap-1">
+                                    {termActions.map((action) => (
+                                      <Button
+                                        key={action}
+                                        type="button"
+                                        size="sm"
+                                        variant={
+                                          action === "batalkan"
+                                            ? "ghost"
+                                            : action === "bayar"
+                                              ? "primary"
+                                              : "outline"
+                                        }
+                                        className={
+                                          action === "batalkan"
+                                            ? "text-rose-700 hover:bg-rose-50"
+                                            : undefined
+                                        }
+                                        onClick={() =>
+                                          setTermAction({
+                                            open: true,
+                                            term: termTarget,
+                                            action,
+                                          })
+                                        }
+                                      >
+                                        {TERM_ACTION_LABELS[action]}
+                                      </Button>
+                                    ))}
+                                  </div>
+                                ) : canManageFinance ? (
+                                  <span className="text-xs text-slate-500">
+                                    Tidak ada aksi tersedia
+                                  </span>
+                                ) : (
+                                  <span className="text-xs text-slate-500">
+                                    Hanya lihat
+                                  </span>
+                                )}
+                              </div>
                             </td>
                           </tr>
                           );

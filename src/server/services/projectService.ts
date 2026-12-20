@@ -16,7 +16,6 @@ import {
 import { formatDatabaseDate, toDatabaseDate } from "../validation/dates";
 import {
   contractUpsertSchema,
-  leadTimeUpdateSchema,
   projectCreateSchema,
   projectUpdateSchema,
   projectMemberSchemaInput,
@@ -26,11 +25,6 @@ import {
   type ProjectUpdateInput,
 } from "../validation";
 import { sumMoney } from "../../core/engine";
-import {
-  getClosedPeriodKeys,
-  isScheduleLocked,
-  LOCKED_PERIOD_MESSAGE,
-} from "./periodLock";
 
 export const STANDARD_DIVISIONS = [
   { code: "A", name: "PEKERJAAN HVAC", sortOrder: 1 },
@@ -58,12 +52,6 @@ export interface ProjectSummaryDTO {
   contractCount: number;
   divisionCount: number;
   budgetItemCount: number;
-  leadTime: {
-    approvalLeadDays: number;
-    poLeadDays: number;
-    dpLeadDays: number;
-    giroLeadDays: number;
-  };
 }
 
 export interface ProjectDetailDTO extends ProjectSummaryDTO {
@@ -116,10 +104,6 @@ function toSummaryDto(project: {
   cashFlowStartMonth: number;
   cashFlowEndYear: number;
   cashFlowEndMonth: number;
-  approvalLeadDays: number;
-  poLeadDays: number;
-  dpLeadDays: number;
-  giroLeadDays: number;
   contracts: Array<{ contractValue: Prisma.Decimal }>;
   _count: { divisions: number; budgetItems: number };
 }): ProjectSummaryDTO {
@@ -145,12 +129,6 @@ function toSummaryDto(project: {
     contractCount: project.contracts.length,
     divisionCount: project._count.divisions,
     budgetItemCount: project._count.budgetItems,
-    leadTime: {
-      approvalLeadDays: project.approvalLeadDays,
-      poLeadDays: project.poLeadDays,
-      dpLeadDays: project.dpLeadDays,
-      giroLeadDays: project.giroLeadDays,
-    },
   };
 }
 
@@ -293,14 +271,9 @@ export async function createProject(
     throw new ConflictError(`Kode proyek "${parsed.code}" sudah digunakan.`);
   }
 
-  const { contracts, members, leadTimes, ...projectFields } = parsed;
+  const { contracts, members, ...projectFields } = parsed;
 
-  assertFieldPermissions(
-    user.role,
-    "Project",
-    { ...projectFields, ...(leadTimes ?? {}) },
-    "CREATE",
-  );
+  assertFieldPermissions(user.role, "Project", projectFields, "CREATE");
 
   for (const contract of contracts) {
     assertFieldPermissions(
@@ -334,10 +307,6 @@ export async function createProject(
         cashFlowStartMonth: projectFields.cashFlowStartMonth,
         cashFlowEndYear: projectFields.cashFlowEndYear,
         cashFlowEndMonth: projectFields.cashFlowEndMonth,
-        approvalLeadDays: leadTimes?.approvalLeadDays ?? 20,
-        poLeadDays: leadTimes?.poLeadDays ?? 18,
-        dpLeadDays: leadTimes?.dpLeadDays ?? 15,
-        giroLeadDays: leadTimes?.giroLeadDays ?? 2,
       },
     });
 
@@ -446,7 +415,7 @@ export async function createProject(
   return getProjectDetail(userId, projectId);
 }
 
-/** Memperbarui identitas/rentang cash flow/lead-time proyek. */
+/** Memperbarui identitas dan rentang cash flow proyek. */
 export async function updateProject(
   userId: string,
   projectId: string,
@@ -461,13 +430,9 @@ export async function updateProject(
     throw new NotFoundError("Proyek tidak ditemukan.");
   }
 
-  const { leadTimes, ...rest } = parsed;
-  const guardPayload = {
-    ...pickDefined(rest),
-    ...pickDefined(leadTimes ?? {}),
-  };
+  const rest = parsed;
 
-  assertFieldPermissions(user.role, "Project", guardPayload, "UPDATE");
+  assertFieldPermissions(user.role, "Project", pickDefined(rest), "UPDATE");
 
   const startYear = rest.cashFlowStartYear ?? project.cashFlowStartYear;
   const startMonth = rest.cashFlowStartMonth ?? project.cashFlowStartMonth;
@@ -512,18 +477,6 @@ export async function updateProject(
     ...(rest.cashFlowEndMonth === undefined
       ? {}
       : { cashFlowEndMonth: rest.cashFlowEndMonth }),
-    ...(leadTimes?.approvalLeadDays === undefined
-      ? {}
-      : { approvalLeadDays: leadTimes.approvalLeadDays }),
-    ...(leadTimes?.poLeadDays === undefined
-      ? {}
-      : { poLeadDays: leadTimes.poLeadDays }),
-    ...(leadTimes?.dpLeadDays === undefined
-      ? {}
-      : { dpLeadDays: leadTimes.dpLeadDays }),
-    ...(leadTimes?.giroLeadDays === undefined
-      ? {}
-      : { giroLeadDays: leadTimes.giroLeadDays }),
   };
 
   const before = {
@@ -537,10 +490,6 @@ export async function updateProject(
     cashFlowStartMonth: project.cashFlowStartMonth,
     cashFlowEndYear: project.cashFlowEndYear,
     cashFlowEndMonth: project.cashFlowEndMonth,
-    approvalLeadDays: project.approvalLeadDays,
-    poLeadDays: project.poLeadDays,
-    dpLeadDays: project.dpLeadDays,
-    giroLeadDays: project.giroLeadDays,
   };
 
   await withTransaction(async (tx) => {
@@ -564,10 +513,6 @@ export async function updateProject(
           cashFlowStartMonth: updated.cashFlowStartMonth,
           cashFlowEndYear: updated.cashFlowEndYear,
           cashFlowEndMonth: updated.cashFlowEndMonth,
-          approvalLeadDays: updated.approvalLeadDays,
-          poLeadDays: updated.poLeadDays,
-          dpLeadDays: updated.dpLeadDays,
-          giroLeadDays: updated.giroLeadDays,
         },
       },
       tx,
@@ -575,80 +520,6 @@ export async function updateProject(
   });
 
   return getProjectDetail(userId, projectId);
-}
-
-/** Mengubah konfigurasi lead-time proyek; jadwal PO perlu diregenerasi. */
-export async function updateLeadTimeConfig(
-  userId: string,
-  projectId: string,
-  input: unknown,
-): Promise<{ project: ProjectDetailDTO; needsRegeneration: true }> {
-  const user = await authorizeGlobalAccess(userId, ["ADMIN"]);
-  const parsed = leadTimeUpdateSchema.parse(input);
-
-  const project = await db.project.findUnique({ where: { id: projectId } });
-
-  if (!project) {
-    throw new NotFoundError("Proyek tidak ditemukan.");
-  }
-
-  assertFieldPermissions(user.role, "Project", parsed, "UPDATE");
-
-  // Perubahan lead-time akan menggeser jadwal PO; tolak sebelum konfigurasi
-  // tersimpan bila ada termin lunas pada periode tertutup (Snapshot).
-  const [closedPeriodKeys, schedules] = await Promise.all([
-    getClosedPeriodKeys(projectId),
-    db.cashOutSchedule.findMany({
-      where: { purchaseOrderItem: { budgetItem: { projectId } } },
-      select: {
-        id: true,
-        periodYear: true,
-        periodMonth: true,
-        isPaid: true,
-        paidAt: true,
-      },
-    }),
-  ]);
-
-  if (schedules.some((schedule) => isScheduleLocked(schedule, closedPeriodKeys))) {
-    throw new ConflictError(LOCKED_PERIOD_MESSAGE, { projectId });
-  }
-
-  const before = {
-    approvalLeadDays: project.approvalLeadDays,
-    poLeadDays: project.poLeadDays,
-    dpLeadDays: project.dpLeadDays,
-    giroLeadDays: project.giroLeadDays,
-  };
-
-  await withTransaction(async (tx) => {
-    const updated = await tx.project.update({
-      where: { id: projectId },
-      data: parsed,
-    });
-
-    await logActivity(
-      {
-        userId,
-        action: "UPDATE",
-        entityName: "Project",
-        entityId: projectId,
-        oldValue: before,
-        newValue: {
-          approvalLeadDays: updated.approvalLeadDays,
-          poLeadDays: updated.poLeadDays,
-          dpLeadDays: updated.dpLeadDays,
-          giroLeadDays: updated.giroLeadDays,
-        },
-      },
-      tx,
-    );
-  });
-
-  return {
-    project: await getProjectDetail(userId, projectId),
-    needsRegeneration: true,
-  };
 }
 
 /** Membuat atau memperbarui kontrak utama/addendum beserta konfigurasi DP & retensi. */

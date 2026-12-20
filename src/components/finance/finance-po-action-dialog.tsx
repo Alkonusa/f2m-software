@@ -31,7 +31,6 @@ export interface TermActionTarget {
 /** Kandidat dari DTO (Finance maupun Cash Flow) yang mungkin belum punya `termId`. */
 export type TermActionCandidate = Omit<TermActionTarget, 'termId'> & {
   termId?: string | null;
-  source?: string;
 };
 
 export const TERM_ACTION_LABELS: Record<TermAction, string> = {
@@ -48,15 +47,11 @@ const ACTION_SUCCESS: Record<TermAction, string> = {
   batalkan: 'Status pembayaran termin berhasil dikembalikan ke Belum Bayar.',
 };
 
-/** Normalisasi kandidat DTO menjadi target dialog; null untuk jadwal MOS/legacy. */
+/** Normalisasi kandidat DTO menjadi target dialog aksi termin. */
 export function toTermActionTarget(
   term: TermActionCandidate | null,
 ): TermActionTarget | null {
   if (!term || !term.termId) {
-    return null;
-  }
-
-  if (term.source !== undefined && term.source !== 'TERM') {
     return null;
   }
 
@@ -75,13 +70,20 @@ export function toTermActionTarget(
   };
 }
 
+/**
+ * Aksi yang tersedia mengikuti status sekaligus metode pembayaran termin:
+ * - `BELUM_BAYAR` + GIRO → serahkan giro (uang keluar saat giro dicairkan).
+ * - `BELUM_BAYAR` + TRANSFER/CASH → bayar langsung.
+ * - `GIRO_BEREDAR` → cairkan giro atau batalkan.
+ * - `LUNAS` → batalkan.
+ */
 export function availableTermActions(term: TermActionCandidate): TermAction[] {
   if (!toTermActionTarget(term)) {
     return [];
   }
 
   if (term.status === 'BELUM_BAYAR') {
-    return ['bayar', 'serahkan-giro'];
+    return term.paymentMethod === 'GIRO' ? ['serahkan-giro'] : ['bayar'];
   }
 
   if (term.status === 'GIRO_BEREDAR') {

@@ -50,7 +50,6 @@ function makePage(overrides: Partial<FinancePoPageDTO> = {}): FinancePoPageDTO {
         remainingAmount: '800000.00',
         giroOutstandingAmount: '0.00',
         nextDueDate: '2026-06-20',
-        nextDuePaymentType: 'DP',
         nextDueLabel: 'DP',
         daysUntilDue: 5,
         dueSoonOrOverdueAmount: '200000.00',
@@ -89,8 +88,6 @@ function makeTermRow(overrides: Partial<FinancePoTermRowDTO> = {}): FinancePoTer
   return {
     id: 'po-1:term-1',
     termId: 'term-1',
-    scheduleId: null,
-    source: 'TERM',
     projectId: 'project-1',
     projectCode: 'F2M-001',
     projectName: 'Proyek Gedung X',
@@ -265,11 +262,36 @@ describe('FinancePoView', () => {
     );
 
     expect(screen.getByRole('button', { name: 'Bayar' })).toHaveAttribute('type', 'button');
-    expect(screen.getByRole('button', { name: 'Serahkan Giro' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Serahkan Giro' })).not.toBeInTheDocument();
     unmount();
 
     renderView(data);
     expect(screen.queryByRole('button', { name: 'Bayar' })).not.toBeInTheDocument();
     expect(screen.getByText('Hanya lihat')).toBeInTheDocument();
+  });
+
+  it('termin ber-metode GIRO menampilkan aksi Serahkan Giro, bukan Bayar', () => {
+    const data = makePage({
+      view: 'termin',
+      rows: [],
+      terms: [makeTermRow({ paymentMethod: 'GIRO' })],
+      filters: {
+        projects: [{ id: 'project-1', code: 'F2M-001', name: 'Proyek Gedung X' }],
+        vendors: ['PT Sumber Jaya'],
+        statuses: ['SEMUA', 'OVERDUE', 'BELUM_BAYAR', 'GIRO_BEREDAR', 'LUNAS'],
+        methods: ['TRANSFER', 'GIRO', 'CASH'],
+        views: ['po', 'termin'],
+      },
+      pagination: { page: 1, pageSize: 25, total: 1, totalPages: 1 },
+    });
+
+    render(
+      <ToastProvider>
+        <FinancePoView initialData={data} userRole="KEUANGAN" />
+      </ToastProvider>,
+    );
+
+    expect(screen.getByRole('button', { name: 'Serahkan Giro' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Bayar' })).not.toBeInTheDocument();
   });
 });
