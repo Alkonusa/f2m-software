@@ -105,3 +105,15 @@ export type {
   MaterialRequestProjectDTO,
   MaterialRequestSummaryDTO,
 } from '@/server/services';
+
+export type {
+  BudgetFpbApprovalDTO,
+  BudgetFpbCountsDTO,
+  BudgetFpbDetailDTO,
+  BudgetFpbItemDTO,
+  BudgetFpbListDTO,
+  BudgetFpbMaterialSummaryDTO,
+  BudgetFpbPartyDTO,
+  BudgetFpbProjectDTO,
+  BudgetFpbSummaryDTO,
+} from '@/server/services';

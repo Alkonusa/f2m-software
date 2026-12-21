@@ -217,3 +217,93 @@ export const materialRequestMaterialSourceQuerySchema = z.object({
 export type MaterialRequestMaterialSourceQuery = z.infer<
   typeof materialRequestMaterialSourceQuerySchema
 >;
+
+// ---------------------------------------------------------------------------
+// FPB Addendum & Overbudget (tabel BudgetFpb)
+// ---------------------------------------------------------------------------
+
+export const BUDGET_FPB_KINDS = ['ADDENDUM', 'OVERBUDGET'] as const;
+
+export const BUDGET_FPB_PAGE_SIZE = 10;
+export const MAX_BUDGET_FPB_ITEMS = 200;
+
+export const budgetFpbItemInputSchema = z.object({
+  materialMasterId: idString,
+  specification: optionalText(200, 'Spesifikasi').nullish(),
+  qtyRequested: qtyInput,
+});
+
+export type BudgetFpbItemInput = z.infer<typeof budgetFpbItemInputSchema>;
+
+export const budgetFpbCreateSchema = z
+  .object({
+    kind: z.enum(BUDGET_FPB_KINDS),
+    projectId: idString,
+    notes: optionalText(500, 'Catatan').optional(),
+    items: z
+      .array(budgetFpbItemInputSchema)
+      .min(1, 'FPB minimal memiliki satu item.')
+      .max(MAX_BUDGET_FPB_ITEMS, `Maksimal ${MAX_BUDGET_FPB_ITEMS} item per FPB.`),
+  })
+  .superRefine((value, ctx) => {
+    const seen = new Set<string>();
+
+    value.items.forEach((item, index) => {
+      if (seen.has(item.materialMasterId)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Material yang sama dikirim lebih dari sekali.',
+          path: ['items', index, 'materialMasterId'],
+        });
+      }
+
+      seen.add(item.materialMasterId);
+    });
+  });
+
+export type BudgetFpbCreateInput = z.infer<typeof budgetFpbCreateSchema>;
+
+export const budgetFpbActionSchema = z
+  .object({
+    action: z.enum(MATERIAL_REQUEST_ACTIONS),
+    reason: optionalText(500, 'Alasan').optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (
+      (value.action === 'reject' || value.action === 'clarify' || value.action === 'answer') &&
+      !value.reason?.trim()
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        message:
+          value.action === 'answer'
+            ? 'Jawaban klarifikasi wajib diisi.'
+            : 'Alasan wajib diisi.',
+        path: ['reason'],
+      });
+    }
+  });
+
+export type BudgetFpbActionInput = z.infer<typeof budgetFpbActionSchema>;
+
+export const budgetFpbListQuerySchema = z.object({
+  kind: z.enum(BUDGET_FPB_KINDS),
+  q: optionalText(150, 'Pencarian').optional(),
+  status: z.enum(MATERIAL_REQUEST_STATUSES).optional(),
+  page: z.coerce.number().int().min(1).optional().default(1),
+  pageSize: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(50)
+    .optional()
+    .default(BUDGET_FPB_PAGE_SIZE),
+});
+
+export type BudgetFpbListQuery = z.infer<typeof budgetFpbListQuerySchema>;
+
+export const budgetFpbSummaryQuerySchema = z.object({
+  kind: z.enum(BUDGET_FPB_KINDS),
+});
+
+export type BudgetFpbSummaryQuery = z.infer<typeof budgetFpbSummaryQuerySchema>;

@@ -34,6 +34,12 @@ import {
   type SaveEstimationHeaderInput,
 } from '../validation';
 
+/** Role yang boleh membaca modul Estimasi; QS hanya membaca. */
+const ESTIMATION_READ_ROLES = ['ADMIN', 'ESTIMATOR', 'QS'] as const;
+
+/** Role yang boleh mengubah budget Estimasi. */
+const ESTIMATION_WRITE_ROLES = ['ADMIN', 'ESTIMATOR'] as const;
+
 // ---------------------------------------------------------------------------
 // DTO
 // ---------------------------------------------------------------------------
@@ -225,13 +231,14 @@ function itemPermissionPayload(item: EstimationItemInput): Record<string, unknow
 // Baca
 // ---------------------------------------------------------------------------
 
-/** Daftar proyek beserta ringkasan estimasi (khusus ADMIN). */
+/** Daftar proyek beserta ringkasan estimasi (ADMIN, ESTIMATOR, QS). */
 export async function listEstimationProjects(
   actorId: string,
 ): Promise<EstimationProjectListDTO> {
-  await authorizeGlobalAccess(actorId, ['ADMIN']);
+  const actor = await authorizeGlobalAccess(actorId, ESTIMATION_READ_ROLES);
 
   const projects = await db.project.findMany({
+    where: actor.role === 'ADMIN' ? {} : { members: { some: { userId: actorId } } },
     orderBy: [{ name: 'asc' }],
     include: {
       estimationBudgetHeaders: {
@@ -275,7 +282,9 @@ export async function getEstimationBudget(
   actorId: string,
   projectId: string,
 ): Promise<EstimationBudgetDTO> {
-  const access = await authorizeProjectAccess(actorId, projectId, ['ADMIN'], { mode: 'read' });
+  const access = await authorizeProjectAccess(actorId, projectId, ESTIMATION_READ_ROLES, {
+    mode: 'read',
+  });
 
   const headers = await db.estimationBudgetHeader.findMany({
     where: { projectId },
@@ -295,7 +304,7 @@ export async function createEstimationHeader(
   projectId: string,
   input: EstimationHeaderCreateInput,
 ): Promise<EstimationBudgetHeaderDTO> {
-  const access = await authorizeProjectAccess(actorId, projectId, ['ADMIN'], { mode: 'write' });
+  const access = await authorizeProjectAccess(actorId, projectId, ESTIMATION_WRITE_ROLES, { mode: 'write' });
   const parsed = estimationHeaderCreateSchema.parse(input);
 
   assertFieldPermissions(
@@ -350,7 +359,7 @@ export async function deleteEstimationHeader(
   projectId: string,
   headerId: string,
 ): Promise<{ id: string }> {
-  const access = await authorizeProjectAccess(actorId, projectId, ['ADMIN'], { mode: 'write' });
+  const access = await authorizeProjectAccess(actorId, projectId, ESTIMATION_WRITE_ROLES, { mode: 'write' });
 
   assertFieldPermissions(access.effectiveRole, 'EstimationBudgetHeader', {}, 'DELETE');
 
@@ -537,7 +546,7 @@ export async function saveEstimationHeaderItems(
   headerId: string,
   input: SaveEstimationHeaderInput,
 ): Promise<EstimationBudgetHeaderDTO> {
-  const access = await authorizeProjectAccess(actorId, projectId, ['ADMIN'], { mode: 'write' });
+  const access = await authorizeProjectAccess(actorId, projectId, ESTIMATION_WRITE_ROLES, { mode: 'write' });
   const parsed = saveEstimationHeaderSchema.parse(input);
 
   const saved = await withTransaction(async (tx) => {
@@ -561,7 +570,7 @@ export async function saveEstimationBudget(
   projectId: string,
   input: SaveEstimationBudgetInput,
 ): Promise<EstimationBudgetDTO> {
-  const access = await authorizeProjectAccess(actorId, projectId, ['ADMIN'], { mode: 'write' });
+  const access = await authorizeProjectAccess(actorId, projectId, ESTIMATION_WRITE_ROLES, { mode: 'write' });
   const parsed = saveEstimationBudgetSchema.parse(input);
 
   await withTransaction(async (tx) => {

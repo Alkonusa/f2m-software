@@ -12,7 +12,9 @@ berdiri sendiri dan hanya memakai identitas proyek serta Master Material.
 | `/estimasi/budget/[idproject]` | Workspace Master-Detail: HEADER Kode Budget → CONTENT material & tarikan |
 
 Grup sidebar baru **Estimasi** (setara Finance dan Master Data) dengan item **Budget Proyek**.
-RBAC mengikuti Master Data: saat ini hanya `ADMIN` (`ESTIMATION_ROLES = MASTER_DATA_ROLES`).
+RBAC: `ESTIMATION_ROLES = ['ADMIN', 'ESTIMATOR', 'QS']`. `ESTIMATOR` mengisi/mengubah/menghapus
+budget pada proyek tempat ia menjadi `ProjectMember`; `QS` hanya membaca dan tetap menjadi
+approver FPB Addendum; `ADMIN` akses penuh.
 
 ## 2. Skema database
 

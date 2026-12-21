@@ -1,6 +1,6 @@
 'use client';
 
-import { ClipboardList, FileCheck2, FileClock, FileX2, FlaskConical, Plus } from 'lucide-react';
+import { ClipboardList, FileCheck2, FileClock, FileX2, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -80,13 +80,11 @@ export function MaterialRequestPage({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Link href="/operasional/fpb/mockup">
-            <Button
-              variant="outline"
-              leadingIcon={<FlaskConical aria-hidden className="size-4" />}
-            >
-              Mockup Budget
-            </Button>
+          <Link href="/operasional/fpb/addendum">
+            <Button variant="outline">FPB Addendum</Button>
+          </Link>
+          <Link href="/operasional/fpb/overbudget">
+            <Button variant="outline">FPB Overbudget</Button>
           </Link>
           {isAdmin ? (
             <Button

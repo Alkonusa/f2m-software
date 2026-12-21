@@ -30,7 +30,7 @@ export default async function EstimationBudgetWorkspacePage({
       <AppShell user={user}>
         <div className="mx-auto max-w-lg space-y-3 py-16 text-center">
           <Alert tone="danger" title="Akses ditolak">
-            Halaman Estimasi Budget hanya dapat diakses oleh ADMIN.
+            Halaman Estimasi Budget hanya dapat diakses oleh ADMIN, Estimator, dan QS.
           </Alert>
           <Link href="/">
             <Button type="button" variant="outline">
@@ -64,7 +64,7 @@ export default async function EstimationBudgetWorkspacePage({
         </Link>
 
         {budget ? (
-          <EstimationWorkspace initialBudget={budget} />
+          <EstimationWorkspace initialBudget={budget} readOnly={user.role === 'QS'} />
         ) : (
           <Alert tone="danger" title="Estimasi tidak dapat dimuat">
             {loadError ?? 'Proyek tidak ditemukan.'}

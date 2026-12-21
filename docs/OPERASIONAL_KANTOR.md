@@ -61,6 +61,11 @@ Perubahan aditif:
   Enum baru: `MaterialRequestApprovalStatus`
   (`MENUNGGU`/`DISETUJUI`/`DITOLAK`/`KLARIFIKASI`/`DIBATALKAN`).
 - Role sistem baru `QS` pada enum `SystemRole`.
+- `BudgetPool` (`budget_pools`, 2026-12-21) — registry identitas pool per
+  proyek: `projectId`, `kind` (`EstimationBudgetKind`), `code`,
+  `sourceReference?`, `notes?`. Unique `[projectId, kind, code]`; banyak pool
+  per jenis diperbolehkan (`KT-01`, `KT-02`, dst.). Belum terhubung ke FPB,
+  header Estimasi, atau item budget.
 
 ## 5. Nomor Dokumen
 
@@ -183,8 +188,9 @@ Semua route memakai `toErrorResponse(error, { route, method, userId })`.
   tidak ditampilkan; peringatan kuning bila qty melebihi sisa.
 - Dialog detail: rincian volume, snapshot sisa/kelebihan, riwayat approval, dan
   aksi sesuai tahap aktif.
-- Mockup `/operasional/fpb/mockup` adalah prototipe localStorage; aturan final
-  ada di modul FPB production ini.
+- Mockup `/operasional/fpb/mockup` sudah dihapus; FPB Addendum/Overbudget kini
+  punya halaman database sendiri di `/operasional/fpb/addendum` dan
+  `/operasional/fpb/overbudget` (lihat `docs/FPB_ADDENDUM_OVERBUDGET.md`).
 
 ## 11. Pengujian
 
@@ -205,10 +211,15 @@ Semua route memakai `toErrorResponse(error, { route, method, userId })`.
 - Mockup lama belum diperbarui ke aturan qty-only.
 - Seeder belum mengisi contoh pool Addendum/Overbudget dan rantai approval.
 - Harga masih ada di modul Estimasi sampai PO Operasional menjadi sumber harga.
+- Tabel `BudgetPool` baru berupa registry; belum ada service/API/UI, backfill,
+  atau relasi ke FPB sehingga posisi sisa/over masih dihitung dari
+  `EstimationBudgetItem` seperti sebelumnya.
 
-## 13. Status Verifikasi (2026-12-20)
+## 13. Status Verifikasi (2026-12-21)
 
-- `npx prisma generate` + `npx prisma db push --skip-generate` sukses (aditif).
+- `npx prisma validate` + `npx prisma db push` sukses (tabel `budget_pools`).
+- `npx prisma generate` sukses (hentikan dev server dulu bila `EPERM` pada
+  `query_engine-windows.dll.node`).
 - `npx tsc --noEmit` lulus.
 - `npx vitest run` 60 file / 541 test lulus.
 - `npx next build` sukses.

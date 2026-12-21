@@ -5,7 +5,9 @@ import { z } from 'zod';
 export const SYSTEM_ROLES = [
   'ADMIN',
   'DIREKSI',
+  'ESTIMATOR',
   'PIC_PROYEK',
+  'QS',
   'PM_PROYEK',
   'PURCHASING',
   'KEUANGAN',

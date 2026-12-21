@@ -69,9 +69,11 @@ Pisahkan logika bisnis inti dari framework UI dan ORM agar mudah diuji secara te
 
 ## 4. Keamanan, RBAC & Audit Trail
 
-1. **7 Role Sistem (`SystemRole`):**
+1. **8 Role Sistem (`SystemRole`):**
    - `ADMIN`: Akses penuh ke seluruh proyek, konfigurasi kontrak/lead-time, manajemen user, dan semua modul.
    - `DIREKSI`: Akses baca (_Read-Only_) ke seluruh proyek di Portfolio Dashboard, grafik arus kas, dan fitur Export Excel (`.xlsx`). Dilarang memodifikasi data (kecuali prosedur darurat buka kembali periode).
+   - `ESTIMATOR`: Mengisi, mengubah, dan menghapus Estimasi Budget (header & item material) pada proyek yang ditugaskan (`ProjectMember`).
+   - `QS`: Membaca Estimasi Budget dan memegang tahap approval FPB Addendum (`QS → Direksi`).
    - `PIC_PROYEK`: Tim lapangan (PIC Proyek). Untuk sementara hak aksesnya identik dengan `PM_PROYEK`: hanya mengubah `mosTargetDate` pada item material di proyek yang ditugaskan (`ProjectMember`).
    - `PM_PROYEK`: Tim lapangan (PM Proyek). Untuk sementara identik dengan `PIC_PROYEK`; hak akses masing-masing akan ditetapkan kemudian.
    - `PURCHASING`: Hanya diizinkan mengelola item pengadaan (`brand`, `supplierName`, `poNumber`, `isForecast`, `dpPercentage`, `settlementTermDays`, `productionLeadDays`, `pbBudgetValue`, `poValue`, dan multi-PO) pada proyek yang ditugaskan kepadanya.
@@ -330,7 +332,7 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 - **Material:** satu-satunya sumber adalah Master Material. Modal **Tambah Item** menampilkan pencarian + **maksimal 15 material** dengan checkbox; material terpilih menjadi baris dengan UOM dari master, sedangkan QTY, deskripsi tarikan, spesifikasi, dan harga satuan diisi estimator. Tidak ada input material manual.
 - **API:** `GET/PUT /api/estimation/budget/[projectId]`, `POST /api/estimation/budget/[projectId]/headers`, `PUT/DELETE /api/estimation/budget/[projectId]/headers/[headerId]`, dan `GET /api/master/materials/options?q=`. Semua memakai `toErrorResponse(error, { route, method, userId })`; server menghitung ulang total dan membuat `no`.
 - **Simpan:** **Simpan Pekerjaan** per Kode Budget aktif dan **Simpan Semua** seluruh proyek (satu transaksi). **Cancel** mengembalikan draft ke snapshot terakhir. Batas 500 item/pekerjaan dan 50 header/proyek.
-- **RBAC & audit:** `ESTIMATION_ROLES = MASTER_DATA_ROLES` (saat ini `ADMIN`). Entity estimasi terdaftar di `AUDIT_ENTITIES`/`ENTITY_FIELDS`; CREATE/UPDATE/DELETE dicatat ke `ActivityLog` dalam transaksi yang sama dan tampil di halaman superadmin.
+- **RBAC & audit:** `ESTIMATION_ROLES = ['ADMIN', 'ESTIMATOR', 'QS']`; `ESTIMATOR` mengisi budget, `QS` hanya membaca, `ADMIN` penuh. Entity estimasi terdaftar di `AUDIT_ENTITIES`/`ENTITY_FIELDS`; CREATE/UPDATE/DELETE dicatat ke `ActivityLog` dalam transaksi yang sama dan tampil di halaman superadmin.
 - **UI:** judul "Divisi Estimasi - Breakdown Material & Tarikan", Total Estimasi Keseluruhan, tabel HEADER `max-h-[200px]` + baris terpilih ter-highlight + auto-select baris pertama, tabel CONTENT `max-h-[360px]` dengan `thead` sticky, 8 kolom (No, Material/Spesifikasi, Tarikan, QTY, UOM, Harga Satuan, Total Harga readonly, Hapus), footer total aktif, serta tombol aksi bawah. Nominal diformat `id-ID`.
 - **Verifikasi 2026-12-20:** `npx prisma db push` + `npx prisma generate` sukses; `npx tsc --noEmit` lulus; `npx vitest run` 54 file test lulus; `npx next build` sukses. Rincian: `docs/ESTIMASI_BUDGET.md`.
 
@@ -347,7 +349,9 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 - **Pencarian:** `q` mencakup nomor FPB, catatan, kode/nama proyek, pemohon, dan nama material. `normalizeMaterialRequestSearch` mengubah pola manual seperti `*pipa*` menjadi pencarian contains `pipa`.
 - **Verifikasi 2026-12-20:** `npx prisma generate` + `npx prisma db push` sukses; `npx tsc --noEmit` lulus; `npx vitest run` 58 file / 517 test lulus; `npx next build` sukses. Rincian: `docs/OPERASIONAL_KANTOR.md`.
 
-## 26. Mockup UI FPB + Budget Pool + Approval Berjenjang (Ditambahkan 2026-12-20)
+## 26. Mockup UI FPB + Budget Pool + Approval Berjenjang (Ditambahkan 2026-12-20, Digantikan 2026-12-21)
+
+- **Status:** historis. Mockup `/operasional/fpb/mockup` dihapus 2026-12-21; penggantinya modul database FPB Addendum/Overbudget (§30).
 
 - **Tujuan:** validasi alur bersama PIC/QS/Direksi sebelum schema database dan backend final. Mockup belum memakai API/Prisma; data hanya di localStorage.
 - **Lokasi:** `/operasional/fpb/mockup` dengan tautan **Mockup Budget** di halaman FPB. Memakai `AppShell` dan komponen UI yang sudah ada. Berkas: `src/app/operasional/fpb/mockup/page.tsx` dan `src/components/operasional/fpb-budget-mockup*.ts(x)`.
@@ -355,7 +359,7 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 - **Approval berjenjang:** Addendum `QS → DIREKSI`; Overbudget `PIC_PROYEK → DIREKSI`. PIC/QS hanya memverifikasi, Direksi keputusan akhir. Tahap mendukung **Setujui**, **Tolak**, **Minta Klarifikasi**, jawaban pengaju, dan pembatalan tahap berikutnya setelah penolakan.
 - **Penomoran:** `{urut}/FPB-P/KT/{kode proyek}/ATI-SBY/{MM-yy}` untuk Addendum; Overbudget memakai format standar tanpa segmen KT. Satu seri lintas pool dan nomor terkunci saat FPB dibuat.
 - **Penanda:** baris kuning = qty melebihi sisa (snapshot saat FPB dibuat), merah/minus = sisa item negatif dan tetap ditampilkan minus. FPB hanya berisi volume/qty, tanpa harga. Setiap FPB menyimpan snapshot material, UOM, sisa, dan kelebihan qty.
-- **Penyimpanan:** kunci localStorage `f2m.fpb-budget-mockup.v1` lewat external store `useSyncExternalStore` (auto-save, tombol **Reset Mockup**). Katalog material mock dan baris budget diisi manual; belum ada data demo. Qty memakai `decimal.js`.
+- **Penyimpanan:** kunci localStorage `f2m.fpb-budget-mockup.v1` lewat external store `useSyncExternalStore` (auto-save, tombol **Reset Mockup**). Baris budget diisi manual setelah memilih material dari Master Material; belum ada data demo. Qty memakai `decimal.js`.
 - **Batasan:** tanpa pool Kontrak, tanpa subsidi silang, approval disimulasikan (bukan RBAC nyata), data per browser, bukan untuk produksi.
 - **Verifikasi 2026-12-20:** `npx tsc --noEmit` lulus; ESLint berkas terkait lulus; `npx vitest run` 60 file / 541 test lulus; `npx next build` sukses. Rincian: `docs/MOCKUP_FPB_BUDGET_APPROVAL.md`.
 
@@ -373,3 +377,42 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 - **Service/UI:** `materialRequestService.ts` memakai snapshot volume dan rantai approval; `estimationService.ts` menerima `budgetKind`/`sourceReference`; `material-request-dialog.tsx`, `material-request-detail-dialog.tsx`, dan `material-request-page.tsx` menampilkan volume, badge pool, peringatan over, serta riwayat approval. `member-dialog.tsx` menyediakan role QS.
 - **RBAC/audit:** entity `MaterialRequestApproval` terdaftar di `AUDIT_ENTITIES`/`ENTITY_FIELDS`; `EstimationBudgetHeader` menambah field `budgetKind`/`sourceReference`; mutasi tetap dicatat ke `ActivityLog`.
 - **Verifikasi 2026-12-20:** `npx prisma generate` + `npx prisma db push --skip-generate` sukses (aditif); `npx tsc --noEmit` lulus; `npx vitest run` 60 file / 541 test lulus; `npx next build` sukses. Rincian: `docs/OPERASIONAL_KANTOR.md` dan `docs/ESTIMASI_BUDGET.md`.
+
+## 28. Entitas `BudgetPool` dari Mockup FPB (Ditambahkan 2026-12-21)
+
+- **Ringkasan:** identitas pool pada mockup FPB berbasis localStorage (`budgets[pool]` dengan `code` dan `sourceReference`) diangkat menjadi model database `BudgetPool` (`budget_pools`). Material, budget, dan FPB tetap memakai modul yang sudah ada (Master Material, Estimasi, dan Operasional FPB).
+- **Skema aditif:** `BudgetPool` berisi `id`, `projectId`, `kind` (`EstimationBudgetKind`), `code`, `sourceReference?`, `notes?`, `createdAt`, `updatedAt`; FK `projectId` ke `Project` dengan `onDelete: Cascade`; unique `[projectId, kind, code]`; index `[projectId, kind]`. `Project` hanya mendapat relasi balik `budgetPools`.
+- **Keputusan:** satu proyek boleh memiliki banyak pool per jenis (`KT-01`, `KT-02`, dst.). Pool **belum** dihubungkan ke `MaterialRequest`, `EstimationBudgetHeader`, atau item budget; `sourceReference` pada header Estimasi tidak dipindahkan. Tidak ada backfill data dijalankan, sehingga tabel pool masih kosong sampai service/UI pool dibuat.
+- **Di luar cakupan iterasi ini:** service/API/UI CRUD pool, plafon pool dan approval Direksi, relasi FPB → pool, serta impor data localStorage lama.
+- **Verifikasi 2026-12-21:** `npx prisma validate` + `npx prisma db push` sukses (tabel `budget_pools` tersinkron); `npx prisma generate` sukses (sempat `EPERM` selama dev server mengunci `query_engine-windows.dll.node`); `npx tsc --noEmit` lulus; `npx vitest run` 60 file / 541 test lulus; `npx next build` sukses. Rincian: `docs/OPERASIONAL_KANTOR.md`.
+
+## 29. Mockup FPB Memakai Master Material (Ditambahkan 2026-12-21, Digantikan 2026-12-21)
+
+- **Status:** historis. Seluruh berkas mockup dihapus; FPB Addendum/Overbudget sekarang tersimpan di database (§30).
+
+- **Ringkasan:** katalog material mock di `/operasional/fpb/mockup` dihapus. Material untuk baris budget Addendum (KT) dan Overbudget kini dipilih dari **Master Material** sungguhan, bukan input sendiri.
+- **Store:** `MockMaterial`, `MockState.materials`, dan `normalizeMockMaterial` dihapus dari `fpb-budget-mockup-store.ts`. `loadMockState` mengabaikan key `materials` pada data localStorage lama tanpa menaikkan versi; snapshot `materialName`/`uom` di baris budget dan FPB tetap dipertahankan.
+- **UI:** kartu **Master Material (mock)** beserta form tambah/hapus dihapus dari `fpb-budget-mockup.tsx`. Kolom Material pada tabel budget memakai `MockMaterialPickerModal` (single-select, pencarian debounce 300 ms ke `GET /api/master/materials/options?q=`, maks. 15 hasil). Tombol **Tambah Material** langsung membuka picker dan baris dibuat setelah material dipilih; UOM mengikuti `unit` master.
+- **RBAC:** endpoint opsi material tetap khusus `ADMIN`. `page.tsx` meneruskan `userRole`; tombol pemilihan material nonaktif untuk role lain dengan catatan informatif, sedangkan baris budget lama tetap dapat dilihat dan dihapus.
+- **Verifikasi 2026-12-21:** `npx tsc --noEmit` lulus; `npx vitest run` 60 file / 541 test lulus; `npx next build` sukses. Rincian: `docs/MOCKUP_FPB_BUDGET_APPROVAL.md`.
+
+## 30. FPB Addendum & Overbudget Tersimpan di Database (Ditambahkan 2026-12-21)
+
+- **Ringkasan:** FPB Addendum (kerja tambah) dan FPB Overbudget kini modul database tersendiri dengan tabel baru `BudgetFpb`, bukan mockup/localStorage. Material diambil dari seluruh Master Material tanpa budget table dan tanpa batas qty. Halaman: `/operasional/fpb/addendum` dan `/operasional/fpb/overbudget`; ringkasan material: `/operasional/fpb/addendum/material` dan `/operasional/fpb/overbudget/material`.
+- **Skema aditif:** enum `BudgetFpbKind` (`ADDENDUM`/`OVERBUDGET`); model `BudgetFpb` (`budget_fpbs`), `BudgetFpbItem` (`budget_fpb_items`), `BudgetFpbApproval` (`budget_fpb_approvals`) dengan FK ke `Project`, `User`, dan `MaterialMaster`. Status memakai `MaterialRequestStatus`/`MaterialRequestApprovalStatus` yang sudah ada. Diterapkan via `npx prisma db push` + `npx prisma generate`.
+- **Nomor dokumen:** `{urut}/FPB-P/KT/{proyek}/ATI-SBY/{MM-yy}` (Addendum) dan `{urut}/FPB-P/OVER/{proyek}/ATI-SBY/{MM-yy}` (Overbudget), dibuat server dalam transaksi memakai `OperationalDocumentCounter` key `FPB`. Engine murni `buildBudgetFpbNumber` di `src/core/engine/budgetFpb.ts`.
+- **Approval:** Addendum `QS → Direksi`; Overbudget `PIC Proyek → Direksi`. Aksi `submit`/`approve`/`reject`/`clarify`/`answer`/`cancel`; hanya tahap aktif yang bisa diputuskan; penolakan membatalkan tahap berikutnya. Direksi global, QS/PIC wajib anggota proyek dengan role yang sama.
+- **RBAC & audit:** baca halaman `ADMIN`/`DIREKSI`/`QS`/`PIC_PROYEK`; buat/ajukan/batalkan `ADMIN`; keputusan sesuai tahap. Entitas `BudgetFpb`, `BudgetFpbItem`, `BudgetFpbApproval` terdaftar di `AUDIT_ENTITIES`/`ENTITY_FIELDS` dan setiap mutasi dicatat ke `ActivityLog` dalam transaksi.
+- **API:** `GET/POST /api/operasional/budget-fpb`, `GET /api/operasional/budget-fpb/[id]`, `POST /api/operasional/budget-fpb/[id]/action`, `GET /api/operasional/budget-fpb/summary?kind=`. Semua memakai `toErrorResponse`.
+- **Ringkasan material:** menjumlahkan qty per material + UOM dari FPB aktif (`DIAJUKAN`, `PERLU_KLARIFIKASI`, `DISETUJUI`) memakai `decimal.js` (`summarizeBudgetFpbMaterials`); `DITOLAK`/`DIBATALKAN` tidak dihitung. Contoh: material `MAT-0001` qty 5 + 3 = total 8.
+- **Mockup dihapus:** route `/operasional/fpb/mockup` dan seluruh `fpb-budget-mockup*.tsx` beserta tesnya dihapus; tautan di halaman FPB diganti **FPB Addendum** dan **FPB Overbudget**.
+- **Verifikasi 2026-12-21:** `npx prisma db push` + `npx prisma generate` sukses; `npx tsc --noEmit` lulus; `npx vitest run` 60 file / 538 test lulus; `npx next build` sukses. Rincian: `docs/FPB_ADDENDUM_OVERBUDGET.md`.
+
+## 31. Role Estimator & QS pada Estimasi Budget (Ditambahkan 2026-12-21)
+
+- **Ringkasan:** role sistem baru `ESTIMATOR` ditambahkan ke `SystemRole`. Modul Estimasi Budget kini dibuka untuk `ADMIN`, `ESTIMATOR`, dan `QS` (`ESTIMATION_ROLES`), dengan akses proyek berbasis `ProjectMember`.
+- **Hak akses:** `ESTIMATOR` mengisi/mengubah/menghapus header dan item Estimasi Budget; `QS` hanya membaca (tanpa action/field policy tulis) dan tetap approver FPB Addendum (`QS → Direksi`); `ADMIN` tetap penuh dan global. `DIREKSI` tidak dibuka ke modul Estimasi.
+- **Backend:** `estimationService.ts` memakai `ESTIMATION_READ_ROLES = ['ADMIN','ESTIMATOR','QS']` untuk baca dan `ESTIMATION_WRITE_ROLES = ['ADMIN','ESTIMATOR']` untuk tulis. Daftar proyek Estimasi discoping ke keanggotaan untuk non-ADMIN.
+- **UI:** `EstimationWorkspace` menerima prop `readOnly`; QS melihat data tanpa dapat mengubah input, menambah/menghapus baris, atau menyimpan.
+- **Sinkronisasi role:** `ESTIMATOR` dan `QS` ditambahkan ke daftar `SYSTEM_ROLES` di `src/server/validation/common.ts` dan `src/server/auth/token.ts`; pilihan role di dialog pengguna/anggota proyek ikut diperbarui. Seeder demo membuat akun `estimator` dan `qs` beserta keanggotaan proyek sampel.
+- **Verifikasi 2026-12-21:** `npx prisma generate` + `npx prisma db push` sukses (dev server dihentikan sementara karena mengunci `query_engine-windows.dll.node`); `npx tsc --noEmit` lulus; `npx vitest run` 61 file / 541 test lulus; `npx next build` sukses. Rincian: `docs/ESTIMASI_BUDGET.md`.

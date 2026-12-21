@@ -75,7 +75,13 @@ function serializeItems(items: readonly EstimationBudgetItemDTO[]): Record<strin
   }));
 }
 
-export function EstimationWorkspace({ initialBudget }: { initialBudget: EstimationBudgetDTO }) {
+export function EstimationWorkspace({
+  initialBudget,
+  readOnly = false,
+}: {
+  initialBudget: EstimationBudgetDTO;
+  readOnly?: boolean;
+}) {
   const { toast } = useToast();
   const project = initialBudget.project;
 
@@ -374,6 +380,13 @@ export function EstimationWorkspace({ initialBudget }: { initialBudget: Estimati
         </div>
       </div>
 
+      {readOnly ? (
+        <Alert tone="info" title="Mode baca">
+          Role QS hanya dapat melihat budget. Input, ubah, dan hapus budget dilakukan oleh
+          Estimator atau Administrator.
+        </Alert>
+      ) : null}
+
       <section className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-slate-900">Kode Budget / Jenis Pekerjaan</h2>
@@ -383,7 +396,7 @@ export function EstimationWorkspace({ initialBudget }: { initialBudget: Estimati
             variant="outline"
             leadingIcon={<Plus aria-hidden className="size-4" />}
             onClick={openCreateHeader}
-            disabled={busy}
+            disabled={busy || readOnly}
           >
             Tambah Kode Budget
           </Button>
@@ -475,7 +488,7 @@ export function EstimationWorkspace({ initialBudget }: { initialBudget: Estimati
                               setActionError(null);
                               setDeleteTarget(header);
                             }}
-                            disabled={busy}
+                            disabled={busy || readOnly}
                           />
                         </div>
                       </td>
@@ -515,7 +528,7 @@ export function EstimationWorkspace({ initialBudget }: { initialBudget: Estimati
               variant="outline"
               leadingIcon={<Plus aria-hidden className="size-4" />}
               onClick={() => setPickerOpen(true)}
-              disabled={!activeHeader || busy}
+              disabled={!activeHeader || busy || readOnly}
             >
               Tambah Item
             </Button>
@@ -525,7 +538,7 @@ export function EstimationWorkspace({ initialBudget }: { initialBudget: Estimati
               leadingIcon={<Save aria-hidden className="size-4" />}
               onClick={() => void handleSaveHeader()}
               loading={saving === 'save-header'}
-              disabled={!activeHeader || busy}
+              disabled={!activeHeader || busy || readOnly}
             >
               Simpan Pekerjaan
             </Button>
@@ -587,7 +600,7 @@ export function EstimationWorkspace({ initialBudget }: { initialBudget: Estimati
                           onChange={(event) =>
                             patchItem(item.id, { specification: event.target.value || null })
                           }
-                          disabled={busy}
+                          disabled={busy || readOnly}
                         />
                       </td>
                       <td className="border border-slate-200 px-2 py-2">
@@ -598,7 +611,7 @@ export function EstimationWorkspace({ initialBudget }: { initialBudget: Estimati
                           onChange={(event) =>
                             patchItem(item.id, { deskripsiTarikan: event.target.value })
                           }
-                          disabled={busy}
+                          disabled={busy || readOnly}
                         />
                       </td>
                       <td className="border border-slate-200 px-2 py-2">
@@ -611,7 +624,7 @@ export function EstimationWorkspace({ initialBudget }: { initialBudget: Estimati
                           aria-label={`QTY item ${item.no}`}
                           value={item.qty}
                           onChange={(event) => patchItem(item.id, { qty: event.target.value })}
-                          disabled={busy}
+                          disabled={busy || readOnly}
                         />
                       </td>
                       <td className="border border-slate-200 px-2 py-2">
@@ -619,7 +632,7 @@ export function EstimationWorkspace({ initialBudget }: { initialBudget: Estimati
                           aria-label={`UOM item ${item.no}`}
                           value={item.uom}
                           onChange={(event) => patchItem(item.id, { uom: event.target.value })}
-                          disabled={busy}
+                          disabled={busy || readOnly}
                         >
                           {uomOptions.map((uom) => (
                             <option key={uom} value={uom}>
@@ -640,7 +653,7 @@ export function EstimationWorkspace({ initialBudget }: { initialBudget: Estimati
                           onChange={(event) =>
                             patchItem(item.id, { hargaSatuan: event.target.value })
                           }
-                          disabled={busy}
+                          disabled={busy || readOnly}
                         />
                       </td>
                       <td className="border border-slate-200 px-2 py-2 text-right">
@@ -659,7 +672,7 @@ export function EstimationWorkspace({ initialBudget }: { initialBudget: Estimati
                           aria-label={`Hapus item ${item.no}`}
                           leadingIcon={<Trash2 aria-hidden className="size-4" />}
                           onClick={() => removeItem(item.id)}
-                          disabled={busy}
+                          disabled={busy || readOnly}
                         />
                       </td>
                     </tr>
@@ -690,7 +703,7 @@ export function EstimationWorkspace({ initialBudget }: { initialBudget: Estimati
             variant="outline"
             leadingIcon={<RotateCcw aria-hidden className="size-4" />}
             onClick={handleCancel}
-            disabled={busy}
+            disabled={busy || readOnly}
           >
             Cancel
           </Button>
@@ -699,7 +712,7 @@ export function EstimationWorkspace({ initialBudget }: { initialBudget: Estimati
             leadingIcon={<Save aria-hidden className="size-4" />}
             onClick={() => void handleSaveAll()}
             loading={saving === 'save-all'}
-            disabled={headers.length === 0 || busy}
+            disabled={headers.length === 0 || busy || readOnly}
           >
             Simpan Semua
           </Button>

@@ -15,6 +15,7 @@ import { ROLE_LABELS, type Role } from '@/lib/roles';
 const ROLES: Role[] = [
   'ADMIN',
   'DIREKSI',
+  'ESTIMATOR',
   'PIC_PROYEK',
   'QS',
   'PM_PROYEK',

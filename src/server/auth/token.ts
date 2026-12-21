@@ -25,7 +25,9 @@ export interface SessionUserInput {
 const SYSTEM_ROLES: readonly SystemRole[] = [
   'ADMIN',
   'DIREKSI',
+  'ESTIMATOR',
   'PIC_PROYEK',
+  'QS',
   'PM_PROYEK',
   'PURCHASING',
   'KEUANGAN',

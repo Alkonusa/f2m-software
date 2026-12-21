@@ -20,6 +20,7 @@ datasource db {
 enum SystemRole {
   ADMIN
   DIREKSI
+  ESTIMATOR
   PIC_PROYEK
   QS
   PM_PROYEK
@@ -120,6 +121,11 @@ model User {
   rejectedMaterialRequests MaterialRequest[]         @relation("MaterialRequestRejecter")
   materialRequestApprovals MaterialRequestApproval[] @relation("MaterialRequestApprovalDecider")
 
+  budgetFpbsRequested BudgetFpb[]         @relation("BudgetFpbRequester")
+  budgetFpbsApproved  BudgetFpb[]         @relation("BudgetFpbApprover")
+  budgetFpbsRejected  BudgetFpb[]         @relation("BudgetFpbRejecter")
+  budgetFpbApprovals  BudgetFpbApproval[] @relation("BudgetFpbApprovalDecider")
+
   @@map("users")
 }
 
@@ -143,7 +149,9 @@ model Project {
   divisions               Division[]
   budgetItems             MaterialBudgetItem[]
   estimationBudgetHeaders EstimationBudgetHeader[]
+  budgetPools             BudgetPool[]
   materialRequests        MaterialRequest[]
+  budgetFpbs              BudgetFpb[]
   members                 ProjectMember[]
   snapshots               PeriodSnapshot[]
   periodReopens           PeriodReopen[]
@@ -529,6 +537,7 @@ model MaterialMaster {
 
   estimationBudgetItems EstimationBudgetItem[]
   materialRequestItems  MaterialRequestItem[]
+  budgetFpbItems        BudgetFpbItem[]
 
   @@index([category, name])
   @@index([name])
@@ -614,6 +623,27 @@ model EstimationBudgetItem {
   @@index([headerId, sortOrder])
   @@index([materialMasterId])
   @@map("estimation_budget_items")
+}
+
+/// Identitas pool budget per proyek (KONTRAK / ADDENDUM-KT / OVERBUDGET).
+/// Menggantikan objek `budgets[pool]` pada mockup FPB berbasis localStorage.
+/// Belum dihubungkan ke FPB maupun header Estimasi; relasi ditambahkan aditif nanti.
+model BudgetPool {
+  id              String               @id @default(cuid())
+  projectId       String
+  kind            EstimationBudgetKind
+  code            String
+  sourceReference String?
+  notes           String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, kind, code])
+  @@index([projectId, kind])
+  @@map("budget_pools")
 }
 
 // ---------------------------------------------------------------------------
@@ -743,3 +773,93 @@ model MaterialRequestItem {
   @@index([materialMasterId])
   @@map("material_request_items")
 }
+
+// ---------------------------------------------------------------------------
+// FPB Addendum & Overbudget (tabel terpisah dari modul FPB utama)
+// ---------------------------------------------------------------------------
+
+/// Jenis FPB budget: kerja tambah (KT) atau di luar kontrak (OVER).
+enum BudgetFpbKind {
+  ADDENDUM
+  OVERBUDGET
+}
+
+/// FPB Addendum/Overbudget. Nomor memakai segmen KT/OVER setelah kode FPB-P.
+model BudgetFpb {
+  id             String                @id @default(cuid())
+  requestNumber  String                @unique
+  kind           BudgetFpbKind
+  status         MaterialRequestStatus @default(DRAFT)
+  projectId      String
+  requestedById  String
+  submittedAt    DateTime?
+  approvedById   String?
+  approvedAt     DateTime?
+  rejectedById   String?
+  rejectedAt     DateTime?
+  rejectedReason String?
+  notes          String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project     Project              @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  requestedBy User                 @relation("BudgetFpbRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+  approvedBy  User?                @relation("BudgetFpbApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  rejectedBy  User?                @relation("BudgetFpbRejecter", fields: [rejectedById], references: [id], onDelete: SetNull)
+  items       BudgetFpbItem[]
+  approvals   BudgetFpbApproval[]
+
+  @@index([kind, status])
+  @@index([kind, createdAt])
+  @@index([projectId])
+  @@index([requestedById])
+  @@map("budget_fpbs")
+}
+
+/// Baris material FPB Addendum/Overbudget dengan snapshot data Master Material.
+model BudgetFpbItem {
+  id               String  @id @default(cuid())
+  budgetFpbId      String
+  materialMasterId String?
+  materialCode     String
+  materialName     String
+  specification    String?
+  uom              String
+  qtyRequested     Decimal @db.Decimal(18, 4)
+  sortOrder        Int     @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  budgetFpb      BudgetFpb      @relation(fields: [budgetFpbId], references: [id], onDelete: Cascade)
+  materialMaster MaterialMaster? @relation(fields: [materialMasterId], references: [id], onDelete: SetNull)
+
+  @@index([budgetFpbId, sortOrder])
+  @@index([materialMasterId])
+  @@map("budget_fpb_items")
+}
+
+/// Satu tahap approval berjenjang FPB Addendum/Overbudget.
+model BudgetFpbApproval {
+  id           String                        @id @default(cuid())
+  budgetFpbId  String
+  step         Int
+  approverRole SystemRole
+  status       MaterialRequestApprovalStatus @default(MENUNGGU)
+  decidedById  String?
+  decidedAt    DateTime?
+  note         String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  budgetFpb BudgetFpb @relation(fields: [budgetFpbId], references: [id], onDelete: Cascade)
+  decidedBy User?     @relation("BudgetFpbApprovalDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  @@unique([budgetFpbId, step])
+  @@index([budgetFpbId, status])
+  @@index([decidedById])
+  @@map("budget_fpb_approvals")
+}
+

@@ -1,6 +1,7 @@
 export type Role =
   | 'ADMIN'
   | 'DIREKSI'
+  | 'ESTIMATOR'
   | 'PIC_PROYEK'
   | 'QS'
   | 'PM_PROYEK'
@@ -10,6 +11,7 @@ export type Role =
 export const ROLE_LABELS: Record<Role, string> = {
   ADMIN: 'Administrator',
   DIREKSI: 'Direksi',
+  ESTIMATOR: 'Estimator',
   PIC_PROYEK: 'PIC Proyek',
   QS: 'QS (Quantity Surveyor)',
   PM_PROYEK: 'PM Proyek',
@@ -37,9 +39,9 @@ export const MASTER_DATA_ROLES: Role[] = ['ADMIN'];
 
 /**
  * Role yang boleh membuka modul Estimasi (Budget Proyek).
- * Disamakan dengan RBAC Master Data sesuai keputusan pemilik produk.
+ * Estimator mengisi budget; QS hanya membaca dan tetap meng-approve FPB Addendum.
  */
-export const ESTIMATION_ROLES: Role[] = MASTER_DATA_ROLES;
+export const ESTIMATION_ROLES: Role[] = ['ADMIN', 'ESTIMATOR', 'QS'];
 
 /**
  * Role yang boleh membuka modul Operasional Kantor (FPB).
@@ -95,6 +97,7 @@ export const FINANCE_BILLING_STATUS_LABELS: Record<string, string> = {
 export const ROLE_DESCRIPTIONS: Record<Role, string> = {
   ADMIN: 'Akses penuh seluruh proyek dan konfigurasi sistem.',
   DIREKSI: 'Akses baca (read-only) seluruh proyek dan laporan.',
+  ESTIMATOR: 'Mengisi dan mengubah budget estimasi material pada proyek yang ditugaskan.',
   PIC_PROYEK: 'Mengubah tanggal MOS pada proyek yang ditugaskan (sementara setara PM Proyek).',
   QS: 'Memverifikasi kuantitas, harga, dan addendum; menyetujui FPB pool Addendum.',
   PM_PROYEK: 'Mengubah tanggal MOS pada proyek yang ditugaskan (sementara setara PIC Proyek).',
@@ -106,6 +109,7 @@ export const ROLE_DESCRIPTIONS: Record<Role, string> = {
 export const ROLE_BADGE_CLASS: Record<Role, string> = {
   ADMIN: 'bg-indigo-50 text-indigo-700 ring-indigo-200',
   DIREKSI: 'bg-amber-50 text-amber-700 ring-amber-200',
+  ESTIMATOR: 'bg-cyan-50 text-cyan-700 ring-cyan-200',
   PIC_PROYEK: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
   QS: 'bg-fuchsia-50 text-fuchsia-700 ring-fuchsia-200',
   PM_PROYEK: 'bg-teal-50 text-teal-700 ring-teal-200',
@@ -186,5 +190,8 @@ export const ENTITY_LABELS: Record<string, string> = {
   MaterialRequest: 'Form Permintaan Barang',
   MaterialRequestItem: 'Item Permintaan Barang',
   MaterialRequestApproval: 'Tahap Approval FPB',
+  BudgetFpb: 'FPB Addendum/Overbudget',
+  BudgetFpbItem: 'Item FPB Addendum/Overbudget',
+  BudgetFpbApproval: 'Tahap Approval FPB Addendum/Overbudget',
   User: 'Pengguna',
 };

@@ -76,6 +76,18 @@ const DEMO_USERS: readonly DemoUser[] = [
     name: "Staf Keuangan",
     role: "KEUANGAN",
   },
+  {
+    username: "estimator",
+    email: "estimator@f2m.co.id",
+    name: "Estimator Budget",
+    role: "ESTIMATOR",
+  },
+  {
+    username: "qs",
+    email: "qs@f2m.co.id",
+    name: "Quantity Surveyor",
+    role: "QS",
+  },
 ];
 
 const DIVISIONS = [
@@ -816,7 +828,7 @@ async function main(): Promise<void> {
       }
 
       // 5. Keanggotaan tim operasional
-      for (const username of ["pic", "pm", "purchasing", "keuangan"]) {
+      for (const username of ["pic", "pm", "purchasing", "keuangan", "estimator", "qs"]) {
         const userId = users.get(username);
         const demoUser = DEMO_USERS.find(
           (candidate) => candidate.username === username,

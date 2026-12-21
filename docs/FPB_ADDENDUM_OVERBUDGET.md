@@ -1,0 +1,111 @@
+# FPB Addendum & Overbudget
+
+Status: **aktif** (ditambahkan 2026-12-21). Data disimpan di database PostgreSQL,
+bukan localStorage.
+
+## 1. Ringkasan
+
+FPB Addendum (kerja tambah) dan FPB Overbudget adalah dua jenis Form Permintaan
+Barang untuk material yang diambil dari seluruh Master Material, tanpa budget
+table dan tanpa batas qty. Keduanya memakai tabel sendiri (`BudgetFpb`) yang
+terpisah dari modul FPB utama (`MaterialRequest`).
+
+- Route daftar: `/operasional/fpb/addendum` dan `/operasional/fpb/overbudget`.
+- Route ringkasan material: `/operasional/fpb/addendum/material` dan
+  `/operasional/fpb/overbudget/material`.
+- Halaman dapat dibuka `ADMIN`, `DIREKSI`, `QS`, dan `PIC_PROYEK`.
+- Hanya `ADMIN` yang membuat/mengajukan FPB; approval mengikuti jenis FPB.
+
+## 2. Model Database
+
+| Tabel | Isi |
+|---|---|
+| `budget_fpbs` (`BudgetFpb`) | Nomor FPB, jenis, status, proyek, pemohon, tanggal, catatan, keputusan akhir |
+| `budget_fpb_items` (`BudgetFpbItem`) | Baris material + snapshot kode/nama/UOM dari Master Material dan qty |
+| `budget_fpb_approvals` (`BudgetFpbApproval`) | Tahap approval berjenjang (role, status, keputusan, catatan) |
+
+Enum `BudgetFpbKind` berisi `ADDENDUM` dan `OVERBUDGET`. Status memakai enum
+yang sudah ada (`MaterialRequestStatus`, `MaterialRequestApprovalStatus`) dan
+role approval memakai `SystemRole`.
+
+Nomor urut memakai `OperationalDocumentCounter` dengan key `FPB`, sehingga satu
+seri nomor dipakai bersama modul FPB lain.
+
+## 3. Nomor Dokumen
+
+- Addendum: `{urut 4 digit}/FPB-P/KT/{kode proyek}/ATI-SBY/{MM-yy}`
+- Overbudget: `{urut 4 digit}/FPB-P/OVER/{kode proyek}/ATI-SBY/{MM-yy}`
+
+Nomor dibuat server di dalam transaksi dan tidak berubah setelah tersimpan.
+Engine murni: `buildBudgetFpbNumber` di `src/core/engine/budgetFpb.ts`.
+
+## 4. Approval
+
+| Jenis | Rantai |
+|---|---|
+| Addendum | QS → Direksi |
+| Overbudget | PIC Proyek → Direksi |
+
+- Hanya tahap aktif yang dapat diputuskan.
+- Aksi: `submit`, `approve`, `reject`, `clarify`, `answer`, `cancel`.
+- Penolakan membatalkan tahap berikutnya.
+- Klarifikasi menahan FPB sampai pengaju (atau ADMIN) menjawab.
+- Direksi bersifat global; QS/PIC harus anggota proyek dengan role yang sama.
+
+## 5. RBAC & Audit
+
+- Baca halaman: `ADMIN`, `DIREKSI`, `QS`, `PIC_PROYEK`.
+- Buat/ajukan/batalkan: `ADMIN`.
+- Keputusan approval: role pada tahap aktif.
+- Entitas `BudgetFpb`, `BudgetFpbItem`, dan `BudgetFpbApproval` terdaftar di
+  `AUDIT_ENTITIES`/`ENTITY_FIELDS`.
+- Setiap mutasi dicatat ke `ActivityLog` dalam transaksi yang sama.
+
+## 6. API
+
+| Method | Route | Fungsi |
+|---|---|---|
+| GET | `/api/operasional/budget-fpb?kind=&q=&status=&page=` | Daftar + hitungan status |
+| POST | `/api/operasional/budget-fpb` | Buat FPB (ADMIN) |
+| GET | `/api/operasional/budget-fpb/[id]` | Detail |
+| POST | `/api/operasional/budget-fpb/[id]/action` | Aksi workflow |
+| GET | `/api/operasional/budget-fpb/summary?kind=` | Ringkasan material |
+
+Semua route memakai `toErrorResponse(error, { route, method, userId })` dan
+`requireAuth`.
+
+## 7. Ringkasan Material
+
+- Menjumlahkan qty per material + UOM dari FPB berstatus aktif: `DIAJUKAN`,
+  `PERLU_KLARIFIKASI`, dan `DISETUJUI`.
+- `DITOLAK` dan `DIBATALKAN` tidak dihitung.
+- Contoh: FPB1 material `MAT-0001` qty 5 + FPB2 material `MAT-0001` qty 3 =
+  total 8 pada satu baris.
+- Agregasi memakai `decimal.js` di engine (`summarizeBudgetFpbMaterials`), bukan
+  float JavaScript.
+- Kolom: Kode Material, Nama, UOM, Total Qty, Jumlah FPB, Nomor FPB.
+
+## 8. Berkas Utama
+
+- `prisma/schema.prisma` — enum `BudgetFpbKind`, model `BudgetFpb`,
+  `BudgetFpbItem`, `BudgetFpbApproval`.
+- `src/core/engine/budgetFpb.ts` + test `src/core/engine/__tests__/budgetFpb.test.ts`.
+- `src/server/validation/operational.ts` — skema create/action/list/summary.
+- `src/server/services/budgetFpbService.ts` — baca, tulis, approval, ringkasan.
+- `src/app/api/operasional/budget-fpb/**` — route API.
+- `src/components/operasional/budget-fpb/**` — halaman daftar, dialog, badge,
+  ringkasan, dan layar server.
+- `src/app/operasional/fpb/addendum/**` dan
+  `src/app/operasional/fpb/overbudget/**` — route halaman.
+
+## 9. Verifikasi 2026-12-21
+
+- `npx prisma db push` + `npx prisma generate` sukses.
+- `npx tsc --noEmit` lulus.
+- `npx vitest run` 60 file / 538 test lulus.
+- `npx next build` sukses.
+
+## 10. Pengganti Mockup
+
+Halaman mockup lama (`/operasional/fpb/mockup`, localStorage) dihapus.
+Dokumen `docs/MOCKUP_FPB_BUDGET_APPROVAL.md` hanya disimpan sebagai riwayat.

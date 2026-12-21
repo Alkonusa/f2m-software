@@ -21,6 +21,9 @@ export const AUDIT_ENTITIES = [
   'MaterialRequest',
   'MaterialRequestItem',
   'MaterialRequestApproval',
+  'BudgetFpb',
+  'BudgetFpbItem',
+  'BudgetFpbApproval',
   'User',
 ] as const;
 
@@ -146,6 +149,16 @@ export const ENTITY_FIELDS: Readonly<Record<AuditEntity, readonly string[]>> = O
     'qtyRequested',
   ],
   MaterialRequestApproval: ['note'],
+  BudgetFpb: ['kind', 'notes', 'rejectedReason'],
+  BudgetFpbItem: [
+    'materialMasterId',
+    'materialCode',
+    'materialName',
+    'specification',
+    'uom',
+    'qtyRequested',
+  ],
+  BudgetFpbApproval: ['note'],
   Subcontractor: [
     'code',
     'name',
@@ -219,6 +232,17 @@ export const ROLE_FIELD_POLICIES: Readonly<Record<SystemRole, Readonly<Record<st
   Object.freeze({
     [SystemRole.ADMIN]: adminPolicy(),
     [SystemRole.DIREKSI]: Object.freeze({}),
+    [SystemRole.ESTIMATOR]: Object.freeze({
+      EstimationBudgetHeader: ['namaPekerjaan', 'budgetKind', 'sourceReference'],
+      EstimationBudgetItem: [
+        'materialMasterId',
+        'specification',
+        'deskripsiTarikan',
+        'qty',
+        'uom',
+        'hargaSatuan',
+      ],
+    }),
     [SystemRole.PIC_PROYEK]: FIELD_TEAM_FIELD_POLICY,
     [SystemRole.QS]: Object.freeze({}),
     [SystemRole.PM_PROYEK]: FIELD_TEAM_FIELD_POLICY,
@@ -293,13 +317,20 @@ export const ROLE_ACTION_POLICIES: Readonly<
   [SystemRole.ADMIN]: adminActions(),
   [SystemRole.DIREKSI]: Object.freeze({
     MaterialRequestApproval: typeSafeActions('UPDATE'),
+    BudgetFpbApproval: typeSafeActions('UPDATE'),
+  }),
+  [SystemRole.ESTIMATOR]: Object.freeze({
+    EstimationBudgetHeader: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
+    EstimationBudgetItem: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
   }),
   [SystemRole.PIC_PROYEK]: Object.freeze({
     ...FIELD_TEAM_ACTION_POLICY,
     MaterialRequestApproval: typeSafeActions('UPDATE'),
+    BudgetFpbApproval: typeSafeActions('UPDATE'),
   }),
   [SystemRole.QS]: Object.freeze({
     MaterialRequestApproval: typeSafeActions('UPDATE'),
+    BudgetFpbApproval: typeSafeActions('UPDATE'),
   }),
   [SystemRole.PM_PROYEK]: FIELD_TEAM_ACTION_POLICY,
   [SystemRole.PURCHASING]: Object.freeze({
