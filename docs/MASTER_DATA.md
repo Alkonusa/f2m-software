@@ -290,3 +290,12 @@ Tanggal 2026-12-20 (Kode otomatis tanpa UI input/ubah):
 - Prefill material pada item anggaran.
 - Pemakaian subkon pada modul penugasan/termin subkontraktor.
 - Status aktif material saat sudah direferensikan entitas lain.
+
+## 13. Akses Estimator ke Master Data (Ditambahkan 2026-12-22)
+
+- `MASTER_DATA_ROLES` kini `['ADMIN', 'ESTIMATOR']`, sehingga menu Master Data tampil untuk Estimator.
+- Guard halaman `/master` dan `/master/proyek/[id]` menerima ADMIN dan ESTIMATOR.
+- `masterDataService` memakai `MASTER_ACCESS_ROLES = ['ADMIN', 'ESTIMATOR']` untuk seluruh operasi baca/tulis supplier, material, subkon, proyek, dan opsi material.
+- Kebijakan RBAC Estimator mencakup field/aksi `Project`, `Contract`, `Supplier`, `MaterialMaster`, dan `Subcontractor`, setara ADMIN pada modul ini.
+- Estimator tetap dapat mengisi Budget Proyek di modul Estimasi.
+- Akun demo `estimator` dan `qs` tersedia; password default demo `f2m12345` (dapat diganti lewat `DEMO_ACCOUNT_PASSWORD`).

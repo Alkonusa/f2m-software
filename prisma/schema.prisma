@@ -412,6 +412,8 @@ model Notification {
   overdueCycle      Int      @default(0)
   contractBillingId String?
   billingCycle      Int?
+  budgetFpbId       String?
+  approvalStep      Int?
   title             String
   message           String
   dueDate           DateTime @db.Date
@@ -424,9 +426,11 @@ model Notification {
   purchaseOrderItem PurchaseOrderItem? @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
   paymentTerm       PoPaymentTerm?     @relation(fields: [paymentTermId], references: [id], onDelete: Cascade)
   contractBilling   ContractBilling?   @relation(fields: [contractBillingId], references: [id], onDelete: Cascade)
+  budgetFpb         BudgetFpb?         @relation(fields: [budgetFpbId], references: [id], onDelete: Cascade)
 
   @@unique([userId, paymentTermId, overdueCycle])
   @@unique([userId, contractBillingId, billingCycle])
+  @@unique([userId, budgetFpbId, approvalStep])
   @@index([userId, isRead])
   @@index([projectId])
   @@index([createdAt])
@@ -803,12 +807,13 @@ model BudgetFpb {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  project     Project              @relation(fields: [projectId], references: [id], onDelete: Restrict)
-  requestedBy User                 @relation("BudgetFpbRequester", fields: [requestedById], references: [id], onDelete: Restrict)
-  approvedBy  User?                @relation("BudgetFpbApprover", fields: [approvedById], references: [id], onDelete: SetNull)
-  rejectedBy  User?                @relation("BudgetFpbRejecter", fields: [rejectedById], references: [id], onDelete: SetNull)
-  items       BudgetFpbItem[]
-  approvals   BudgetFpbApproval[]
+  project       Project             @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  requestedBy   User                @relation("BudgetFpbRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+  approvedBy    User?               @relation("BudgetFpbApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  rejectedBy    User?               @relation("BudgetFpbRejecter", fields: [rejectedById], references: [id], onDelete: SetNull)
+  items         BudgetFpbItem[]
+  approvals     BudgetFpbApproval[]
+  notifications Notification[]
 
   @@index([kind, status])
   @@index([kind, createdAt])
@@ -832,7 +837,7 @@ model BudgetFpbItem {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  budgetFpb      BudgetFpb      @relation(fields: [budgetFpbId], references: [id], onDelete: Cascade)
+  budgetFpb      BudgetFpb       @relation(fields: [budgetFpbId], references: [id], onDelete: Cascade)
   materialMaster MaterialMaster? @relation(fields: [materialMasterId], references: [id], onDelete: SetNull)
 
   @@index([budgetFpbId, sortOrder])
@@ -862,4 +867,3 @@ model BudgetFpbApproval {
   @@index([decidedById])
   @@map("budget_fpb_approvals")
 }
-

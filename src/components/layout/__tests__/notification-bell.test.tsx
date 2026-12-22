@@ -43,6 +43,9 @@ function makeNotification(overrides: Partial<NotificationDTO> = {}): Notificatio
     overdueCycle: 1,
     billingId: null,
     invoiceNumber: null,
+    budgetFpbId: null,
+    approvalStep: null,
+    fpbKind: null,
     daysOverdue: 14,
     title: 'Jatuh Tempo Lewat 1 Minggu (Siklus #1)',
     message: 'Pelunasan PO-001 (Proyek Gedung X) belum dibayar.',
@@ -261,6 +264,6 @@ describe('NotificationBell', () => {
       await screen.findByRole('button', { name: /Notifikasi \(tidak ada notifikasi baru\)/i }),
     );
 
-    expect(await screen.findByText('Belum ada pengingat jatuh tempo')).toBeInTheDocument();
+    expect(await screen.findByText('Belum ada notifikasi')).toBeInTheDocument();
   });
 });

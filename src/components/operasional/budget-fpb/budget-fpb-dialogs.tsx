@@ -369,6 +369,7 @@ export function BudgetFpbDetailDialog({
       setReason('');
       setAnswer('');
       toast('success', 'Aksi FPB berhasil diproses.');
+      window.dispatchEvent(new Event('f2m:approvals-changed'));
       onChanged();
     } catch (actionError) {
       const message = errorMessage(actionError);

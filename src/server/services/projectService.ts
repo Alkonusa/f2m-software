@@ -162,6 +162,23 @@ export async function getProjectDetail(
 ): Promise<ProjectDetailDTO> {
   await authorizeProjectAccess(userId, projectId, undefined, { mode: "read" });
 
+  return loadProjectDetail(projectId);
+}
+
+/**
+ * Detail proyek untuk halaman Master Proyek. ADMIN dan ESTIMATOR boleh membaca
+ * seluruh proyek tanpa harus menjadi anggota.
+ */
+export async function getProjectMasterDetail(
+  userId: string,
+  projectId: string,
+): Promise<ProjectDetailDTO> {
+  await authorizeGlobalAccess(userId, ["ADMIN", "ESTIMATOR"]);
+
+  return loadProjectDetail(projectId);
+}
+
+async function loadProjectDetail(projectId: string): Promise<ProjectDetailDTO> {
   const project = await db.project.findUnique({
     where: { id: projectId },
     include: {
@@ -260,7 +277,7 @@ export async function createProject(
   userId: string,
   input: ProjectCreateInput,
 ): Promise<ProjectDetailDTO> {
-  const user = await authorizeGlobalAccess(userId, ["ADMIN"]);
+  const user = await authorizeGlobalAccess(userId, ["ADMIN", "ESTIMATOR"]);
   const parsed = projectCreateSchema.parse(input);
 
   const existing = await db.project.findUnique({
@@ -421,7 +438,7 @@ export async function updateProject(
   projectId: string,
   input: ProjectUpdateInput,
 ): Promise<ProjectDetailDTO> {
-  const user = await authorizeGlobalAccess(userId, ["ADMIN"]);
+  const user = await authorizeGlobalAccess(userId, ["ADMIN", "ESTIMATOR"]);
   const parsed = projectUpdateSchema.parse(input);
 
   const project = await db.project.findUnique({ where: { id: projectId } });
@@ -528,7 +545,7 @@ export async function upsertContract(
   projectId: string,
   input: ContractUpsertInput,
 ): Promise<{ id: string; created: boolean }> {
-  const user = await authorizeGlobalAccess(userId, ["ADMIN"]);
+  const user = await authorizeGlobalAccess(userId, ["ADMIN", "ESTIMATOR"]);
   const parsed = contractUpsertSchema.parse(input);
 
   const project = await db.project.findUnique({ where: { id: projectId } });
@@ -719,7 +736,7 @@ export async function deleteContract(
   projectId: string,
   contractId: string,
 ): Promise<void> {
-  const user = await authorizeGlobalAccess(userId, ["ADMIN"]);
+  const user = await authorizeGlobalAccess(userId, ["ADMIN", "ESTIMATOR"]);
 
   const contract = await db.contract.findFirst({
     where: { id: contractId, projectId },

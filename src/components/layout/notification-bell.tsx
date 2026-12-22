@@ -53,6 +53,12 @@ function installmentLabel(type: NotificationDTO['installmentType']): string {
 }
 
 function notificationHref(notification: NotificationDTO): string {
+  if (notification.kind === 'FPB_APPROVAL') {
+    return notification.fpbKind === 'OVERBUDGET'
+      ? '/operasional/fpb/overbudget'
+      : '/operasional/fpb/addendum';
+  }
+
   return notification.kind === 'BILLING_DUE'
     ? `/projects/${notification.projectId}?tab=billing`
     : `/projects/${notification.projectId}`;
@@ -81,8 +87,12 @@ export function NotificationBell({ role, userId }: { role: Role; userId: string 
   const [markingAll, setMarkingAll] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  // ADMIN hanya memantau; pemilik notifikasi (KEUANGAN/PIC Proyek) boleh menandai dibaca.
-  const canMarkRead = role === 'KEUANGAN' || role === 'PIC_PROYEK';
+  // ADMIN hanya memantau; pemilik notifikasi boleh menandai dibaca.
+  const canMarkRead =
+    role === 'KEUANGAN' ||
+    role === 'PIC_PROYEK' ||
+    role === 'QS' ||
+    role === 'DIREKSI';
 
   const load = useCallback(async () => {
     setLoadError(null);
@@ -248,14 +258,16 @@ export function NotificationBell({ role, userId }: { role: Role; userId: string 
       {open ? (
         <div
           role="dialog"
-          aria-label="Daftar notifikasi jatuh tempo"
+          aria-label="Daftar notifikasi"
           className="absolute top-full right-0 z-50 mt-2 w-[22rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl"
         >
           <div className="flex items-start justify-between gap-2 border-b border-slate-200 px-3 py-2.5">
             <div>
-              <p className="text-sm font-semibold text-slate-900">Notifikasi Jatuh Tempo</p>
+              <p className="text-sm font-semibold text-slate-900">Notifikasi</p>
               <p className="text-xs text-slate-500">
-                {data.scope === 'ALL' ? 'Monitoring seluruh divisi keuangan' : 'Pengingat 2 mingguan'}
+                {data.scope === 'ALL'
+                  ? 'Monitoring seluruh notifikasi'
+                  : 'Pengingat jatuh tempo & approval FPB'}
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
@@ -304,8 +316,8 @@ export function NotificationBell({ role, userId }: { role: Role; userId: string 
             ) : data.notifications.length === 0 ? (
               <div className="p-3">
                 <EmptyState
-                  title="Belum ada pengingat jatuh tempo"
-                  description="Notifikasi muncul otomatis saat tagihan DP atau pelunasan PO terlambat 14 hari atau lebih."
+                  title="Belum ada notifikasi"
+                  description="Notifikasi muncul saat ada pengingat jatuh tempo atau FPB yang menunggu approval Anda."
                 />
               </div>
             ) : (
@@ -331,15 +343,23 @@ export function NotificationBell({ role, userId }: { role: Role; userId: string 
                           </span>
                           <span className="mt-0.5 block text-xs text-slate-600">
                             {notification.projectName} ·{' '}
-                            {notification.kind === 'BILLING_DUE'
-                              ? `Tagihan ${notification.invoiceNumber ?? 'tanpa nomor'}`
-                              : `${notification.poNumber ?? 'Tanpa No. PO'} · ${installmentLabel(notification.installmentType)}`}
+                            {notification.kind === 'FPB_APPROVAL'
+                              ? `FPB ${notification.fpbKind === 'OVERBUDGET' ? 'Overbudget' : 'Addendum'} · ${installmentLabel(notification.installmentType)}`
+                              : notification.kind === 'BILLING_DUE'
+                                ? `Tagihan ${notification.invoiceNumber ?? 'tanpa nomor'}`
+                                : `${notification.poNumber ?? 'Tanpa No. PO'} · ${installmentLabel(notification.installmentType)}`}
                           </span>
-                          <span className="mt-0.5 block text-xs text-rose-700">
-                            Lewat {notification.daysOverdue} hari · jatuh tempo{' '}
-                            {formatDate(notification.dueDate)} ·{' '}
-                            <span className="font-semibold">{formatCurrency(notification.amount)}</span>
-                          </span>
+                          {notification.kind === 'FPB_APPROVAL' ? (
+                            <span className="mt-0.5 block text-xs font-medium text-indigo-700">
+                              {notification.message}
+                            </span>
+                          ) : (
+                            <span className="mt-0.5 block text-xs text-rose-700">
+                              Lewat {notification.daysOverdue} hari · jatuh tempo{' '}
+                              {formatDate(notification.dueDate)} ·{' '}
+                              <span className="font-semibold">{formatCurrency(notification.amount)}</span>
+                            </span>
+                          )}
                           {data.scope === 'ALL' ? (
                             <span className="mt-0.5 block text-[11px] text-slate-500">
                               Ditujukan ke: {notification.recipientName}

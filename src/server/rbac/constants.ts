@@ -233,6 +233,11 @@ export const ROLE_FIELD_POLICIES: Readonly<Record<SystemRole, Readonly<Record<st
     [SystemRole.ADMIN]: adminPolicy(),
     [SystemRole.DIREKSI]: Object.freeze({}),
     [SystemRole.ESTIMATOR]: Object.freeze({
+      Project: [...ENTITY_FIELDS.Project],
+      Contract: [...ENTITY_FIELDS.Contract],
+      Supplier: [...ENTITY_FIELDS.Supplier],
+      MaterialMaster: [...ENTITY_FIELDS.MaterialMaster],
+      Subcontractor: [...ENTITY_FIELDS.Subcontractor],
       EstimationBudgetHeader: ['namaPekerjaan', 'budgetKind', 'sourceReference'],
       EstimationBudgetItem: [
         'materialMasterId',
@@ -320,6 +325,11 @@ export const ROLE_ACTION_POLICIES: Readonly<
     BudgetFpbApproval: typeSafeActions('UPDATE'),
   }),
   [SystemRole.ESTIMATOR]: Object.freeze({
+    Project: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
+    Contract: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
+    Supplier: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
+    MaterialMaster: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
+    Subcontractor: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
     EstimationBudgetHeader: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
     EstimationBudgetItem: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
   }),

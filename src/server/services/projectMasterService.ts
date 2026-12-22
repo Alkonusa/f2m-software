@@ -53,7 +53,7 @@ export async function listProjectMasters(
   pageSize: number;
   totalPages: number;
 }> {
-  await authorizeGlobalAccess(actorId, ['ADMIN']);
+  await authorizeGlobalAccess(actorId, ['ADMIN', 'ESTIMATOR']);
   const query = projectMasterListQuerySchema.parse(filter);
   const where: Prisma.ProjectWhereInput = {};
 

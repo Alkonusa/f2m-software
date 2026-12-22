@@ -43,9 +43,11 @@ import type { Role } from '@/lib/roles';
 const ROLES: Role[] = [
   'ADMIN',
   'DIREKSI',
+  'ESTIMATOR',
   'PIC_PROYEK',
   'PM_PROYEK',
   'PURCHASING',
+  'QS',
   'KEUANGAN',
 ];
 
@@ -70,10 +72,14 @@ describe('Navigasi RBAC Sidebar & AppHeader', () => {
     if (role === 'ADMIN') {
       expect(screen.getAllByRole('link', { name: 'Kelola Anggota' }).length).toBeGreaterThan(0);
       expect(screen.getAllByRole('link', { name: 'Activity Log' }).length).toBeGreaterThan(0);
-      expect(screen.getAllByRole('link', { name: 'Master Data' }).length).toBeGreaterThan(0);
     } else {
       expect(screen.queryByRole('link', { name: 'Kelola Anggota' })).not.toBeInTheDocument();
       expect(screen.queryByRole('link', { name: 'Activity Log' })).not.toBeInTheDocument();
+    }
+
+    if (role === 'ADMIN' || role === 'ESTIMATOR') {
+      expect(screen.getAllByRole('link', { name: 'Master Data' }).length).toBeGreaterThan(0);
+    } else {
       expect(screen.queryByRole('link', { name: 'Master Data' })).not.toBeInTheDocument();
     }
 

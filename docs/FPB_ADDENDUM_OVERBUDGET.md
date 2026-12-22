@@ -109,3 +109,13 @@ Semua route memakai `toErrorResponse(error, { route, method, userId })` dan
 
 Halaman mockup lama (`/operasional/fpb/mockup`, localStorage) dihapus.
 Dokumen `docs/MOCKUP_FPB_BUDGET_APPROVAL.md` hanya disimpan sebagai riwayat.
+
+## 11. Badge & Notifikasi Approval (Ditambahkan 2026-12-22)
+
+- Setiap FPB diajukan, sistem membuat notifikasi in-app untuk approver tahap aktif. Saat tahap disetujui, notifikasi lama ditandai dibaca dan notifikasi tahap berikutnya dibuat.
+- Penerima: seluruh user `DIREKSI` aktif, atau anggota proyek dengan `projectRole` `QS`/`PIC_PROYEK` sesuai tahap.
+- `Notification` menyimpan `budgetFpbId` dan `approvalStep` dengan unique `[userId, budgetFpbId, approvalStep]`, sehingga pengiriman ulang tidak membuat duplikat.
+- Menu **Permintaan Barang** menampilkan badge angka merah dari `GET /api/approvals/pending-count`. Badge dihitung dari tahap yang benar-benar menunggu keputusan, bukan dari status sudah dibaca.
+- Baris FPB menampilkan penanda **Perlu keputusan Anda** bila tahap aktif milik role pengguna.
+- Lonceng notifikasi tersedia untuk `KEUANGAN`, `ADMIN`, `PIC_PROYEK`, `QS`, dan `DIREKSI`; item FPB mengarah ke halaman Addendum/Overbudget terkait.
+- QS dapat melihat FPB Overbudget, tetapi tidak dapat approve karena tahap aktifnya milik `PIC_PROYEK`. Aturan ini ditegakkan di UI dan backend (`assertApprover`).

@@ -69,12 +69,12 @@ export default async function MasterPage({
 }) {
   const user = await requireAuth();
 
-  if (user.role !== 'ADMIN') {
+  if (user.role !== 'ADMIN' && user.role !== 'ESTIMATOR') {
     return (
       <AppShell user={user}>
         <div className="mx-auto max-w-lg space-y-3 py-16 text-center">
           <Alert tone="danger" title="Akses ditolak">
-            Halaman Master Data hanya dapat diakses oleh ADMIN.
+            Halaman Master Data hanya dapat diakses oleh ADMIN dan ESTIMATOR.
           </Alert>
           <Link href="/">
             <Button type="button" variant="outline">

@@ -130,9 +130,12 @@ export interface MasterDataCountsDTO {
 
 const DEFAULT_MASTER_PAGE_SIZE = 10;
 
+/** Role yang boleh mengelola seluruh Master Data (sama dengan ADMIN). */
+const MASTER_ACCESS_ROLES = ['ADMIN', 'ESTIMATOR'] as const;
+
 /** Jumlah ringkas untuk KPI master (COUNT, tanpa memuat baris). */
 export async function getMasterDataCounts(actorId: string): Promise<MasterDataCountsDTO> {
-  await authorizeGlobalAccess(actorId, ['ADMIN']);
+  await authorizeGlobalAccess(actorId, MASTER_ACCESS_ROLES);
 
   const [
     supplierTotal,
@@ -342,12 +345,12 @@ async function subcontractorCodes(client: DbClient): Promise<string[]> {
 // Supplier
 // ---------------------------------------------------------------------------
 
-/** Daftar supplier (khusus ADMIN; filter opsional q/status/kategori + pagination). */
+/** Daftar supplier (ADMIN/ESTIMATOR; filter opsional q/status/kategori + pagination). */
 export async function listSuppliers(
   actorId: string,
   filter: MasterListQueryInput = {},
 ): Promise<MasterPageDTO<SupplierDTO>> {
-  await authorizeGlobalAccess(actorId, ['ADMIN']);
+  await authorizeGlobalAccess(actorId, MASTER_ACCESS_ROLES);
   const query = masterListQuerySchema.parse(filter);
   const where: Prisma.SupplierWhereInput = {};
 
@@ -387,7 +390,7 @@ export async function createSupplier(
   actorId: string,
   input: SupplierCreateInput,
 ): Promise<SupplierDTO> {
-  const actor = await authorizeGlobalAccess(actorId, ['ADMIN']);
+  const actor = await authorizeGlobalAccess(actorId, MASTER_ACCESS_ROLES);
   const parsed = supplierCreateSchema.parse(input);
 
   assertFieldPermissions(
@@ -509,7 +512,7 @@ export async function listMaterialOptions(
   actorId: string,
   filter: MaterialOptionQueryInput = {},
 ): Promise<MaterialOptionDTO[]> {
-  await authorizeGlobalAccess(actorId, ['ADMIN']);
+  await authorizeGlobalAccess(actorId, MASTER_ACCESS_ROLES);
   const query = materialOptionQuerySchema.parse(filter);
   const keyword = query.q?.trim() ?? '';
 
@@ -534,13 +537,13 @@ export async function listMaterialOptions(
   }));
 }
 
-/** Ubah supplier, termasuk aktivasi/nonaktivasi (khusus ADMIN). */
+/** Ubah supplier, termasuk aktivasi/nonaktivasi (ADMIN/ESTIMATOR). */
 export async function updateSupplier(
   actorId: string,
   supplierId: string,
   input: SupplierUpdateInput,
 ): Promise<SupplierDTO> {
-  const actor = await authorizeGlobalAccess(actorId, ['ADMIN']);
+  const actor = await authorizeGlobalAccess(actorId, MASTER_ACCESS_ROLES);
   const parsed = supplierUpdateSchema.parse(input);
   const id = supplierId.trim();
 
@@ -626,12 +629,12 @@ export async function updateSupplier(
 // Material
 // ---------------------------------------------------------------------------
 
-/** Daftar material umum (khusus ADMIN; filter q + kategori utama/bantu + pagination). */
+/** Daftar material umum (ADMIN/ESTIMATOR; filter q + kategori utama/bantu + pagination). */
 export async function listMaterials(
   actorId: string,
   filter: MasterListQueryInput = {},
 ): Promise<MasterPageDTO<MaterialDTO>> {
-  await authorizeGlobalAccess(actorId, ['ADMIN']);
+  await authorizeGlobalAccess(actorId, MASTER_ACCESS_ROLES);
   const query = masterListQuerySchema.parse(filter);
   const where: Prisma.MaterialMasterWhereInput = {};
 
@@ -665,7 +668,7 @@ export async function createMaterial(
   actorId: string,
   input: MaterialCreateInput,
 ): Promise<MaterialDTO> {
-  const actor = await authorizeGlobalAccess(actorId, ['ADMIN']);
+  const actor = await authorizeGlobalAccess(actorId, MASTER_ACCESS_ROLES);
   const parsed = materialCreateSchema.parse(input);
 
   assertFieldPermissions(
@@ -730,13 +733,13 @@ export async function createMaterial(
   }
 }
 
-/** Ubah material umum (khusus ADMIN). */
+/** Ubah material umum (ADMIN/ESTIMATOR). */
 export async function updateMaterial(
   actorId: string,
   materialId: string,
   input: MaterialUpdateInput,
 ): Promise<MaterialDTO> {
-  const actor = await authorizeGlobalAccess(actorId, ['ADMIN']);
+  const actor = await authorizeGlobalAccess(actorId, MASTER_ACCESS_ROLES);
   const parsed = materialUpdateSchema.parse(input);
   const id = materialId.trim();
 
@@ -807,9 +810,9 @@ export async function updateMaterial(
   }
 }
 
-/** Hapus material umum (khusus ADMIN). Belum ada referensi PO pada versi ini. */
+/** Hapus material umum (ADMIN/ESTIMATOR). Belum ada referensi PO pada versi ini. */
 export async function deleteMaterial(actorId: string, materialId: string): Promise<void> {
-  const actor = await authorizeGlobalAccess(actorId, ['ADMIN']);
+  const actor = await authorizeGlobalAccess(actorId, MASTER_ACCESS_ROLES);
   const id = materialId.trim();
 
   assertFieldPermissions(actor.role, 'MaterialMaster', {}, 'DELETE');
@@ -840,12 +843,12 @@ export async function deleteMaterial(actorId: string, materialId: string): Promi
 // Subkon (subkontraktor)
 // ---------------------------------------------------------------------------
 
-/** Daftar subkon (khusus ADMIN; filter q/status + pagination). */
+/** Daftar subkon (ADMIN/ESTIMATOR; filter q/status + pagination). */
 export async function listSubcontractors(
   actorId: string,
   filter: MasterListQueryInput = {},
 ): Promise<MasterPageDTO<SubcontractorDTO>> {
-  await authorizeGlobalAccess(actorId, ['ADMIN']);
+  await authorizeGlobalAccess(actorId, MASTER_ACCESS_ROLES);
   const query = masterListQuerySchema.parse(filter);
   const where: Prisma.SubcontractorWhereInput = {};
 
@@ -882,7 +885,7 @@ export async function createSubcontractor(
   actorId: string,
   input: SubcontractorCreateInput,
 ): Promise<SubcontractorDTO> {
-  const actor = await authorizeGlobalAccess(actorId, ['ADMIN']);
+  const actor = await authorizeGlobalAccess(actorId, MASTER_ACCESS_ROLES);
   const parsed = subcontractorCreateSchema.parse(input);
 
   assertFieldPermissions(
@@ -970,13 +973,13 @@ export async function createSubcontractor(
   }
 }
 
-/** Ubah subkon, termasuk aktivasi/nonaktivasi (khusus ADMIN). */
+/** Ubah subkon, termasuk aktivasi/nonaktivasi (ADMIN/ESTIMATOR). */
 export async function updateSubcontractor(
   actorId: string,
   subcontractorId: string,
   input: SubcontractorUpdateInput,
 ): Promise<SubcontractorDTO> {
-  const actor = await authorizeGlobalAccess(actorId, ['ADMIN']);
+  const actor = await authorizeGlobalAccess(actorId, MASTER_ACCESS_ROLES);
   const parsed = subcontractorUpdateSchema.parse(input);
   const id = subcontractorId.trim();
 

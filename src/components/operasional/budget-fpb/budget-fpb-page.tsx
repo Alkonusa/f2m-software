@@ -289,6 +289,12 @@ export function BudgetFpbPage({
                           <div className="flex flex-wrap items-center gap-1">
                             <BudgetFpbRoleBadge role={item.currentApproval.role} />
                             <span className="text-xs text-slate-600">menunggu</span>
+                            {item.currentApproval.role === viewerRole ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                                <span aria-hidden className="size-1.5 rounded-full bg-white" />
+                                Perlu keputusan Anda
+                              </span>
+                            ) : null}
                           </div>
                         ) : (
                           <span className="text-xs text-slate-600">—</span>

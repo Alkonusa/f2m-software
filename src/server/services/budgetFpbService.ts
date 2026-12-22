@@ -22,6 +22,11 @@ import {
 import { db, withTransaction } from '../db';
 import { ConflictError, ForbiddenError, NotFoundError } from '../errors';
 import { assertFieldPermissions, authorizeGlobalAccess, logActivity } from '../rbac';
+import {
+  createBudgetFpbApprovalNotifications,
+  markBudgetFpbApprovalNotificationsRead,
+  reactivateBudgetFpbApprovalNotifications,
+} from './approvalInboxService';
 import { decimalToString } from '../serializers';
 import {
   budgetFpbActionSchema,
@@ -619,6 +624,11 @@ export async function actOnBudgetFpb(
         newStatus: after.status,
       });
 
+      await createBudgetFpbApprovalNotifications(tx, id, {
+        step: 1,
+        approverRole: chain[0] as SystemRole,
+      });
+
       return after;
     }
 
@@ -662,6 +672,8 @@ export async function actOnBudgetFpb(
         reason: answer,
       });
 
+      await reactivateBudgetFpbApprovalNotifications(tx, id, active.step);
+
       return after;
     }
 
@@ -691,6 +703,8 @@ export async function actOnBudgetFpb(
         newStatus: after.status,
         decision: 'CANCEL',
       });
+
+      await markBudgetFpbApprovalNotificationsRead(tx, id);
 
       return after;
     }
@@ -753,6 +767,19 @@ export async function actOnBudgetFpb(
         reason: parsed.reason?.trim() || null,
       });
 
+      await markBudgetFpbApprovalNotificationsRead(tx, id);
+
+      if (!final) {
+        const next = activeApprovalStep(currentApprovals);
+
+        if (next) {
+          await createBudgetFpbApprovalNotifications(tx, id, {
+            step: next.step,
+            approverRole: next.approverRole,
+          });
+        }
+      }
+
       return after;
     }
 
@@ -782,6 +809,8 @@ export async function actOnBudgetFpb(
         decision: 'CLARIFY',
         reason: parsed.reason?.trim() || null,
       });
+
+      await markBudgetFpbApprovalNotificationsRead(tx, id);
 
       return after;
     }
@@ -825,6 +854,8 @@ export async function actOnBudgetFpb(
       decision: 'REJECT',
       reason: parsed.reason?.trim() || null,
     });
+
+    await markBudgetFpbApprovalNotificationsRead(tx, id);
 
     return after;
   });

@@ -18,8 +18,10 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
+import { apiRequest } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { isNavItemActive, visibleNavigationFor, type NavItem } from '@/lib/app-navigation';
+import { OPERASIONAL_APPROVER_ROLES } from '@/lib/roles';
 import type { AuthUser } from '@/server/auth';
 
 const STORAGE_KEY = 'f2m.sidebar.collapsed';
@@ -43,11 +45,13 @@ function NavList({
   pathname,
   collapsed,
   onNavigate,
+  badges = {},
 }: {
   groups: ReturnType<typeof visibleNavigationFor>;
   pathname: string;
   collapsed: boolean;
   onNavigate?: () => void;
+  badges?: Record<string, number>;
 }) {
   return (
     <div className="space-y-4">
@@ -64,17 +68,22 @@ function NavList({
             {group.items.map((item) => {
               const Icon = iconFor(item);
               const active = isNavItemActive(item.href, pathname);
+              const badge = badges[item.href] ?? 0;
 
               return (
                 <li key={item.href}>
                   <Link
                     href={item.href}
                     aria-current={active ? 'page' : undefined}
-                    aria-label={collapsed ? item.label : undefined}
+                    aria-label={
+                      collapsed
+                        ? `${item.label}${badge > 0 ? `, ${badge} approval menunggu` : ''}`
+                        : undefined
+                    }
                     title={collapsed ? item.label : item.description}
                     onClick={onNavigate}
                     className={cn(
-                      'flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500',
+                      'relative flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500',
                       collapsed && 'justify-center px-0',
                       active
                         ? 'bg-indigo-600 text-white shadow-sm'
@@ -83,6 +92,19 @@ function NavList({
                   >
                     <Icon aria-hidden className="size-4 shrink-0" />
                     {collapsed ? null : <span className="truncate">{item.label}</span>}
+                    {badge > 0 ? (
+                      <span
+                        aria-hidden
+                        className={cn(
+                          'inline-flex items-center justify-center rounded-full bg-rose-600 font-bold text-white',
+                          collapsed
+                            ? 'absolute top-1 right-1 size-2 ring-2 ring-white'
+                            : 'ml-auto min-w-5 px-1 text-[10px] leading-4',
+                        )}
+                      >
+                        {collapsed ? null : badge > 99 ? '99+' : badge}
+                      </span>
+                    ) : null}
                   </Link>
                 </li>
               );
@@ -106,9 +128,42 @@ export function Sidebar({ user }: { user: AuthUser }) {
   const pathname = usePathname() ?? '/';
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [pendingApprovals, setPendingApprovals] = useState(0);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
   const groups = visibleNavigationFor(user.role);
+  const badges: Record<string, number> = pendingApprovals
+    ? { '/operasional/fpb': pendingApprovals }
+    : {};
+
+  useEffect(() => {
+    if (!OPERASIONAL_APPROVER_ROLES.includes(user.role)) {
+      setPendingApprovals(0);
+      return;
+    }
+
+    let cancelled = false;
+
+    const loadPending = () => {
+      void Promise.resolve(apiRequest<{ total: number }>('/api/approvals/pending-count'))
+        .then((result) => {
+          if (!cancelled && result && typeof result.total === 'number') {
+            setPendingApprovals(result.total);
+          }
+        })
+        .catch(() => {
+          // Badge bersifat informatif; kegagalan muat tidak mengganggu navigasi.
+        });
+    };
+
+    loadPending();
+    window.addEventListener('f2m:approvals-changed', loadPending);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('f2m:approvals-changed', loadPending);
+    };
+  }, [pathname, user.role]);
 
   useEffect(() => {
     try {
@@ -199,7 +254,13 @@ export function Sidebar({ user }: { user: AuthUser }) {
               </button>
             </div>
             <nav aria-label="Navigasi samping" className="flex-1 overflow-y-auto px-2 py-3">
-              <NavList groups={groups} pathname={pathname} collapsed={false} onNavigate={closeMobile} />
+              <NavList
+                groups={groups}
+                pathname={pathname}
+                collapsed={false}
+                onNavigate={closeMobile}
+                badges={badges}
+              />
             </nav>
           </div>
         </div>
@@ -239,7 +300,12 @@ export function Sidebar({ user }: { user: AuthUser }) {
           aria-label="Navigasi samping"
           className="flex-1 overflow-y-auto px-2 pb-4"
         >
-          <NavList groups={groups} pathname={pathname} collapsed={collapsed} />
+          <NavList
+            groups={groups}
+            pathname={pathname}
+            collapsed={collapsed}
+            badges={badges}
+          />
         </nav>
       </aside>
     </>

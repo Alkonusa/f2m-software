@@ -108,7 +108,7 @@ export interface ReminderPlanItem {
   amount: string;
 }
 
-export type NotificationKind = 'PAYMENT_OVERDUE' | 'BILLING_DUE';
+export type NotificationKind = 'PAYMENT_OVERDUE' | 'BILLING_DUE' | 'FPB_APPROVAL';
 
 export interface NotificationDTO {
   id: string;
@@ -126,6 +126,10 @@ export interface NotificationDTO {
   /** ID tagihan kontrak untuk pengingat `BILLING_DUE`. */
   billingId: string | null;
   invoiceNumber: string | null;
+  /** ID FPB Addendum/Overbudget untuk notifikasi approval. */
+  budgetFpbId: string | null;
+  approvalStep: number | null;
+  fpbKind: 'ADDENDUM' | 'OVERBUDGET' | null;
   daysOverdue: number;
   title: string;
   message: string;
@@ -419,6 +423,9 @@ function planToDTO(
     overdueCycle: item.overdueCycle,
     billingId: null,
     invoiceNumber: null,
+    budgetFpbId: null,
+    approvalStep: null,
+    fpbKind: null,
     daysOverdue: item.daysOverdue,
     title: item.title,
     message: item.message,
@@ -447,6 +454,9 @@ function billingPlanToDTO(
     overdueCycle: 0,
     billingId: item.billingId,
     invoiceNumber: item.invoiceNumber,
+    budgetFpbId: null,
+    approvalStep: null,
+    fpbKind: null,
     daysOverdue: item.daysOverdue,
     title: item.title,
     message: item.message,
@@ -837,6 +847,8 @@ function mapNotificationRow(row: {
   installmentType: string | null;
   overdueCycle: number;
   contractBillingId: string | null;
+  budgetFpbId: string | null;
+  approvalStep: number | null;
   title: string;
   message: string;
   dueDate: Date;
@@ -847,7 +859,14 @@ function mapNotificationRow(row: {
   project: { code: string; name: string };
   purchaseOrderItem: { poNumber: string | null } | null;
   contractBilling: { invoiceNumber: string } | null;
+  budgetFpb: { kind: 'ADDENDUM' | 'OVERBUDGET' } | null;
 }): NotificationDTO {
+  const kind: NotificationKind = row.budgetFpbId
+    ? 'FPB_APPROVAL'
+    : row.contractBillingId === null
+      ? 'PAYMENT_OVERDUE'
+      : 'BILLING_DUE';
+
   return {
     id: row.id,
     userId: row.userId,
@@ -855,13 +874,16 @@ function mapNotificationRow(row: {
     projectId: row.projectId,
     projectCode: row.project.code,
     projectName: row.project.name,
-    kind: row.contractBillingId === null ? 'PAYMENT_OVERDUE' : 'BILLING_DUE',
+    kind,
     purchaseOrderId: row.purchaseOrderId,
     poNumber: row.purchaseOrderItem?.poNumber ?? null,
     installmentType: row.installmentType,
     overdueCycle: row.overdueCycle,
     billingId: row.contractBillingId,
     invoiceNumber: row.contractBilling?.invoiceNumber ?? null,
+    budgetFpbId: row.budgetFpbId ?? null,
+    approvalStep: row.approvalStep ?? null,
+    fpbKind: row.budgetFpb?.kind ?? null,
     daysOverdue: computeOverdueCycle(row.dueDate).daysOverdue,
     title: row.title,
     message: row.message,
@@ -877,6 +899,7 @@ const NOTIFICATION_INCLUDE = {
   project: { select: { code: true, name: true } },
   purchaseOrderItem: { select: { poNumber: true } },
   contractBilling: { select: { invoiceNumber: true } },
+  budgetFpb: { select: { kind: true } },
 } satisfies Prisma.NotificationInclude;
 
 /**

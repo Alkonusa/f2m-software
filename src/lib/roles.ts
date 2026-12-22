@@ -32,10 +32,10 @@ export const FINANCE_PO_ROLES: Role[] = ['ADMIN', 'DIREKSI', 'KEUANGAN', 'PURCHA
 export const FINANCE_BILLING_ROLES: Role[] = ['ADMIN', 'DIREKSI', 'KEUANGAN', 'PIC_PROYEK'];
 
 /**
- * Role yang boleh membuka modul Master Data (supplier, material, subkon).
- * Untuk sementara hanya ADMIN yang mengelola sekaligus membaca.
+ * Role yang boleh membuka modul Master Data (proyek, supplier, material, subkon).
+ * Estimator memiliki akses yang sama dengan ADMIN pada modul master data.
  */
-export const MASTER_DATA_ROLES: Role[] = ['ADMIN'];
+export const MASTER_DATA_ROLES: Role[] = ['ADMIN', 'ESTIMATOR'];
 
 /**
  * Role yang boleh membuka modul Estimasi (Budget Proyek).
