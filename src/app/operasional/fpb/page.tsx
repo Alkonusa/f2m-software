@@ -15,7 +15,11 @@ import {
 } from '@/lib/operasional';
 import { OPERASIONAL_ROLES } from '@/lib/roles';
 import { requireAuth } from '@/server/auth';
-import { listMaterialRequests, listProjects } from '@/server/services';
+import {
+  countPendingBudgetFpbApprovals,
+  listMaterialRequests,
+  listProjects,
+} from '@/server/services';
 
 export const metadata: Metadata = {
   title: 'Form Permintaan Barang',
@@ -67,7 +71,7 @@ export default async function OperationalMaterialRequestPage({
     page: normalizeMaterialRequestPage(params.page),
   };
 
-  const [data, projects] = await Promise.all([
+  const [data, projects, pendingApprovals] = await Promise.all([
     listMaterialRequests(user.id, {
       q: filters.q || undefined,
       type:
@@ -81,6 +85,7 @@ export default async function OperationalMaterialRequestPage({
       pageSize: PAGE_SIZE,
     }),
     listProjects(user.id),
+    countPendingBudgetFpbApprovals(user.id, user.role),
   ]);
 
   const projectOptions = projects.map((project) => ({
@@ -98,6 +103,7 @@ export default async function OperationalMaterialRequestPage({
         viewerRole={user.role}
         viewerId={user.id}
         actorName={user.name}
+        pendingApprovals={pendingApprovals}
       />
     </AppShell>
   );

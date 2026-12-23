@@ -248,10 +248,12 @@ function renderPage({
   data = DATA,
   filters = FILTERS,
   viewerRole = 'ADMIN',
+  pendingApprovals = { addendum: 0, overbudget: 0 },
 }: {
   data?: MaterialRequestListDTO;
   filters?: MaterialRequestFilters;
   viewerRole?: string;
+  pendingApprovals?: { addendum: number; overbudget: number };
 } = {}) {
   return render(
     <ToastProvider>
@@ -262,6 +264,7 @@ function renderPage({
         viewerRole={viewerRole}
         viewerId="u-1"
         actorName="Farhan"
+        pendingApprovals={pendingApprovals}
       />
     </ToastProvider>,
   );
@@ -324,6 +327,17 @@ describe('Operasional FPB: tombol & umpan balik', () => {
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(apiRequestMock).not.toHaveBeenCalled();
+  });
+
+  it('menampilkan badge approval pada tombol FPB Addendum dan Overbudget', () => {
+    renderPage({ pendingApprovals: { addendum: 3, overbudget: 1 } });
+
+    expect(
+      screen.getByRole('button', { name: 'FPB Addendum, 3 approval menunggu' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'FPB Overbudget, 1 approval menunggu' }),
+    ).toBeInTheDocument();
   });
 
   it('FPB Non Project memakai pemilih Master Material semua kategori, bukan baris manual', async () => {

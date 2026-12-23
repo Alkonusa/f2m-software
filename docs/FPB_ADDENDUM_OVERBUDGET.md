@@ -119,3 +119,16 @@ Dokumen `docs/MOCKUP_FPB_BUDGET_APPROVAL.md` hanya disimpan sebagai riwayat.
 - Baris FPB menampilkan penanda **Perlu keputusan Anda** bila tahap aktif milik role pengguna.
 - Lonceng notifikasi tersedia untuk `KEUANGAN`, `ADMIN`, `PIC_PROYEK`, `QS`, dan `DIREKSI`; item FPB mengarah ke halaman Addendum/Overbudget terkait.
 - QS dapat melihat FPB Overbudget, tetapi tidak dapat approve karena tahap aktifnya milik `PIC_PROYEK`. Aturan ini ditegakkan di UI dan backend (`assertApprover`).
+
+## 12. Tombol Kembali, Badge pada Tombol, dan Filter Notifikasi (Ditambahkan 2026-12-23)
+
+- **Tombol Kembali:** halaman FPB Addendum dan Overbudget (`budget-fpb-page.tsx`) memiliki tombol **Kembali** ke `/operasional/fpb`.
+- **Badge approval:** tombol **FPB Addendum** dan **FPB Overbudget** di `/operasional/fpb` menampilkan badge angka approval yang menunggu keputusan pengguna. Angka berasal dari `countPendingBudgetFpbApprovals` yang dihitung di server dan diteruskan ke `MaterialRequestPage`; badge hanya muncul bila jumlahnya lebih dari 0.
+- **Notifikasi FPB setelah keputusan:** lonceng notifikasi (`listNotifications` di `reminderService.ts`) hanya menampilkan notifikasi FPB yang masih `DIAJUKAN` dan memiliki tahap `MENUNGGU`. Setelah FPB disetujui, ditolak, dibatalkan, atau diklarifikasi, notifikasinya tidak lagi muncul dan tidak dihitung pada `unreadCount`.
+- **Berkas yang diubah:** `src/components/operasional/budget-fpb/budget-fpb-page.tsx`, `src/components/operasional/material-request-page.tsx`, `src/app/operasional/fpb/page.tsx`, `src/server/services/reminderService.ts`, beserta tes `src/server/services/__tests__/reminderService.test.ts` dan `src/components/operasional/__tests__/material-request-buttons.test.tsx`.
+
+## 13. Verifikasi 2026-12-23
+
+- `npx tsc --noEmit` lulus.
+- `npx vitest run` 62 file / 548 test lulus.
+- `npx next build` sukses.

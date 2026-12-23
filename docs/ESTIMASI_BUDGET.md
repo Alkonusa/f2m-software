@@ -130,3 +130,23 @@ dalam transaksi yang sama, sehingga tampil di halaman Activity Log (superadmin).
 - Role khusus estimator bila dibutuhkan (saat ini ADMIN).
 - Versi/revisi RAB dan approval bila diperlukan.
 - Export Excel RAB.
+
+## 11. Akun demo Estimator & QS (Ditambahkan 2026-12-23)
+
+- `DEMO_ACCOUNTS` di `src/lib/demo-accounts.ts` kini mencakup `estimator` (`ESTIMATOR`) dan `qs` (`QS`), sehingga tombol quick login di `/login` menampilkan kedua role tersebut.
+- Akun database `estimator` dan `qs` sudah dibuat oleh seeder demo; password default `f2m12345` (atau `DEMO_ACCOUNT_PASSWORD`).
+- `DemoAccount.role` diperluas dengan `ESTIMATOR` dan `QS`; `findDemoAccountByRole` dipakai Server Action login demo tanpa mengirim kredensial ke client.
+- Verifikasi 2026-12-23: `npx tsc --noEmit` lulus; `npx vitest run` 62 file / 548 test lulus; `npx next build` sukses.
+
+## 12. Navigasi Estimator: hanya Master Data & Budget (Ditambahkan 2026-12-23)
+
+- `src/lib/app-navigation.ts`: item **Portfolio Eksekutif** memakai `PORTFOLIO_ROLES` (seluruh role kecuali `ESTIMATOR`). Sidebar `ESTIMATOR` kini hanya menampilkan grup **Estimasi** (Budget Proyek) dan **Master Data**.
+- Tes: `src/lib/__tests__/app-navigation.test.ts` (estimator hanya dua grup) dan `src/components/layout/__tests__/rbac-navigation.test.tsx` disesuaikan.
+- Verifikasi 2026-12-23: `npx tsc --noEmit` lulus; `npx vitest run` 63 file / 550 test lulus; `npx next build` sukses.
+
+## 13. Redirect Estimator ke Budget Proyek (Ditambahkan 2026-12-23)
+
+- `src/lib/navigation.ts`: helper `resolveLandingPath(role, next)` mengembalikan `next` bila diisi, selain itu `/estimasi/budget` untuk `ESTIMATOR` dan `/` untuk role lain.
+- Dipakai oleh login demo (`src/app/login/actions.ts`), login reguler (`src/components/auth/login-form.tsx`), fallback form tanpa JavaScript (`src/app/api/auth/login/route.ts`), dan halaman `/login` saat sesi sudah aktif.
+- `src/app/page.tsx`: `ESTIMATOR` yang membuka `/` langsung dialihkan ke `/estimasi/budget` agar bookmark/URL lama tetap konsisten.
+- Verifikasi 2026-12-23: `npx tsc --noEmit` lulus; `npx vitest run` 63 file / 551 test lulus; `npx next build` sukses.

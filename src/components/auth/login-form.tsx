@@ -11,6 +11,7 @@ import { Field, Input } from '@/components/ui/field';
 import { useToast } from '@/components/ui/toast';
 import type { DemoAccount } from '@/lib/demo-accounts';
 import { apiRequest, errorMessage } from '@/lib/api';
+import { resolveLandingPath } from '@/lib/navigation';
 import { ROLE_DESCRIPTIONS, ROLE_LABELS } from '@/lib/roles';
 
 export type { DemoAccount };
@@ -95,12 +96,12 @@ export function LoginForm({
     setError(null);
 
     try {
-      await apiRequest('/api/auth/login', {
+      const result = await apiRequest<{ user: { role: string } }>('/api/auth/login', {
         method: 'POST',
         body: JSON.stringify({ username: username.trim(), password }),
       });
 
-      router.replace(nextPath);
+      router.replace(resolveLandingPath(result.user.role, nextPath));
       router.refresh();
     } catch (caught) {
       const message = errorMessage(caught);

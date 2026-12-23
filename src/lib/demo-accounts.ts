@@ -1,6 +1,14 @@
 export interface DemoAccount {
   username: string;
-  role: 'ADMIN' | 'DIREKSI' | 'PIC_PROYEK' | 'PM_PROYEK' | 'PURCHASING' | 'KEUANGAN';
+  role:
+    | 'ADMIN'
+    | 'DIREKSI'
+    | 'PIC_PROYEK'
+    | 'PM_PROYEK'
+    | 'PURCHASING'
+    | 'KEUANGAN'
+    | 'ESTIMATOR'
+    | 'QS';
   name: string;
 }
 
@@ -16,6 +24,8 @@ export const DEMO_ACCOUNTS: readonly DemoAccount[] = [
   { username: 'pm', role: 'PM_PROYEK', name: 'PM Proyek' },
   { username: 'purchasing', role: 'PURCHASING', name: 'Staf Purchasing' },
   { username: 'keuangan', role: 'KEUANGAN', name: 'Staf Keuangan' },
+  { username: 'estimator', role: 'ESTIMATOR', name: 'Estimator Budget' },
+  { username: 'qs', role: 'QS', name: 'Quantity Surveyor' },
 ] as const;
 
 /** Password default seeder demo. Hanya dipakai di sisi server (Server Action). */

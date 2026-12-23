@@ -7,6 +7,7 @@ import {
   buildOverdueReminderPlan,
   computeOverdueCycle,
   dispatchOverduePaymentReminders,
+  listNotifications,
   markAllNotificationsRead,
   markNotificationRead,
 } from '../reminderService';
@@ -424,5 +425,46 @@ describe('markNotificationRead', () => {
       client: client as unknown as DbClient,
     });
     expect(all.updated).toBe(0);
+  });
+});
+
+describe('listNotifications', () => {
+  it('hanya memuat notifikasi FPB yang masih menunggu keputusan', async () => {
+    let listWhere: unknown;
+    let countWhere: unknown;
+
+    const client = {
+      notification: {
+        findMany: async ({ where }: { where: unknown }) => {
+          listWhere = where;
+          return [];
+        },
+        count: async ({ where }: { where: unknown }) => {
+          countWhere = where;
+          return 0;
+        },
+      },
+    };
+
+    const result = await listNotifications('direksi-1', 'DIREKSI', {
+      client: client as unknown as DbClient,
+    });
+
+    const expectedFilter = {
+      userId: 'direksi-1',
+      OR: [
+        { budgetFpbId: null },
+        {
+          budgetFpb: {
+            status: 'DIAJUKAN',
+            approvals: { some: { status: 'MENUNGGU' } },
+          },
+        },
+      ],
+    };
+
+    expect(listWhere).toEqual(expectedFilter);
+    expect(countWhere).toEqual({ ...expectedFilter, isRead: false });
+    expect(result.unreadCount).toBe(0);
   });
 });

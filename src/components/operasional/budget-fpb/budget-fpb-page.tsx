@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  ArrowLeft,
   ClipboardList,
   FileCheck2,
   FileClock,
@@ -135,6 +136,15 @@ export function BudgetFpbPage({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Link href="/operasional/fpb">
+            <Button
+              variant="outline"
+              type="button"
+              leadingIcon={<ArrowLeft aria-hidden className="size-4" />}
+            >
+              Kembali
+            </Button>
+          </Link>
           <Link href={summaryHref}>
             <Button
               variant="outline"

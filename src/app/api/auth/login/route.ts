@@ -1,4 +1,4 @@
-import { resolveSafeNextPath } from '@/lib/navigation';
+import { resolveLandingPath, resolveSafeNextPath } from '@/lib/navigation';
 import { login } from '@/server/auth';
 import { toErrorResponse } from '@/server/errors';
 import { loginSchema } from '@/server/validation';
@@ -68,7 +68,7 @@ export async function POST(request: Request): Promise<Response> {
     if (formRequest) {
       // `cookies().set()` di dalam `login()` tetap diterapkan Next.js pada
       // respons ini, sehingga sesi langsung aktif setelah redirect.
-      return redirectResponse(readNextPath(payload));
+      return redirectResponse(resolveLandingPath(result.user.role, readNextPath(payload)));
     }
 
     return Response.json(

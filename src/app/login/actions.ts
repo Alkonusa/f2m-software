@@ -3,7 +3,7 @@
 import { redirect } from 'next/navigation';
 
 import { findDemoAccountByRole, resolveDemoPassword } from '@/lib/demo-accounts';
-import { resolveSafeNextPath } from '@/lib/navigation';
+import { resolveLandingPath } from '@/lib/navigation';
 import { login } from '@/server/auth';
 
 export interface DemoLoginResult {
@@ -51,5 +51,5 @@ export async function demoLoginAction(
   }
 
   // `redirect` selalu melempar sehingga tidak boleh berada di dalam try/catch.
-  redirect(resolveSafeNextPath(readFormValue(formData, 'next')));
+  redirect(resolveLandingPath(account.role, readFormValue(formData, 'next')));
 }

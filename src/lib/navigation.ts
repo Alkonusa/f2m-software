@@ -39,3 +39,17 @@ export function resolveSafeNextPath(value: unknown, fallback = FALLBACK_PATH): s
     return fallback;
   }
 }
+
+/**
+ * Tujuan setelah login: hormati `next` bila diisi, selain itu gunakan halaman
+ * awal sesuai role. Estimator langsung diarahkan ke modul Budget Proyek.
+ */
+export function resolveLandingPath(role: string, next?: unknown): string {
+  const requested = resolveSafeNextPath(next);
+
+  if (requested !== FALLBACK_PATH) {
+    return requested;
+  }
+
+  return role === 'ESTIMATOR' ? '/estimasi/budget' : FALLBACK_PATH;
+}

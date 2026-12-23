@@ -99,7 +99,15 @@ describe('Navigasi RBAC Sidebar & AppHeader', () => {
       expect(screen.queryByRole('link', { name: 'Semua Tagihan' })).not.toBeInTheDocument();
     }
 
-    expect(screen.getByRole('link', { name: /Portfolio Eksekutif/i })).toHaveAttribute('href', '/');
+    if (role === 'ESTIMATOR') {
+      expect(screen.queryByRole('link', { name: /Portfolio Eksekutif/i })).not.toBeInTheDocument();
+      expect(screen.getAllByRole('link', { name: 'Budget Proyek' }).length).toBeGreaterThan(0);
+    } else {
+      expect(screen.getByRole('link', { name: /Portfolio Eksekutif/i })).toHaveAttribute(
+        'href',
+        '/',
+      );
+    }
     expect(screen.getByRole('button', { name: 'Ganti Password' })).toHaveAttribute(
       'type',
       'button',

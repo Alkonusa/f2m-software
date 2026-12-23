@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation';
 
 import { LoginForm } from '@/components/auth/login-form';
 import { DEMO_ACCOUNTS } from '@/lib/demo-accounts';
-import { resolveSafeNextPath } from '@/lib/navigation';
+import { resolveLandingPath, resolveSafeNextPath } from '@/lib/navigation';
 import { getCurrentUser } from '@/server/auth';
 
 export const metadata: Metadata = {
@@ -30,7 +30,7 @@ export default async function LoginPage({
   const user = await getCurrentUser();
 
   if (user) {
-    redirect('/');
+    redirect(resolveLandingPath(user.role));
   }
 
   const params = await searchParams;

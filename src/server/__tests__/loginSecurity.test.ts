@@ -6,7 +6,7 @@ import {
   findDemoAccountByRole,
   resolveDemoPassword,
 } from '@/lib/demo-accounts';
-import { resolveSafeNextPath } from '@/lib/navigation';
+import { resolveLandingPath, resolveSafeNextPath } from '@/lib/navigation';
 import { loginSchema } from '@/server/validation';
 
 describe('Keamanan redirect setelah login', () => {
@@ -45,6 +45,13 @@ describe('Keamanan redirect setelah login', () => {
   it('memakai fallback kustom bila disediakan', () => {
     expect(resolveSafeNextPath('//evil.example', '/dashboard')).toBe('/dashboard');
   });
+
+  it('mengarahkan Estimator ke Budget Proyek hanya bila next kosong', () => {
+    expect(resolveLandingPath('ESTIMATOR')).toBe('/estimasi/budget');
+    expect(resolveLandingPath('ESTIMATOR', '/')).toBe('/estimasi/budget');
+    expect(resolveLandingPath('ESTIMATOR', '/master')).toBe('/master');
+    expect(resolveLandingPath('ADMIN')).toBe('/');
+  });
 });
 
 describe('Validasi login', () => {
@@ -72,6 +79,8 @@ describe('Akun demo quick login', () => {
 
   it('menemukan akun berdasarkan role dan menolak role tak dikenal', () => {
     expect(findDemoAccountByRole('ADMIN')?.username).toBe('admin');
+    expect(findDemoAccountByRole('ESTIMATOR')?.username).toBe('estimator');
+    expect(findDemoAccountByRole('QS')?.username).toBe('qs');
     expect(findDemoAccountByRole('SUPERUSER')).toBeUndefined();
   });
 

@@ -37,6 +37,12 @@ const ALL_ROLES: readonly Role[] = [
   'KEUANGAN',
 ];
 
+/**
+ * Role yang melihat grup F2M (Portfolio Eksekutif).
+ * ESTIMATOR tidak termasuk: sidebar-nya hanya Master Data dan Estimasi/Budget.
+ */
+const PORTFOLIO_ROLES: readonly Role[] = ALL_ROLES.filter((role) => role !== 'ESTIMATOR');
+
 export const NAV_GROUPS: readonly NavGroup[] = [
   {
     id: 'f2m',
@@ -46,7 +52,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         href: '/',
         label: 'Portfolio Eksekutif',
         description: 'Ringkasan seluruh proyek dan daftar proyek aktif.',
-        roles: ALL_ROLES,
+        roles: PORTFOLIO_ROLES,
       },
       {
         href: '/admin/users',

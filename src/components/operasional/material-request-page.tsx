@@ -39,6 +39,22 @@ type DialogState =
   | { kind: 'edit'; request: MaterialRequestDTO }
   | { kind: 'detail'; id: string };
 
+/** Badge merah jumlah approval FPB yang menunggu keputusan pengguna. */
+function ApprovalBadge({ count }: { count: number }) {
+  if (count <= 0) {
+    return null;
+  }
+
+  return (
+    <span
+      aria-hidden
+      className="ml-1.5 inline-flex min-w-5 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-4 text-white"
+    >
+      {count > 99 ? '99+' : count}
+    </span>
+  );
+}
+
 export function MaterialRequestPage({
   data,
   filters,
@@ -46,6 +62,7 @@ export function MaterialRequestPage({
   viewerRole,
   viewerId,
   actorName,
+  pendingApprovals,
 }: {
   data: MaterialRequestListDTO;
   filters: MaterialRequestFilters;
@@ -53,6 +70,7 @@ export function MaterialRequestPage({
   viewerRole: string;
   viewerId: string;
   actorName: string;
+  pendingApprovals: { addendum: number; overbudget: number };
 }) {
   const router = useRouter();
   const { toast } = useToast();
@@ -81,10 +99,30 @@ export function MaterialRequestPage({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Link href="/operasional/fpb/addendum">
-            <Button variant="outline">FPB Addendum</Button>
+            <Button
+              variant="outline"
+              aria-label={`FPB Addendum${
+                pendingApprovals.addendum > 0
+                  ? `, ${pendingApprovals.addendum} approval menunggu`
+                  : ''
+              }`}
+            >
+              FPB Addendum
+              <ApprovalBadge count={pendingApprovals.addendum} />
+            </Button>
           </Link>
           <Link href="/operasional/fpb/overbudget">
-            <Button variant="outline">FPB Overbudget</Button>
+            <Button
+              variant="outline"
+              aria-label={`FPB Overbudget${
+                pendingApprovals.overbudget > 0
+                  ? `, ${pendingApprovals.overbudget} approval menunggu`
+                  : ''
+              }`}
+            >
+              FPB Overbudget
+              <ApprovalBadge count={pendingApprovals.overbudget} />
+            </Button>
           </Link>
           {isAdmin ? (
             <Button

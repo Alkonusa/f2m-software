@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 
 import { PortfolioDashboard } from "@/components/dashboard/portfolio-dashboard";
 import { AppShell } from "@/components/layout/app-shell";
@@ -14,6 +15,11 @@ export const instant = false;
 
 export default async function HomePage() {
   const user = await requireAuth();
+
+  if (user.role === "ESTIMATOR") {
+    redirect("/estimasi/budget");
+  }
+
   const portfolio = await getPortfolioSummary(user.id);
 
   return (

@@ -916,7 +916,21 @@ export async function listNotifications(
   const limit = Math.min(Math.max(options.limit ?? 30, 1), 100);
   const isAdmin = role === 'ADMIN';
 
-  const where: Prisma.NotificationWhereInput = isAdmin ? {} : { userId };
+  const where: Prisma.NotificationWhereInput = {
+    ...(isAdmin ? {} : { userId }),
+    // Notifikasi approval FPB hanya relevan selama FPB masih diajukan dan
+    // tahap approval-nya benar-benar menunggu keputusan. Setelah disetujui,
+    // ditolak, dibatalkan, atau diklarifikasi, notifikasi lama tidak ditampilkan.
+    OR: [
+      { budgetFpbId: null },
+      {
+        budgetFpb: {
+          status: 'DIAJUKAN',
+          approvals: { some: { status: 'MENUNGGU' } },
+        },
+      },
+    ],
+  };
 
   const [rows, unreadCount] = await Promise.all([
     client.notification.findMany({
