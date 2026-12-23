@@ -16,3 +16,4 @@ export * from './materialRequestService';
 export * from './budgetFpbService';
 export * from './approvalInboxService';
 export * from './purchasingPoService';
+export * from './fieldLogisticsService';

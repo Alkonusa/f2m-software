@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
+  Boxes,
   Calculator,
   ClipboardList,
   Database,
@@ -12,6 +13,7 @@ import {
   PanelLeftOpen,
   ReceiptText,
   ScrollText,
+  ShoppingCart,
   Users,
   X,
   type LucideIcon,
@@ -31,8 +33,10 @@ const ICONS: Record<string, LucideIcon> = {
   '/admin/users': Users,
   '/admin/activity-logs': ScrollText,
   '/finance/po': ReceiptText,
+  '/purchasing/po': ShoppingCart,
   '/estimasi/budget': Calculator,
   '/operasional/fpb': ClipboardList,
+  '/lapangan': Boxes,
   '/master': Database,
 };
 

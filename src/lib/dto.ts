@@ -44,6 +44,20 @@ export type {
 } from '@/server/services';
 
 export type {
+  MaterialIssueDTO,
+  MaterialIssueListDTO,
+  MaterialIssueSummaryDTO,
+  MaterialReceiptDTO,
+  MaterialReceiptListDTO,
+  MaterialReceiptSummaryDTO,
+  ProjectStockDTO,
+  ProjectStockMovementDTO,
+  ProjectWarehouseDTO,
+  ReceiptSourceDTO,
+  ReceiptSourceLineDTO,
+} from '@/server/services';
+
+export type {
   CashFlowContractDTO,
   CashFlowContractMonthDTO,
   CashFlowDTO,

@@ -129,7 +129,7 @@ export function BudgetFpbPage({
           </h1>
           <p className="mt-1 max-w-3xl text-sm leading-relaxed text-slate-600">
             {meta.description} Material diambil dari seluruh Master Material tanpa batas
-            budget. Nomor FPB dibuat otomatis dan terkunci.
+            budget. Nomor formulir kertas wajib diisi manual dan unik per proyek.
           </p>
           <div className="mt-2">
             <BudgetFpbKindBadge kind={kind} />
@@ -209,7 +209,7 @@ export function BudgetFpbPage({
                 type="search"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Cari nomor FPB, proyek, atau catatan…"
+                placeholder="Cari nomor formulir, proyek, atau catatan…"
                 aria-label="Cari FPB"
               />
             </div>
@@ -247,7 +247,7 @@ export function BudgetFpbPage({
                 </caption>
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-700">
-                    <th scope="col" className="px-2 py-2.5 font-semibold">Nomor FPB</th>
+                    <th scope="col" className="px-2 py-2.5 font-semibold">Nomor Formulir</th>
                     <th scope="col" className="px-2 py-2.5 font-semibold">Proyek</th>
                     <th scope="col" className="px-2 py-2.5 font-semibold">Tanggal</th>
                     <th scope="col" className="px-2 py-2.5 text-right font-semibold">Item</th>
@@ -265,8 +265,9 @@ export function BudgetFpbPage({
                     >
                       <td className="px-2 py-2.5">
                         <p className="font-mono text-xs font-semibold text-slate-900">
-                          {item.requestNumber}
+                          {item.formNumber ?? item.requestNumber}
                         </p>
+                        <p className="font-mono text-[11px] text-slate-500">{item.requestNumber}</p>
                         <p
                           className="line-clamp-1 text-xs text-slate-600"
                           title={item.notes || undefined}

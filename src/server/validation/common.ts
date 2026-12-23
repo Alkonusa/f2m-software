@@ -2,6 +2,8 @@ import Decimal from 'decimal.js';
 import { isValid, parseISO } from 'date-fns';
 import { z } from 'zod';
 
+import { normalizeFormNumber, validateFormNumber } from '@/core/engine/documentNumber';
+
 export const SYSTEM_ROLES = [
   'ADMIN',
   'DIREKSI',
@@ -66,6 +68,20 @@ export const isoDateString = z
 
 export const optionalText = (max: number, label = 'Teks') =>
   z.string().trim().max(max, `${label} maksimal ${max} karakter.`);
+
+/**
+ * Nomor formulir kertas yang diinput manual (FPB/TTM/FPMP).
+ * Dinormalisasi lalu divalidasi; keunikan per proyek ditegakkan di service/database.
+ */
+export const formNumberSchema = z
+  .string()
+  .transform(normalizeFormNumber)
+  .superRefine((value, ctx) => {
+    const message = validateFormNumber(value);
+    if (message) {
+      ctx.addIssue({ code: 'custom', message });
+    }
+  });
 
 export function isNonEmptyObject(value: Record<string, unknown>): boolean {
   return Object.values(value).some((entry) => entry !== undefined);

@@ -202,8 +202,10 @@ export function ProjectWorkspace({
       ? { ...item, label: 'Tutup Periode', caption: 'Snapshot periode' }
       : item,
   );
+  // Deep-link ke tab yang tidak boleh dilihat role ini jatuh ke tab Master.
+  const activeTab: TabKey = tabs.some((item) => item.key === tab) ? tab : 'master';
   const helper =
-    tab === 'closing' && !isAdmin
+    activeTab === 'closing' && !isAdmin
       ? {
           ...TAB_HELPERS.closing,
           title: 'Langkah 4 — Tutup periode',
@@ -214,7 +216,7 @@ export function ProjectWorkspace({
             'Bekukan snapshot dengan nama periode yang jelas.',
           ],
         }
-      : TAB_HELPERS[tab];
+      : TAB_HELPERS[activeTab];
 
   return (
     <div className="space-y-4">
@@ -307,7 +309,7 @@ export function ProjectWorkspace({
           className="flex gap-1.5 overflow-x-auto border-b border-slate-200 bg-slate-50/70 px-2 pt-2"
         >
           {tabs.map((item) => {
-            const active = tab === item.key;
+            const active = activeTab === item.key;
 
             return (
               <button
@@ -348,7 +350,7 @@ export function ProjectWorkspace({
             steps={helper.steps}
           />
 
-          {tab === 'master' ? (
+          {activeTab === 'master' ? (
             <MasterTab
               project={project}
               users={users}
@@ -358,7 +360,7 @@ export function ProjectWorkspace({
             />
           ) : null}
 
-          {tab === 'procurement' ? (
+          {activeTab === 'procurement' ? (
             <ProcurementTab
               project={project}
               procurement={procurement}
@@ -367,7 +369,7 @@ export function ProjectWorkspace({
             />
           ) : null}
 
-          {tab === 'cashflow' ? (
+          {activeTab === 'cashflow' ? (
             <CashFlowTab
               project={project}
               cashFlow={cashFlow}
@@ -376,7 +378,7 @@ export function ProjectWorkspace({
             />
           ) : null}
 
-          {tab === 'closing' ? (
+          {activeTab === 'closing' ? (
             <ClosingTab
               project={project}
               snapshots={snapshots}
@@ -389,7 +391,7 @@ export function ProjectWorkspace({
             />
           ) : null}
 
-          {tab === 'billing' ? (
+          {activeTab === 'billing' ? (
             <BillingTab
               project={project}
               cashFlow={cashFlow}
@@ -398,6 +400,7 @@ export function ProjectWorkspace({
               notify={notify}
             />
           ) : null}
+
         </div>
       </div>
     </div>

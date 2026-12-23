@@ -153,6 +153,9 @@ model User {
   budgetFpbsRejected  BudgetFpb[]         @relation("BudgetFpbRejecter")
   budgetFpbApprovals  BudgetFpbApproval[] @relation("BudgetFpbApprovalDecider")
 
+  materialReceipts MaterialReceipt[] @relation("MaterialReceiptReceiver")
+  materialIssues   MaterialIssue[]   @relation("MaterialIssueIssuer")
+
   @@map("users")
 }
 
@@ -184,6 +187,10 @@ model Project {
   snapshots               PeriodSnapshot[]
   periodReopens           PeriodReopen[]
   notifications           Notification[]
+  materialReceipts        MaterialReceipt[]
+  materialIssues          MaterialIssue[]
+  projectStocks           ProjectStock[]
+  stockMovements          ProjectStockMovement[]
 
   @@index([status])
   @@map("projects")
@@ -460,9 +467,10 @@ model PurchaseOrder {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  project Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  lines   PurchaseOrderLine[]
-  f2mItem PurchaseOrderItem?
+  project           Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  lines             PurchaseOrderLine[]
+  f2mItem           PurchaseOrderItem?
+  materialReceipts MaterialReceipt[]
 
   @@index([projectId, poDate])
   @@index([status])
@@ -493,6 +501,7 @@ model PurchaseOrderLine {
   updatedAt DateTime @updatedAt
 
   purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  receiptItems  MaterialReceiptItem[]
 
   @@index([purchaseOrderId])
   @@index([materialRequestItemId])
@@ -649,6 +658,10 @@ model MaterialMaster {
   estimationBudgetItems EstimationBudgetItem[]
   materialRequestItems  MaterialRequestItem[]
   budgetFpbItems        BudgetFpbItem[]
+  receiptItems          MaterialReceiptItem[]
+  issueItems            MaterialIssueItem[]
+  projectStocks         ProjectStock[]
+  stockMovements        ProjectStockMovement[]
 
   @@index([category, name])
   @@index([name])
@@ -799,6 +812,8 @@ model OperationalDocumentCounter {
 model MaterialRequest {
   id             String                @id @default(cuid())
   requestNumber  String                @unique
+  /// Nomor formulir kertas yang diinput manual; unik per proyek dan terkunci setelah diajukan.
+  formNumber     String?
   type           MaterialRequestType
   status         MaterialRequestStatus @default(DRAFT)
   projectId      String?
@@ -822,6 +837,7 @@ model MaterialRequest {
   items       MaterialRequestItem[]
   approvals   MaterialRequestApproval[]
 
+  @@unique([projectId, formNumber])
   @@index([type, status])
   @@index([status, createdAt])
   @@index([projectId])
@@ -899,6 +915,8 @@ enum BudgetFpbKind {
 model BudgetFpb {
   id             String                @id @default(cuid())
   requestNumber  String                @unique
+  /// Nomor formulir kertas yang diinput manual; unik per proyek dan terkunci setelah dibuat.
+  formNumber     String?
   kind           BudgetFpbKind
   status         MaterialRequestStatus @default(DRAFT)
   projectId      String
@@ -922,6 +940,7 @@ model BudgetFpb {
   approvals     BudgetFpbApproval[]
   notifications Notification[]
 
+  @@unique([projectId, formNumber])
   @@index([kind, status])
   @@index([kind, createdAt])
   @@index([projectId])
@@ -973,4 +992,160 @@ model BudgetFpbApproval {
   @@index([budgetFpbId, status])
   @@index([decidedById])
   @@map("budget_fpb_approvals")
+}
+
+// ---------------------------------------------------------------------------
+// Logistik Lapangan: TTM, Gudang Proyek, FPMP
+// ---------------------------------------------------------------------------
+
+/// Sumber pergerakan stok gudang proyek.
+enum StockMovementSource {
+  TTM
+  FPMP
+}
+
+/// Tanda Terima Material (TTM): penerimaan material di lapangan berdasarkan PO.
+/// Material boleh datang sebagian (partial); sisa dihitung dari total item TTM.
+model MaterialReceipt {
+  id              String   @id @default(cuid())
+  receiptNumber   String   @unique
+  /// Nomor formulir kertas yang diinput manual; unik per proyek dan terkunci setelah dibuat.
+  formNumber      String?
+  projectId       String
+  purchaseOrderId String
+  receivedDate    DateTime @db.Date
+  notes           String?
+  receivedById    String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project       Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  purchaseOrder PurchaseOrder        @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
+  receivedBy    User                 @relation("MaterialReceiptReceiver", fields: [receivedById], references: [id], onDelete: Restrict)
+  items         MaterialReceiptItem[]
+
+  @@unique([projectId, formNumber])
+  @@index([projectId, receivedDate])
+  @@index([purchaseOrderId])
+  @@map("material_receipts")
+}
+
+/// Baris material TTM dengan snapshot data PO saat diterima.
+model MaterialReceiptItem {
+  id                  String  @id @default(cuid())
+  materialReceiptId   String
+  purchaseOrderLineId String
+  materialMasterId    String?
+  materialName        String
+  specification       String?
+  uom                 String
+  qtyReceived         Decimal @db.Decimal(18, 4)
+  sortOrder           Int     @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  materialReceipt   MaterialReceipt    @relation(fields: [materialReceiptId], references: [id], onDelete: Cascade)
+  purchaseOrderLine PurchaseOrderLine  @relation(fields: [purchaseOrderLineId], references: [id], onDelete: Restrict)
+  materialMaster    MaterialMaster?    @relation(fields: [materialMasterId], references: [id], onDelete: SetNull)
+
+  @@index([materialReceiptId, sortOrder])
+  @@index([purchaseOrderLineId])
+  @@index([materialMasterId])
+  @@map("material_receipt_items")
+}
+
+/// Saldo stok material per proyek (satu baris per material + UOM).
+model ProjectStock {
+  id               String  @id @default(cuid())
+  projectId        String
+  materialMasterId String
+  materialName     String
+  uom              String
+  qtyOnHand        Decimal @default(0) @db.Decimal(18, 4)
+  qtyIn            Decimal @default(0) @db.Decimal(18, 4)
+  qtyOut           Decimal @default(0) @db.Decimal(18, 4)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project        Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  materialMaster MaterialMaster      @relation(fields: [materialMasterId], references: [id], onDelete: Restrict)
+  issueItems     MaterialIssueItem[]
+
+  @@unique([projectId, materialMasterId, uom])
+  @@index([projectId, materialName])
+  @@map("project_stocks")
+}
+
+/// Ledger mutasi stok gudang proyek (masuk dari TTM, keluar dari FPMP).
+model ProjectStockMovement {
+  id               String              @id @default(cuid())
+  projectId        String
+  materialMasterId String
+  materialName     String
+  uom              String
+  /// Bertanda: positif = masuk, negatif = keluar.
+  qty              Decimal             @db.Decimal(18, 4)
+  source           StockMovementSource
+  sourceId         String
+  sourceNumber     String
+  movementDate     DateTime            @db.Date
+
+  createdAt DateTime @default(now())
+
+  project        Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  materialMaster MaterialMaster @relation(fields: [materialMasterId], references: [id], onDelete: Restrict)
+
+  @@index([projectId, movementDate])
+  @@index([source, sourceId])
+  @@map("project_stock_movements")
+}
+
+/// Form Pengeluaran Material Proyek (FPMP): material keluar dari gudang proyek.
+model MaterialIssue {
+  id          String   @id @default(cuid())
+  issueNumber String   @unique
+  /// Nomor formulir kertas yang diinput manual; unik per proyek dan terkunci setelah dibuat.
+  formNumber  String?
+  projectId   String
+  issueDate   DateTime @db.Date
+  notes       String?
+  issuedById  String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project  Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  issuedBy User               @relation("MaterialIssueIssuer", fields: [issuedById], references: [id], onDelete: Restrict)
+  items    MaterialIssueItem[]
+
+  @@unique([projectId, formNumber])
+  @@index([projectId, issueDate])
+  @@map("material_issues")
+}
+
+/// Baris material FPMP dengan snapshot saldo stok saat dikeluarkan.
+model MaterialIssueItem {
+  id               String  @id @default(cuid())
+  materialIssueId  String
+  projectStockId   String
+  materialMasterId String?
+  materialName     String
+  uom              String
+  qtyIssued        Decimal @db.Decimal(18, 4)
+  sortOrder        Int     @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  materialIssue  MaterialIssue  @relation(fields: [materialIssueId], references: [id], onDelete: Cascade)
+  projectStock   ProjectStock   @relation(fields: [projectStockId], references: [id], onDelete: Restrict)
+  materialMaster MaterialMaster? @relation(fields: [materialMasterId], references: [id], onDelete: SetNull)
+
+  @@index([materialIssueId, sortOrder])
+  @@index([projectStockId])
+  @@index([materialMasterId])
+  @@map("material_issue_items")
 }

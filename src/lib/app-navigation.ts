@@ -2,6 +2,7 @@ import {
   ESTIMATION_ROLES,
   FINANCE_BILLING_ROLES,
   FINANCE_PO_ROLES,
+  LOGISTICS_ROLES,
   MASTER_DATA_ROLES,
   OPERASIONAL_ROLES,
   type Role,
@@ -21,7 +22,7 @@ export interface NavItem {
 }
 
 export interface NavGroup {
-  id: 'f2m' | 'finance' | 'estimation' | 'operasional' | 'master';
+  id: 'f2m' | 'finance' | 'purchasing' | 'estimation' | 'operasional' | 'lapangan' | 'master';
   label: string;
   items: NavItem[];
 }
@@ -84,6 +85,12 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         description: 'Daftar tagihan kontrak lintas proyek beserta status bayar dan jatuh tempo.',
         roles: FINANCE_BILLING_ROLES,
       },
+    ],
+  },
+  {
+    id: 'purchasing',
+    label: 'Purchasing',
+    items: [
       {
         href: '/purchasing/po',
         label: 'PO Purchasing',
@@ -113,6 +120,18 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         label: 'Permintaan Barang',
         description: 'Form Permintaan Barang (FPB) material utama, bantu, dan non project.',
         roles: OPERASIONAL_ROLES,
+      },
+    ],
+  },
+  {
+    id: 'lapangan',
+    label: 'Lapangan',
+    items: [
+      {
+        href: '/lapangan',
+        label: 'Logistik Lapangan',
+        description: 'TTM material masuk, saldo gudang proyek, dan FPMP material keluar.',
+        roles: LOGISTICS_ROLES,
       },
     ],
   },

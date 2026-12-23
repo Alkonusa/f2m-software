@@ -26,6 +26,10 @@ export const AUDIT_ENTITIES = [
   'BudgetFpb',
   'BudgetFpbItem',
   'BudgetFpbApproval',
+  'MaterialReceipt',
+  'MaterialReceiptItem',
+  'MaterialIssue',
+  'MaterialIssueItem',
   'User',
 ] as const;
 
@@ -169,7 +173,7 @@ export const ENTITY_FIELDS: Readonly<Record<AuditEntity, readonly string[]>> = O
     'uom',
     'hargaSatuan',
   ],
-  MaterialRequest: ['type', 'notes', 'rejectedReason'],
+  MaterialRequest: ['type', 'formNumber', 'notes', 'rejectedReason'],
   MaterialRequestItem: [
     'estimationBudgetItemId',
     'materialMasterId',
@@ -180,7 +184,7 @@ export const ENTITY_FIELDS: Readonly<Record<AuditEntity, readonly string[]>> = O
     'qtyRequested',
   ],
   MaterialRequestApproval: ['note'],
-  BudgetFpb: ['kind', 'notes', 'rejectedReason'],
+  BudgetFpb: ['kind', 'formNumber', 'notes', 'rejectedReason'],
   BudgetFpbItem: [
     'materialMasterId',
     'materialCode',
@@ -190,6 +194,25 @@ export const ENTITY_FIELDS: Readonly<Record<AuditEntity, readonly string[]>> = O
     'qtyRequested',
   ],
   BudgetFpbApproval: ['note'],
+  MaterialReceipt: ['purchaseOrderId', 'formNumber', 'receivedDate', 'notes'],
+  MaterialReceiptItem: [
+    'purchaseOrderLineId',
+    'materialMasterId',
+    'materialName',
+    'specification',
+    'uom',
+    'qtyReceived',
+    'sortOrder',
+  ],
+  MaterialIssue: ['formNumber', 'issueDate', 'notes'],
+  MaterialIssueItem: [
+    'projectStockId',
+    'materialMasterId',
+    'materialName',
+    'uom',
+    'qtyIssued',
+    'sortOrder',
+  ],
   Subcontractor: [
     'code',
     'name',
@@ -256,6 +279,25 @@ function adminActions(): Readonly<Record<AuditEntity, readonly PermissionAction[
  */
 const FIELD_TEAM_FIELD_POLICY = Object.freeze({
   PurchaseOrderItem: ['mosTargetDate'],
+  MaterialReceipt: ['purchaseOrderId', 'formNumber', 'receivedDate', 'notes'],
+  MaterialReceiptItem: [
+    'purchaseOrderLineId',
+    'materialMasterId',
+    'materialName',
+    'specification',
+    'uom',
+    'qtyReceived',
+    'sortOrder',
+  ],
+  MaterialIssue: ['formNumber', 'issueDate', 'notes'],
+  MaterialIssueItem: [
+    'projectStockId',
+    'materialMasterId',
+    'materialName',
+    'uom',
+    'qtyIssued',
+    'sortOrder',
+  ],
 });
 
 /** Kebijakan field yang boleh ditulis per role. */
@@ -373,6 +415,10 @@ function typeSafeActions(...values: PermissionAction[]): readonly PermissionActi
 /** Aksi tim lapangan sementara: sama untuk PIC Proyek dan PM Proyek. */
 const FIELD_TEAM_ACTION_POLICY = Object.freeze({
   PurchaseOrderItem: typeSafeActions('UPDATE'),
+  MaterialReceipt: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
+  MaterialReceiptItem: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
+  MaterialIssue: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
+  MaterialIssueItem: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
 });
 
 /** Aksi (CREATE/UPDATE/DELETE) yang diizinkan per role per entitas. */

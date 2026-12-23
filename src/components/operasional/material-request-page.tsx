@@ -92,9 +92,9 @@ export function MaterialRequestPage({
           </h1>
           <p className="mt-1 max-w-3xl text-sm leading-relaxed text-slate-600">
             Permintaan material lapangan: material utama dari Estimation Budget, material bantu
-            dari Master Material, dan kebutuhan Non Project. Nomor FPB dibuat otomatis dan
-            dikunci; persetujuan berjenjang sesuai pool budget (KT oleh QS, Overbudget oleh
-            PIC, keputusan akhir Direksi).
+            dari Master Material, dan kebutuhan Non Project. Nomor formulir kertas wajib
+            diisi manual (unik per proyek); persetujuan berjenjang sesuai pool budget (KT oleh
+            QS, Overbudget oleh PIC, keputusan akhir Direksi).
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -182,7 +182,7 @@ export function MaterialRequestPage({
           <div className="flex flex-wrap items-center gap-2">
             <Input
               aria-label="Cari FPB"
-              placeholder="Cari nomor, catatan, proyek, pemohon, material…"
+              placeholder="Cari nomor formulir, catatan, proyek, pemohon, material…"
               value={query.search}
               onChange={(event) => query.setSearch(event.target.value)}
               className="max-w-xs"
@@ -269,7 +269,7 @@ export function MaterialRequestPage({
                   </caption>
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-700">
-                      <th scope="col" className="px-2 py-2.5 font-semibold">Nomor FPB</th>
+                      <th scope="col" className="px-2 py-2.5 font-semibold">Nomor Formulir</th>
                       <th scope="col" className="px-2 py-2.5 font-semibold">Jenis</th>
                       <th scope="col" className="px-2 py-2.5 font-semibold">Proyek</th>
                       <th scope="col" className="px-2 py-2.5 font-semibold">Catatan</th>
@@ -288,8 +288,9 @@ export function MaterialRequestPage({
                       >
                         <td className="px-2 py-2.5">
                           <p className="font-mono text-xs font-semibold text-slate-900">
-                            {row.requestNumber}
+                            {row.formNumber ?? row.requestNumber}
                           </p>
+                          <p className="text-xs text-slate-500">{row.requestNumber}</p>
                           <p className="text-xs text-slate-600">
                             {formatDateTimeWib(row.createdAt)}
                           </p>

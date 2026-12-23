@@ -132,3 +132,17 @@ Dokumen `docs/MOCKUP_FPB_BUDGET_APPROVAL.md` hanya disimpan sebagai riwayat.
 - `npx tsc --noEmit` lulus.
 - `npx vitest run` 62 file / 548 test lulus.
 - `npx next build` sukses.
+
+## 14. Nomor Formulir Manual FPB Addendum/Overbudget (Ditambahkan 2026-12-23)
+
+- `BudgetFpb.formNumber` menyimpan nomor dari formulir kertas; wajib diisi saat membuat FPB dan unik per proyek (`@@unique([projectId, formNumber])`).
+- Nilai dinormalisasi dan divalidasi oleh `formNumberSchema` (`src/server/validation/common.ts`, engine `src/core/engine/documentNumber.ts`).
+- Nomor internal `requestNumber` tetap dibuat otomatis dan ditampilkan sebagai teks kecil di daftar/detail.
+- Nomor terkunci sejak FPB dibuat (tidak ada endpoint ubah), dan duplikat ditolak `409`.
+- Ringkasan material memakai nomor formulir bila tersedia.
+
+## 15. Verifikasi 2026-12-23
+
+- `npx tsc --noEmit` lulus.
+- `npx vitest run` lulus.
+- `npx next build` sukses.

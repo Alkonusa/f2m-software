@@ -130,14 +130,14 @@ export function MaterialRequestDetailDialog({
 
   const remove = async () => {
     if (!detail || actionLoading) return;
-    if (!window.confirm(`Hapus FPB ${detail.requestNumber}? Tindakan ini permanen.`)) return;
+    if (!window.confirm(`Hapus FPB ${detail.formNumber ?? detail.requestNumber}? Tindakan ini permanen.`)) return;
 
     setActionLoading('delete');
     setError(null);
 
     try {
       await apiRequest(`/api/operasional/fpb/${detail.id}`, { method: 'DELETE' });
-      const message = `FPB ${detail.requestNumber} berhasil dihapus.`;
+      const message = `FPB ${detail.formNumber ?? detail.requestNumber} berhasil dihapus.`;
       toast('success', message);
       onChanged(message);
       onClose();
@@ -168,7 +168,7 @@ export function MaterialRequestDetailDialog({
       open={open}
       onClose={onClose}
       size="xl"
-      title={detail ? `Detail FPB ${detail.requestNumber}` : 'Detail FPB'}
+      title={detail ? `Detail FPB ${detail.formNumber ?? detail.requestNumber}` : 'Detail FPB'}
       description="Rincian item, status, dan riwayat keputusan Form Permintaan Barang."
       footer={
         detail ? (
@@ -495,7 +495,7 @@ export function MaterialRequestDetailDialog({
             <div className="overflow-x-auto rounded-lg border border-slate-200">
               <table className="w-full min-w-[820px] border-collapse text-sm">
                 <caption className="sr-only">
-                  Daftar item material pada FPB {detail.requestNumber}
+                  Daftar item material pada FPB {detail.formNumber ?? detail.requestNumber}
                 </caption>
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-700">

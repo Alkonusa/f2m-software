@@ -223,3 +223,20 @@ Semua route memakai `toErrorResponse(error, { route, method, userId })`.
 - `npx tsc --noEmit` lulus.
 - `npx vitest run` 60 file / 541 test lulus.
 - `npx next build` sukses.
+
+## 14. Nomor Formulir Manual FPB (Ditambahkan 2026-12-23)
+
+- **Latar belakang:** nomor FPB asli tertulis pada formulir kertas, sehingga pengguna harus mengisinya manual. Nomor internal sistem (`requestNumber`) tetap dibuat otomatis sebagai identitas internal.
+- **Field baru:** `MaterialRequest.formNumber` dan `BudgetFpb.formNumber` (nullable di database, wajib untuk dokumen baru) dengan `@@unique([projectId, formNumber])`. Baris lama di-backfill dengan nomor internalnya.
+- **Input & validasi:** `formNumberSchema` di `src/server/validation/common.ts` menormalisasi nomor (trim, spasi dirapatkan, uppercase) dan membatasi 3–80 karakter. FPB utama dan FPB Addendum/Overbudget wajib mengirim `formNumber` saat dibuat.
+- **Kunci:** FPB utama hanya dapat mengubah nomor selama `DRAFT`; setelah diajukan nomor terkunci. FPB Addendum/Overbudget terkunci sejak dibuat karena tidak ada endpoint ubah.
+- **Duplikat:** service menolak nomor yang sudah dipakai pada proyek yang sama dengan `409 ConflictError`; unique constraint database menjadi pengaman terakhir.
+- **Tampilan:** daftar dan detail menampilkan nomor formulir sebagai nomor utama, nomor sistem sebagai teks kecil. Pencarian `q` mencakup `formNumber`.
+- **Berkas utama:** `src/core/engine/documentNumber.ts`, `src/server/validation/common.ts`, `src/server/validation/operational.ts`, `src/server/services/materialRequestService.ts`, `src/server/services/budgetFpbService.ts`, dialog/daftar FPB di `src/components/operasional/`.
+
+## 15. Verifikasi 2026-12-23
+
+- `npx prisma validate`, `npx prisma db push --accept-data-loss`, dan `npx prisma generate` sukses.
+- `npx tsc --noEmit` lulus.
+- `npx vitest run` lulus.
+- `npx next build` sukses.

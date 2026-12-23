@@ -94,6 +94,7 @@ export interface BudgetFpbApprovalDTO {
 export interface BudgetFpbSummaryDTO {
   id: string;
   requestNumber: string;
+  formNumber: string | null;
   kind: BudgetFpbKind;
   status: MaterialRequestStatus;
   project: BudgetFpbProjectDTO;
@@ -215,6 +216,7 @@ function mapSummary(row: BudgetFpbSummaryRow): BudgetFpbSummaryDTO {
   return {
     id: row.id,
     requestNumber: row.requestNumber,
+    formNumber: row.formNumber,
     kind: row.kind,
     status: row.status,
     project: mapProject(row.project),
@@ -390,6 +392,7 @@ export async function listBudgetFpbs(
       ? {
           OR: [
             { requestNumber: { contains: search, mode: 'insensitive' } },
+            { formNumber: { contains: search, mode: 'insensitive' } },
             { notes: { contains: search, mode: 'insensitive' } },
             { project: { is: { code: { contains: search, mode: 'insensitive' } } } },
             { project: { is: { name: { contains: search, mode: 'insensitive' } } } },
@@ -487,12 +490,24 @@ export async function createBudgetFpb(
   assertFieldPermissions(
     actor.role,
     'BudgetFpb',
-    { kind: parsed.kind, notes: parsed.notes },
+    { kind: parsed.kind, formNumber: parsed.formNumber, notes: parsed.notes },
     'CREATE',
   );
 
   const created = await withTransaction(async (tx) => {
     const project = await requireProject(tx, parsed.projectId);
+
+    const duplicate = await tx.budgetFpb.findFirst({
+      where: { projectId: project.id, formNumber: parsed.formNumber },
+      select: { id: true },
+    });
+
+    if (duplicate) {
+      throw new ConflictError(
+        `Nomor formulir ${parsed.formNumber} sudah dipakai FPB lain pada proyek ini.`,
+      );
+    }
+
     const materialIds = parsed.items.map((item) => item.materialMasterId);
     const materials = await tx.materialMaster.findMany({
       where: { id: { in: materialIds } },
@@ -524,6 +539,7 @@ export async function createBudgetFpb(
     const row = await tx.budgetFpb.create({
       data: {
         requestNumber,
+        formNumber: parsed.formNumber,
         kind: parsed.kind,
         projectId: project.id,
         requestedById: actor.id,
@@ -555,6 +571,7 @@ export async function createBudgetFpb(
         entityId: row.id,
         newValue: {
           requestNumber: row.requestNumber,
+          formNumber: row.formNumber,
           kind: row.kind,
           projectId: row.projectId,
           itemCount: row.items.length,
@@ -900,7 +917,7 @@ export async function summarizeBudgetFpbMaterialTotals(
       materialName: true,
       uom: true,
       qtyRequested: true,
-      budgetFpb: { select: { requestNumber: true } },
+      budgetFpb: { select: { requestNumber: true, formNumber: true } },
     },
     orderBy: [{ materialCode: 'asc' }, { uom: 'asc' }],
   });
@@ -908,7 +925,7 @@ export async function summarizeBudgetFpbMaterialTotals(
   const rows = summarizeBudgetFpbMaterials(
     items.map((item) => ({
       budgetFpbId: item.budgetFpbId,
-      requestNumber: item.budgetFpb.requestNumber,
+      requestNumber: item.budgetFpb.formNumber ?? item.budgetFpb.requestNumber,
       materialMasterId: item.materialMasterId,
       materialCode: item.materialCode,
       materialName: item.materialName,

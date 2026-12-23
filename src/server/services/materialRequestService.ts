@@ -107,6 +107,7 @@ export interface MaterialRequestApprovalDTO {
 export interface MaterialRequestSummaryDTO {
   id: string;
   requestNumber: string;
+  formNumber: string | null;
   type: MaterialRequestType;
   status: MaterialRequestStatus;
   budgetPool: EstimationBudgetKind | null;
@@ -235,6 +236,7 @@ type DetailRow = Prisma.MaterialRequestGetPayload<{ include: typeof DETAIL_INCLU
 interface SummarySource {
   id: string;
   requestNumber: string;
+  formNumber: string | null;
   type: MaterialRequestType;
   status: MaterialRequestStatus;
   budgetPool: EstimationBudgetKind | null;
@@ -308,6 +310,7 @@ function toSummaryDto(row: SummarySource): MaterialRequestSummaryDTO {
   return {
     id: row.id,
     requestNumber: row.requestNumber,
+    formNumber: row.formNumber,
     type: row.type,
     status: row.status,
     budgetPool: row.budgetPool,
@@ -401,6 +404,7 @@ function requestAudit(
 ): Record<string, unknown> {
   return {
     requestNumber: row.requestNumber,
+    formNumber: row.formNumber,
     type: row.type,
     status: row.status,
     projectId: row.projectId,
@@ -499,6 +503,7 @@ export async function listMaterialRequests(
   if (q) {
     where.OR = [
       { requestNumber: { contains: q, mode: 'insensitive' } },
+      { formNumber: { contains: q, mode: 'insensitive' } },
       { notes: { contains: q, mode: 'insensitive' } },
       {
         project: {
@@ -831,6 +836,28 @@ async function buildBudgetSnapshot(
 // Mutasi FPB
 // ---------------------------------------------------------------------------
 
+async function assertFormNumberAvailable(
+  tx: Prisma.TransactionClient,
+  projectId: string | null,
+  formNumber: string,
+  excludeId?: string,
+): Promise<void> {
+  const duplicate = await tx.materialRequest.findFirst({
+    where: {
+      projectId,
+      formNumber,
+      ...(excludeId ? { id: { not: excludeId } } : {}),
+    },
+    select: { id: true },
+  });
+
+  if (duplicate) {
+    throw new ConflictError(
+      `Nomor formulir ${formNumber} sudah dipakai FPB lain pada proyek ini.`,
+    );
+  }
+}
+
 export async function createMaterialRequest(
   actorId: string,
   input: MaterialRequestCreateInput,
@@ -840,6 +867,7 @@ export async function createMaterialRequest(
 
   const created = await withTransaction(async (tx) => {
     const project = await requireProject(tx, parsed.projectId!);
+    await assertFormNumberAvailable(tx, project.id, parsed.formNumber);
     const resolved = await resolveMaterialRequestItems(
       tx,
       parsed.type,
@@ -857,7 +885,7 @@ export async function createMaterialRequest(
     assertFieldPermissions(
       actor.role,
       'MaterialRequest',
-      { type: parsed.type, notes: parsed.notes },
+      { type: parsed.type, formNumber: parsed.formNumber, notes: parsed.notes },
       'CREATE',
     );
 
@@ -885,6 +913,7 @@ export async function createMaterialRequest(
     const header = await tx.materialRequest.create({
       data: {
         requestNumber,
+        formNumber: parsed.formNumber,
         type: parsed.type,
         projectId: project.id,
         budgetPool: snapshot.pool,
@@ -966,7 +995,18 @@ export async function updateMaterialRequest(
       before.id,
     );
 
-    assertFieldPermissions(actor.role, 'MaterialRequest', { notes: parsed.notes }, 'UPDATE');
+    const nextFormNumber = parsed.formNumber ?? before.formNumber;
+
+    if (nextFormNumber && nextFormNumber !== before.formNumber) {
+      await assertFormNumberAvailable(tx, before.projectId, nextFormNumber, before.id);
+    }
+
+    assertFieldPermissions(
+      actor.role,
+      'MaterialRequest',
+      { notes: parsed.notes, formNumber: parsed.formNumber },
+      'UPDATE',
+    );
     parsed.items.forEach((item) =>
       assertFieldPermissions(actor.role, 'MaterialRequestItem', { ...item }, 'UPDATE'),
     );
@@ -974,6 +1014,7 @@ export async function updateMaterialRequest(
     const after = await tx.materialRequest.update({
       where: { id },
       data: {
+        formNumber: nextFormNumber,
         notes: parsed.notes?.trim() || null,
         budgetPool: snapshot.pool,
         items: {

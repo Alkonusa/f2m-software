@@ -1,35 +1,36 @@
-'use client';
+"use client";
 
-import Decimal from 'decimal.js';
-import { Plus, Trash2 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import Decimal from "decimal.js";
+import { Plus, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
-import { Alert, EmptyState } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
-import { Field, Input, Select, Textarea } from '@/components/ui/field';
-import { Modal } from '@/components/ui/modal';
-import { useToast } from '@/components/ui/toast';
+import { Alert, EmptyState } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Field, Input, Select, Textarea } from "@/components/ui/field";
+import { Modal } from "@/components/ui/modal";
+import { useToast } from "@/components/ui/toast";
 import {
   formatDocumentPeriod,
   normalizeDocumentSegment,
+  normalizeFormNumber,
   wibPeriodParts,
-} from '@/core/engine';
-import { apiRequest, errorMessage, fieldErrorMessage } from '@/lib/api';
-import { cn } from '@/lib/cn';
+} from "@/core/engine";
+import { apiRequest, errorMessage, fieldErrorMessage } from "@/lib/api";
+import { cn } from "@/lib/cn";
 import type {
   MaterialRequestBudgetSourceDTO,
   MaterialRequestBudgetSourceItemDTO,
   MaterialRequestDTO,
   MaterialRequestMaterialSourceDTO,
-} from '@/lib/dto';
+} from "@/lib/dto";
 import {
   MATERIAL_REQUEST_TYPE_CODES,
   MATERIAL_REQUEST_TYPE_DESCRIPTIONS,
   MATERIAL_REQUEST_TYPE_LABELS,
   MATERIAL_REQUEST_TYPE_OPTIONS,
   type MaterialRequestTypeValue,
-} from '@/lib/operasional';
-import { MaterialRequestPoolBadge } from './material-request-badges';
+} from "@/lib/operasional";
+import { MaterialRequestPoolBadge } from "./material-request-badges";
 
 export interface MaterialRequestProjectOption {
   id: string;
@@ -53,13 +54,16 @@ interface DraftItem {
   qtyRemaining: string | null;
 }
 
-function draftFromDto(item: MaterialRequestDTO['items'][number], index: number): DraftItem {
+function draftFromDto(
+  item: MaterialRequestDTO["items"][number],
+  index: number,
+): DraftItem {
   return {
     key: `initial-${index}`,
     estimationBudgetItemId: item.estimationBudgetItemId ?? undefined,
     materialMasterId: item.materialMasterId ?? undefined,
     materialName: item.materialName,
-    specification: item.specification ?? '',
+    specification: item.specification ?? "",
     deskripsiTarikan: item.deskripsiTarikan,
     uom: item.uom,
     qtyRequested: item.qtyRequested,
@@ -84,7 +88,7 @@ function overQtyOf(item: DraftItem): Decimal | null {
   if (item.qtyRemaining === null) return null;
 
   try {
-    const over = new Decimal(item.qtyRequested || '0').minus(item.qtyRemaining);
+    const over = new Decimal(item.qtyRequested || "0").minus(item.qtyRemaining);
     return over.isNegative() ? new Decimal(0) : over;
   } catch {
     return null;
@@ -107,7 +111,7 @@ export function MaterialRequestDialog({
   onSaved,
 }: {
   open: boolean;
-  mode: 'create' | 'edit';
+  mode: "create" | "edit";
   initial?: MaterialRequestDTO | null;
   projects: MaterialRequestProjectOption[];
   actorName: string;
@@ -118,10 +122,11 @@ export function MaterialRequestDialog({
   const keyCounter = useRef(0);
 
   const [type, setType] = useState<MaterialRequestTypeValue>(() =>
-    initial ? (initial.type as MaterialRequestTypeValue) : 'MATERIAL_UTAMA',
+    initial ? (initial.type as MaterialRequestTypeValue) : "MATERIAL_UTAMA",
   );
-  const [projectId, setProjectId] = useState(() => initial?.project?.id ?? '');
-  const [notes, setNotes] = useState(() => initial?.notes ?? '');
+  const [projectId, setProjectId] = useState(() => initial?.project?.id ?? "");
+  const [formNumber, setFormNumber] = useState(() => initial?.formNumber ?? "");
+  const [notes, setNotes] = useState(() => initial?.notes ?? "");
   const [items, setItems] = useState<DraftItem[]>(() =>
     initial
       ? initial.items.map((item, index) => ({
@@ -130,19 +135,23 @@ export function MaterialRequestDialog({
         }))
       : [],
   );
-  const overItems = items.filter((item) => (overQtyOf(item)?.gt(0) ?? false));
+  const overItems = items.filter((item) => overQtyOf(item)?.gt(0) ?? false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
-  const [budgetSearch, setBudgetSearch] = useState('');
-  const [materialSearch, setMaterialSearch] = useState('');
-  const [budgetSource, setBudgetSource] = useState<MaterialRequestBudgetSourceDTO | null>(null);
-  const [materialSource, setMaterialSource] = useState<MaterialRequestMaterialSourceDTO[]>([]);
+  const [budgetSearch, setBudgetSearch] = useState("");
+  const [materialSearch, setMaterialSearch] = useState("");
+  const [budgetSource, setBudgetSource] =
+    useState<MaterialRequestBudgetSourceDTO | null>(null);
+  const [materialSource, setMaterialSource] = useState<
+    MaterialRequestMaterialSourceDTO[]
+  >([]);
   const [sourceLoading, setSourceLoading] = useState(false);
   const [sourceError, setSourceError] = useState<unknown>(null);
 
-  const isEdit = mode === 'edit';
-  const selectedProject = projects.find((project) => project.id === projectId) ?? null;
+  const isEdit = mode === "edit";
+  const selectedProject =
+    projects.find((project) => project.id === projectId) ?? null;
 
   const nextKey = (): string => {
     keyCounter.current += 1;
@@ -161,14 +170,16 @@ export function MaterialRequestDialog({
   const selectedMaterialIds = useMemo(
     () =>
       new Set(
-        items.map((item) => item.materialMasterId).filter((id): id is string => Boolean(id)),
+        items
+          .map((item) => item.materialMasterId)
+          .filter((id): id is string => Boolean(id)),
       ),
     [items],
   );
 
   // Ambil sumber Estimation Budget saat proyek/pencarian berubah.
   useEffect(() => {
-    if (!open || type !== 'MATERIAL_UTAMA' || !projectId) {
+    if (!open || type !== "MATERIAL_UTAMA" || !projectId) {
       setBudgetSource(null);
       return;
     }
@@ -201,12 +212,12 @@ export function MaterialRequestDialog({
 
   // Ambil Master Material: BANTU untuk FPB-MB, seluruh kategori untuk FPB-NP.
   useEffect(() => {
-    if (!open || (type !== 'MATERIAL_BANTU' && type !== 'NON_PROJECT')) {
+    if (!open || (type !== "MATERIAL_BANTU" && type !== "NON_PROJECT")) {
       setMaterialSource([]);
       return;
     }
 
-    const scope = type === 'MATERIAL_BANTU' ? 'BANTU' : 'ALL';
+    const scope = type === "MATERIAL_BANTU" ? "BANTU" : "ALL";
     const controller = new AbortController();
     const timer = setTimeout(() => {
       setSourceLoading(true);
@@ -265,12 +276,13 @@ export function MaterialRequestDialog({
   ) => {
     if (selectedBudgetIds.has(item.id)) return;
 
-    const existingKind = items.find((row) => row.budgetKind)?.budgetKind ?? null;
+    const existingKind =
+      items.find((row) => row.budgetKind)?.budgetKind ?? null;
 
     if (existingKind && existingKind !== header.budgetKind) {
       toast(
-        'warning',
-        'Satu FPB hanya boleh memakai satu jenis pool budget. Hapus item dari pool lain terlebih dahulu.',
+        "warning",
+        "Satu FPB hanya boleh memakai satu jenis pool budget. Hapus item dari pool lain terlebih dahulu.",
       );
       return;
     }
@@ -281,10 +293,10 @@ export function MaterialRequestDialog({
         key: nextKey(),
         estimationBudgetItemId: item.id,
         materialName: item.materialName,
-        specification: item.specification ?? '',
+        specification: item.specification ?? "",
         deskripsiTarikan: item.deskripsiTarikan,
         uom: item.uom,
-        qtyRequested: '1',
+        qtyRequested: "1",
         budgetKind: header.budgetKind,
         kodeBudget: header.kodeBudget,
         namaPekerjaan: header.namaPekerjaan,
@@ -303,10 +315,10 @@ export function MaterialRequestDialog({
         key: nextKey(),
         materialMasterId: material.id,
         materialName: material.name,
-        specification: '',
-        deskripsiTarikan: '',
+        specification: "",
+        deskripsiTarikan: "",
         uom: material.unit,
-        qtyRequested: '1',
+        qtyRequested: "1",
         budgetKind: null,
         kodeBudget: null,
         namaPekerjaan: null,
@@ -322,36 +334,44 @@ export function MaterialRequestDialog({
     if (loading) return;
 
     if (items.length === 0) {
-      const message = 'Tambahkan minimal satu item material.';
+      const message = "Tambahkan minimal satu item material.";
       setError(new Error(message));
-      toast('warning', message);
+      toast("warning", message);
       return;
     }
 
     const invalidQty = items.find((item) => !isPositiveQty(item.qtyRequested));
 
     if (invalidQty) {
-      const message = `QTY "${invalidQty.materialName || 'item'}" harus berupa angka lebih dari 0.`;
+      const message = `QTY "${invalidQty.materialName || "item"}" harus berupa angka lebih dari 0.`;
       setError(new Error(message));
-      toast('warning', message);
+      toast("warning", message);
       return;
     }
 
-    if (type === 'NON_PROJECT') {
+    if (type === "NON_PROJECT") {
       const incomplete = items.find((item) => !item.materialMasterId);
 
       if (incomplete) {
-        const message = 'Setiap baris Non Project wajib memilih Master Material.';
+        const message =
+          "Setiap baris Non Project wajib memilih Master Material.";
         setError(new Error(message));
-        toast('warning', message);
+        toast("warning", message);
         return;
       }
     }
 
-    if (!projectId) {
-      const message = 'Pilih proyek terlebih dahulu.';
+    if (!formNumber.trim()) {
+      const message = "Nomor formulir wajib diisi.";
       setError(new Error(message));
-      toast('warning', message);
+      toast("warning", message);
+      return;
+    }
+
+    if (!projectId) {
+      const message = "Pilih proyek terlebih dahulu.";
+      setError(new Error(message));
+      toast("warning", message);
       return;
     }
 
@@ -369,54 +389,62 @@ export function MaterialRequestDialog({
 
       if (isEdit && initial) {
         await apiRequest(`/api/operasional/fpb/${initial.id}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ notes, items: payloadItems }),
+          method: "PATCH",
+          body: JSON.stringify({ formNumber, notes, items: payloadItems }),
         });
-        onSaved(`FPB ${initial.requestNumber} berhasil diperbarui.`);
-      } else {
-        const created = await apiRequest<{ materialRequest: MaterialRequestDTO }>(
-          '/api/operasional/fpb',
-          {
-            method: 'POST',
-            body: JSON.stringify({
-              type,
-              projectId,
-              notes,
-              items: payloadItems,
-            }),
-          },
+        onSaved(
+          `FPB ${formNumber || initial.requestNumber} berhasil diperbarui.`,
         );
-        onSaved(`FPB ${created.materialRequest.requestNumber} berhasil dibuat sebagai draft.`);
+      } else {
+        const created = await apiRequest<{
+          materialRequest: MaterialRequestDTO;
+        }>("/api/operasional/fpb", {
+          method: "POST",
+          body: JSON.stringify({
+            type,
+            projectId,
+            formNumber,
+            notes,
+            items: payloadItems,
+          }),
+        });
+        onSaved(
+          `FPB ${created.materialRequest.formNumber ?? created.materialRequest.requestNumber} berhasil dibuat sebagai draft.`,
+        );
       }
 
       onClose();
     } catch (caught) {
       setError(caught);
-      toast('danger', errorMessage(caught));
+      toast("danger", errorMessage(caught));
     } finally {
       setLoading(false);
     }
   };
 
   const previewPeriod = wibPeriodParts(new Date());
-  const previewSubject = selectedProject?.code ?? 'KODE-PROYEK';
+  const previewSubject = selectedProject?.code ?? "KODE-PROYEK";
   const previewSegments =
-    type === 'NON_PROJECT' ? [previewSubject, actorName] : [previewSubject];
+    type === "NON_PROJECT" ? [previewSubject, actorName] : [previewSubject];
   const numberPreview =
     isEdit && initial
       ? initial.requestNumber
-      : `####/${MATERIAL_REQUEST_TYPE_CODES[type]}/${previewSegments.map(normalizeDocumentSegment).join('/')}/ATI-SBY/${formatDocumentPeriod(previewPeriod.periodYear, previewPeriod.periodMonth)}`;
+      : `####/${MATERIAL_REQUEST_TYPE_CODES[type]}/${previewSegments.map(normalizeDocumentSegment).join("/")}/ATI-SBY/${formatDocumentPeriod(previewPeriod.periodYear, previewPeriod.periodMonth)}`;
 
   return (
     <Modal
       open={open}
       onClose={onClose}
       size="xl"
-      title={isEdit ? `Ubah FPB ${initial?.requestNumber ?? ''}` : 'Buat Form Permintaan Barang'}
+      title={
+        isEdit
+          ? `Ubah FPB ${initial?.formNumber ?? initial?.requestNumber ?? ""}`
+          : "Buat Form Permintaan Barang"
+      }
       description={
         isEdit
-          ? 'Tipe dan proyek terkunci. Anda hanya dapat mengubah item dan catatan selama FPB masih DRAFT.'
-          : 'Nomor FPB dibuat otomatis oleh server setelah disimpan dan tidak dapat diubah.'
+          ? "Tipe dan proyek terkunci. Nomor formulir, item, dan catatan masih dapat diubah selama FPB berstatus DRAFT."
+          : "Nomor formulir kertas wajib diisi dan unik per proyek. Nomor internal sistem tetap dibuat otomatis."
       }
     >
       <form onSubmit={submit} className="space-y-4">
@@ -431,10 +459,10 @@ export function MaterialRequestDialog({
             label="Jenis FPB"
             hint={
               isEdit
-                ? 'Tipe tidak dapat diubah setelah FPB dibuat.'
+                ? "Tipe tidak dapat diubah setelah FPB dibuat."
                 : MATERIAL_REQUEST_TYPE_DESCRIPTIONS[type]
             }
-            error={fieldErrorMessage(error, 'type')}
+            error={fieldErrorMessage(error, "type")}
           >
             <div
               role="radiogroup"
@@ -454,11 +482,13 @@ export function MaterialRequestDialog({
                     onClick={() => changeType(option.value)}
                     className={`cursor-pointer rounded-md px-2 py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 ${
                       active
-                        ? 'bg-white text-indigo-800 shadow-sm ring-1 ring-indigo-200'
-                        : 'text-slate-600 hover:bg-white/70'
+                        ? "bg-white text-indigo-800 shadow-sm ring-1 ring-indigo-200"
+                        : "text-slate-600 hover:bg-white/70"
                     }`}
                   >
-                    <span className="block">{MATERIAL_REQUEST_TYPE_CODES[option.value]}</span>
+                    <span className="block">
+                      {MATERIAL_REQUEST_TYPE_CODES[option.value]}
+                    </span>
                     <span className="mt-0.5 block font-medium">
                       {MATERIAL_REQUEST_TYPE_LABELS[option.value]}
                     </span>
@@ -471,8 +501,12 @@ export function MaterialRequestDialog({
           <Field
             label="Proyek"
             required
-            hint={isEdit ? 'Proyek tidak dapat diubah setelah FPB dibuat.' : undefined}
-            error={fieldErrorMessage(error, 'projectId')}
+            hint={
+              isEdit
+                ? "Proyek tidak dapat diubah setelah FPB dibuat."
+                : undefined
+            }
+            error={fieldErrorMessage(error, "projectId")}
           >
             <Select
               value={projectId}
@@ -492,19 +526,24 @@ export function MaterialRequestDialog({
 
         <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
           <span className="font-semibold text-slate-800">
-            {isEdit ? 'Nomor FPB:' : 'Pola nomor:'}
-          </span>{' '}
+            {isEdit ? "Nomor FPB:" : "Pola nomor:"}
+          </span>{" "}
           <span className="font-mono">{numberPreview}</span>
         </div>
 
         {/* Pemilih sumber */}
-        {type === 'MATERIAL_UTAMA' ? (
+        {type === "MATERIAL_UTAMA" ? (
           <section className="space-y-2" aria-labelledby="sumber-budget-title">
-            <h3 id="sumber-budget-title" className="text-sm font-semibold text-slate-900">
+            <h3
+              id="sumber-budget-title"
+              className="text-sm font-semibold text-slate-900"
+            >
               Tambah item dari Estimation Budget
             </h3>
             {!projectId ? (
-              <p className="text-xs text-slate-600">Pilih proyek terlebih dahulu.</p>
+              <p className="text-xs text-slate-600">
+                Pilih proyek terlebih dahulu.
+              </p>
             ) : (
               <>
                 <Input
@@ -515,7 +554,10 @@ export function MaterialRequestDialog({
                   className="max-w-md"
                 />
                 {sourceLoading ? (
-                  <p role="status" className="text-xs font-semibold text-indigo-700">
+                  <p
+                    role="status"
+                    className="text-xs font-semibold text-indigo-700"
+                  >
                     Memuat item budget…
                   </p>
                 ) : null}
@@ -559,19 +601,21 @@ export function MaterialRequestDialog({
                                     {item.no} · {item.materialName}
                                   </p>
                                   <p className="text-xs text-slate-600">
-                                    {item.specification ?? 'Tanpa spesifikasi'} • {item.uom} •
-                                    sisa {item.qtyRemaining}
+                                    {item.specification ?? "Tanpa spesifikasi"}{" "}
+                                    • {item.uom} • sisa {item.qtyRemaining}
                                   </p>
                                 </div>
                                 <Button
                                   type="button"
                                   size="sm"
-                                  variant={selected ? 'ghost' : 'outline'}
+                                  variant={selected ? "ghost" : "outline"}
                                   disabled={selected}
                                   onClick={() => addBudgetItem(header, item)}
-                                  leadingIcon={<Plus aria-hidden className="size-4" />}
+                                  leadingIcon={
+                                    <Plus aria-hidden className="size-4" />
+                                  }
                                 >
-                                  {selected ? 'Dipilih' : 'Tambah'}
+                                  {selected ? "Dipilih" : "Tambah"}
                                 </Button>
                               </li>
                             );
@@ -586,26 +630,39 @@ export function MaterialRequestDialog({
           </section>
         ) : null}
 
-        {type === 'MATERIAL_BANTU' || type === 'NON_PROJECT' ? (
-          <section className="space-y-2" aria-labelledby="sumber-material-title">
-            <h3 id="sumber-material-title" className="text-sm font-semibold text-slate-900">
-              {type === 'MATERIAL_BANTU'
-                ? 'Tambah material bantu dari Master Material'
-                : 'Tambah material dari Master Material (semua kategori)'}
+        {type === "MATERIAL_BANTU" || type === "NON_PROJECT" ? (
+          <section
+            className="space-y-2"
+            aria-labelledby="sumber-material-title"
+          >
+            <h3
+              id="sumber-material-title"
+              className="text-sm font-semibold text-slate-900"
+            >
+              {type === "MATERIAL_BANTU"
+                ? "Tambah material bantu dari Master Material"
+                : "Tambah material dari Master Material (semua kategori)"}
             </h3>
             <Input
-              aria-label={type === 'MATERIAL_BANTU' ? 'Cari material bantu' : 'Cari material'}
+              aria-label={
+                type === "MATERIAL_BANTU"
+                  ? "Cari material bantu"
+                  : "Cari material"
+              }
               placeholder={
-                type === 'MATERIAL_BANTU'
-                  ? 'Cari kode atau nama material bantu…'
-                  : 'Cari kode atau nama material (utama/bantu)…'
+                type === "MATERIAL_BANTU"
+                  ? "Cari kode atau nama material bantu…"
+                  : "Cari kode atau nama material (utama/bantu)…"
               }
               value={materialSearch}
               onChange={(event) => setMaterialSearch(event.target.value)}
               className="max-w-md"
             />
             {sourceLoading ? (
-              <p role="status" className="text-xs font-semibold text-indigo-700">
+              <p
+                role="status"
+                className="text-xs font-semibold text-indigo-700"
+              >
                 Memuat material…
               </p>
             ) : null}
@@ -618,9 +675,9 @@ export function MaterialRequestDialog({
               <EmptyState
                 title="Material tidak ditemukan"
                 description={
-                  type === 'MATERIAL_BANTU'
-                    ? 'Tambahkan material berkategori BANTU di Master Data terlebih dahulu.'
-                    : 'Tambahkan material di Master Data terlebih dahulu.'
+                  type === "MATERIAL_BANTU"
+                    ? "Tambahkan material berkategori BANTU di Master Data terlebih dahulu."
+                    : "Tambahkan material di Master Data terlebih dahulu."
                 }
               />
             ) : (
@@ -644,12 +701,12 @@ export function MaterialRequestDialog({
                       <Button
                         type="button"
                         size="sm"
-                        variant={selected ? 'ghost' : 'outline'}
+                        variant={selected ? "ghost" : "outline"}
                         disabled={selected}
                         onClick={() => addMaterialItem(material)}
                         leadingIcon={<Plus aria-hidden className="size-4" />}
                       >
-                        {selected ? 'Dipilih' : 'Tambah'}
+                        {selected ? "Dipilih" : "Tambah"}
                       </Button>
                     </li>
                   );
@@ -662,13 +719,19 @@ export function MaterialRequestDialog({
         {/* Item terpilih */}
         <section className="space-y-2" aria-labelledby="item-terpilih-title">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 id="item-terpilih-title" className="text-sm font-semibold text-slate-900">
+            <h3
+              id="item-terpilih-title"
+              className="text-sm font-semibold text-slate-900"
+            >
               Item FPB ({items.length})
             </h3>
           </div>
 
           {overItems.length > 0 ? (
-            <Alert tone="warning" title={`${overItems.length} baris melebihi sisa budget`}>
+            <Alert
+              tone="warning"
+              title={`${overItems.length} baris melebihi sisa budget`}
+            >
               FPB tetap bisa diajukan. Kelebihan qty ditandai kuning dan wajib
               dipertimbangkan approver sebelum disetujui.
             </Alert>
@@ -699,33 +762,41 @@ export function MaterialRequestDialog({
                       <tr
                         key={item.key}
                         className={cn(
-                          'border-b border-slate-100 last:border-0',
-                          over?.gt(0) ? 'bg-amber-50' : 'bg-white',
+                          "border-b border-slate-100 last:border-0",
+                          over?.gt(0) ? "bg-amber-50" : "bg-white",
                         )}
                       >
                         <td className="px-2 py-2">
-                          <p className="font-medium text-slate-900">{item.materialName}</p>
+                          <p className="font-medium text-slate-900">
+                            {item.materialName}
+                          </p>
                           <p className="text-xs text-slate-600">
                             {item.kodeBudget
-                              ? `${item.kodeBudget} · ${item.noEstimasi ?? ''} · `
-                              : ''}
-                            {item.specification || 'Tanpa spesifikasi'}
+                              ? `${item.kodeBudget} · ${item.noEstimasi ?? ""} · `
+                              : ""}
+                            {item.specification || "Tanpa spesifikasi"}
                           </p>
                           {item.budgetKind ? (
                             <div className="mt-0.5">
-                              <MaterialRequestPoolBadge pool={item.budgetKind} />
+                              <MaterialRequestPoolBadge
+                                pool={item.budgetKind}
+                              />
                             </div>
                           ) : null}
                         </td>
                         <td className="px-2 py-2 text-slate-700">{item.uom}</td>
-                        <td className="px-2 py-2 text-slate-700">{item.qtyRemaining ?? '—'}</td>
+                        <td className="px-2 py-2 text-slate-700">
+                          {item.qtyRemaining ?? "—"}
+                        </td>
                         <td className="px-2 py-2">
                           <Input
                             aria-label={`QTY ${item.materialName}`}
                             inputMode="decimal"
                             value={item.qtyRequested}
                             onChange={(event) =>
-                              updateItem(item.key, { qtyRequested: event.target.value })
+                              updateItem(item.key, {
+                                qtyRequested: event.target.value,
+                              })
                             }
                             className="w-28"
                           />
@@ -743,7 +814,9 @@ export function MaterialRequestDialog({
                             className="text-rose-700 hover:bg-rose-50"
                             aria-label={`Hapus ${item.materialName}`}
                             onClick={() => removeItem(item.key)}
-                            leadingIcon={<Trash2 aria-hidden className="size-4" />}
+                            leadingIcon={
+                              <Trash2 aria-hidden className="size-4" />
+                            }
                           >
                             Hapus
                           </Button>
@@ -757,7 +830,28 @@ export function MaterialRequestDialog({
           )}
         </section>
 
-        <Field label="Catatan (opsional)" error={fieldErrorMessage(error, 'notes')}>
+        <Field
+          label="Nomor FPB Manual"
+          required
+          hint="Isi sesuai nomor pada formulir permintaan kertas. Unik per proyek."
+          error={fieldErrorMessage(error, "formNumber")}
+        >
+          <Input
+            value={formNumber}
+            onChange={(event) => setFormNumber(event.target.value)}
+            onBlur={(event) =>
+              setFormNumber(normalizeFormNumber(event.target.value))
+            }
+            placeholder="31475676"
+            maxLength={80}
+            autoComplete="off"
+          />
+        </Field>
+
+        <Field
+          label="Catatan (opsional)"
+          error={fieldErrorMessage(error, "notes")}
+        >
           <Textarea
             value={notes}
             onChange={(event) => setNotes(event.target.value)}
@@ -767,11 +861,16 @@ export function MaterialRequestDialog({
         </Field>
 
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-3">
-          <Button type="button" variant="outline" onClick={onClose} disabled={loading}>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onClose}
+            disabled={loading}
+          >
             Batal
           </Button>
           <Button type="submit" loading={loading}>
-            {isEdit ? 'Simpan Perubahan' : 'Simpan Draft FPB'}
+            {isEdit ? "Simpan Perubahan" : "Simpan Draft FPB"}
           </Button>
         </div>
       </form>

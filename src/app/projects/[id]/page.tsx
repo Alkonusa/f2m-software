@@ -36,7 +36,10 @@ export default async function ProjectWorkspacePage({
   const { id } = await params;
   const { tab } = await searchParams;
   const initialTab =
-    tab === 'procurement' || tab === 'cashflow' || tab === 'closing' || tab === 'billing'
+    tab === 'procurement' ||
+    tab === 'cashflow' ||
+    tab === 'closing' ||
+    tab === 'billing'
       ? tab
       : 'master';
 

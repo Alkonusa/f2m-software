@@ -25,3 +25,5 @@ export * from './fpbBudget';
 export * from './budgetFpb';
 export * from './poTotals';
 export * from './purchasingPo';
+export * from './fieldLogistics';
+export * from './documentNumber';

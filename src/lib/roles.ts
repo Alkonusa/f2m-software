@@ -52,6 +52,21 @@ export const OPERASIONAL_ROLES: Role[] = ['ADMIN', 'DIREKSI', 'QS', 'PIC_PROYEK'
 /** Role yang boleh menyetujui atau menolak FPB pada tahapnya. */
 export const OPERASIONAL_APPROVER_ROLES: Role[] = ['DIREKSI', 'QS', 'PIC_PROYEK'];
 
+/**
+ * Role yang boleh membuka tab Logistik Lapangan (TTM, Gudang Proyek, FPMP).
+ * Tulis dibatasi ke ADMIN/PIC Proyek/PM Proyek; sisanya read-only.
+ */
+export const LOGISTICS_ROLES: Role[] = [
+  'ADMIN',
+  'DIREKSI',
+  'PIC_PROYEK',
+  'PM_PROYEK',
+  'KEUANGAN',
+  'PURCHASING',
+];
+
+export const LOGISTICS_WRITE_ROLES: Role[] = ['ADMIN', 'PIC_PROYEK', 'PM_PROYEK'];
+
 /** Hanya ADMIN yang boleh membuat, mengubah, dan menghapus FPB. */
 export function canManageMaterialRequest(role: string): boolean {
   return role === 'ADMIN';

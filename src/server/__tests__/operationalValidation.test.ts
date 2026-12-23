@@ -16,6 +16,7 @@ describe('Validasi FPB', () => {
       materialRequestCreateSchema.parse({
         type: 'MATERIAL_UTAMA',
         projectId: 'prj-1',
+        formNumber: '001/FPB-P/ATI-SBY/12-2026',
         items: [budgetItem],
       }).type,
     ).toBe('MATERIAL_UTAMA');
@@ -24,6 +25,7 @@ describe('Validasi FPB', () => {
       materialRequestCreateSchema.parse({
         type: 'MATERIAL_BANTU',
         projectId: 'prj-1',
+        formNumber: '001/FPB-P/ATI-SBY/12-2026',
         items: [materialItem],
       }).items,
     ).toHaveLength(1);
@@ -32,6 +34,7 @@ describe('Validasi FPB', () => {
       materialRequestCreateSchema.parse({
         type: 'NON_PROJECT',
         projectId: 'prj-1',
+        formNumber: '001/FPB-P/ATI-SBY/12-2026',
         items: [materialItem],
       }).projectId,
     ).toBe('prj-1');
@@ -39,13 +42,43 @@ describe('Validasi FPB', () => {
 
   it('mewajibkan proyek untuk semua tipe FPB, termasuk Non Project', () => {
     expect(() =>
-      materialRequestCreateSchema.parse({ type: 'MATERIAL_UTAMA', items: [budgetItem] }),
+      materialRequestCreateSchema.parse({
+        type: 'MATERIAL_UTAMA',
+        formNumber: '001/FPB-P/ATI-SBY/12-2026',
+        items: [budgetItem],
+      }),
     ).toThrow();
     expect(() =>
-      materialRequestCreateSchema.parse({ type: 'MATERIAL_BANTU', items: [materialItem] }),
+      materialRequestCreateSchema.parse({
+        type: 'MATERIAL_BANTU',
+        formNumber: '001/FPB-P/ATI-SBY/12-2026',
+        items: [materialItem],
+      }),
     ).toThrow();
     expect(() =>
-      materialRequestCreateSchema.parse({ type: 'NON_PROJECT', items: [materialItem] }),
+      materialRequestCreateSchema.parse({
+        type: 'NON_PROJECT',
+        formNumber: '001/FPB-P/ATI-SBY/12-2026',
+        items: [materialItem],
+      }),
+    ).toThrow();
+  });
+
+  it('mewajibkan nomor formulir kertas', () => {
+    expect(() =>
+      materialRequestCreateSchema.parse({
+        type: 'NON_PROJECT',
+        projectId: 'prj-1',
+        items: [materialItem],
+      }),
+    ).toThrow();
+    expect(() =>
+      materialRequestCreateSchema.parse({
+        type: 'NON_PROJECT',
+        projectId: 'prj-1',
+        formNumber: '   ',
+        items: [materialItem],
+      }),
     ).toThrow();
   });
 
@@ -54,6 +87,7 @@ describe('Validasi FPB', () => {
       materialRequestCreateSchema.parse({
         type: 'NON_PROJECT',
         projectId: 'prj-1',
+        formNumber: '001/FPB-P/ATI-SBY/12-2026',
         items: [{ qtyRequested: '1', materialName: 'Semen', uom: 'sak' }],
       }),
     ).toThrow();
@@ -64,6 +98,7 @@ describe('Validasi FPB', () => {
       materialRequestCreateSchema.parse({
         type: 'NON_PROJECT',
         projectId: 'prj-1',
+        formNumber: '001/FPB-P/ATI-SBY/12-2026',
         items: [{ ...materialItem, qtyRequested: '0' }],
       }),
     ).toThrow();
@@ -72,6 +107,7 @@ describe('Validasi FPB', () => {
       materialRequestCreateSchema.parse({
         type: 'NON_PROJECT',
         projectId: 'prj-1',
+        formNumber: '001/FPB-P/ATI-SBY/12-2026',
         items: [materialItem, materialItem],
       }),
     ).toThrow();

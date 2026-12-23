@@ -43,6 +43,7 @@ const PARTY = { id: 'u-1', name: 'Farhan', role: 'ADMIN' };
 const SUMMARY: MaterialRequestSummaryDTO = {
   id: 'fpb-1',
   requestNumber: '0001/FPB-P/RSPK/ATI-SBY/12-26',
+  formNumber: '3192419',
   type: 'MATERIAL_UTAMA',
   status: 'DIAJUKAN',
   budgetPool: 'KONTRAK',
@@ -278,7 +279,7 @@ async function openDetail(
 
   const dialog = await screen.findByRole('dialog');
   await within(dialog).findByRole('heading', {
-    name: new RegExp(`Detail FPB ${detail.requestNumber}`),
+    name: new RegExp(`Detail FPB ${detail.formNumber ?? detail.requestNumber}`),
   });
 
   return dialog;
@@ -387,6 +388,10 @@ describe('Operasional FPB: tombol & umpan balik', () => {
     await user.click(screen.getByRole('button', { name: 'Buat FPB' }));
     const dialog = screen.getByRole('dialog');
 
+    await user.type(
+      within(dialog).getByLabelText(/Nomor Formulir/i),
+      '001/FPB-NP/ATI-SBY/12-2026',
+    );
     await user.selectOptions(within(dialog).getByLabelText(/Proyek/i), PROJECT.id);
     await user.click(within(dialog).getByRole('radio', { name: /FPB-NP/i }));
     expect(await within(dialog).findByText('Semen 50 kg')).toBeInTheDocument();
@@ -404,6 +409,7 @@ describe('Operasional FPB: tombol & umpan balik', () => {
     const body = requestBody('/api/operasional/fpb', 'POST');
     expect(body.type).toBe('NON_PROJECT');
     expect(body.projectId).toBe(PROJECT.id);
+    expect(body.formNumber).toBe('001/FPB-NP/ATI-SBY/12-2026');
     expect(body.notes).toBe('FPB NO. 3192419');
     expect(body.items).toEqual([
       expect.objectContaining({ materialMasterId: 'mat-1', qtyRequested: '1' }),
@@ -419,6 +425,10 @@ describe('Operasional FPB: tombol & umpan balik', () => {
     await user.click(screen.getByRole('button', { name: 'Buat FPB' }));
     const dialog = screen.getByRole('dialog');
 
+    await user.type(
+      within(dialog).getByLabelText(/Nomor Formulir/i),
+      '001/FPB-P/ATI-SBY/12-2026',
+    );
     await user.selectOptions(within(dialog).getByLabelText(/Proyek/i), PROJECT.id);
     expect(await within(dialog).findByText(/Besi Beton D13/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Tambah' }));
@@ -536,7 +546,7 @@ describe('Operasional FPB: tombol & umpan balik', () => {
     const dialog = await openDetail(user, DRAFT);
     await user.click(within(dialog).getByRole('button', { name: 'Ubah' }));
 
-    expect(await screen.findByText(/Ubah FPB 0001\/FPB-P\/RSPK\/ATI-SBY\/12-26/)).toBeInTheDocument();
+    expect(await screen.findByText(/Ubah FPB 3192419/)).toBeInTheDocument();
 
     const editDialog = screen.getByRole('dialog');
     const qty = within(editDialog).getByLabelText('QTY Semen Portland 50 kg');

@@ -1,7 +1,7 @@
 import Decimal from 'decimal.js';
 import { z } from 'zod';
 
-import { idString, optionalText } from './common';
+import { formNumberSchema, idString, optionalText } from './common';
 
 /**
  * Validasi modul Operasional Kantor (FPB).
@@ -107,6 +107,7 @@ export const materialRequestCreateSchema = z
   .object({
     type: z.enum(MATERIAL_REQUEST_TYPES),
     projectId: idString.optional(),
+    formNumber: formNumberSchema,
     notes: optionalText(500, 'Catatan').optional(),
     items: itemsPayload,
   })
@@ -153,6 +154,7 @@ export type MaterialRequestCreateInput = z.infer<typeof materialRequestCreateSch
 /** Ubah FPB DRAFT: tipe dan proyek terkunci agar nomor dokumen tetap konsisten. */
 export const materialRequestUpdateSchema = z
   .object({
+    formNumber: formNumberSchema.optional(),
     notes: optionalText(500, 'Catatan').optional(),
     items: itemsPayload,
   })
@@ -239,6 +241,7 @@ export const budgetFpbCreateSchema = z
   .object({
     kind: z.enum(BUDGET_FPB_KINDS),
     projectId: idString,
+    formNumber: formNumberSchema,
     notes: optionalText(500, 'Catatan').optional(),
     items: z
       .array(budgetFpbItemInputSchema)
