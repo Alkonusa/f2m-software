@@ -86,6 +86,7 @@ export interface MaterialReceiptSummaryDTO {
   receiptNumber: string;
   formNumber: string | null;
   projectId: string;
+  project: LogisticsProjectDTO;
   purchaseOrderId: string;
   poNumber: string;
   supplierName: string;
@@ -201,6 +202,7 @@ export interface ReceiptSourceDTO {
 // ---------------------------------------------------------------------------
 
 const RECEIPT_INCLUDE = {
+  project: { select: { id: true, code: true, name: true } },
   purchaseOrder: { select: { id: true, poNumber: true, supplierName: true } },
   receivedBy: { select: { id: true, name: true, role: true } },
   items: { orderBy: { sortOrder: 'asc' } },
@@ -252,6 +254,7 @@ function toReceiptSummaryDto(row: ReceiptRow): MaterialReceiptSummaryDTO {
     receiptNumber: row.receiptNumber,
     formNumber: row.formNumber,
     projectId: row.projectId,
+    project: { id: row.project.id, code: row.project.code, name: row.project.name },
     purchaseOrderId: row.purchaseOrderId,
     poNumber: row.purchaseOrder.poNumber,
     supplierName: row.purchaseOrder.supplierName,

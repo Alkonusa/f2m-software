@@ -389,7 +389,7 @@ describe('Operasional FPB: tombol & umpan balik', () => {
     const dialog = screen.getByRole('dialog');
 
     await user.type(
-      within(dialog).getByLabelText(/Nomor Formulir/i),
+      within(dialog).getByLabelText(/Nomor FPB Manual/i),
       '001/FPB-NP/ATI-SBY/12-2026',
     );
     await user.selectOptions(within(dialog).getByLabelText(/Proyek/i), PROJECT.id);
@@ -426,7 +426,7 @@ describe('Operasional FPB: tombol & umpan balik', () => {
     const dialog = screen.getByRole('dialog');
 
     await user.type(
-      within(dialog).getByLabelText(/Nomor Formulir/i),
+      within(dialog).getByLabelText(/Nomor FPB Manual/i),
       '001/FPB-P/ATI-SBY/12-2026',
     );
     await user.selectOptions(within(dialog).getByLabelText(/Proyek/i), PROJECT.id);

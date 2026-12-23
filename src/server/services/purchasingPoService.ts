@@ -52,6 +52,7 @@ export interface PurchasingPoDTO {
   projectId: string;
   projectCode: string;
   projectName: string;
+  projectLocation: string | null;
   poType: 'PROJECT' | 'NON_PROJECT';
   poNumber: string;
   poDate: string;
@@ -74,6 +75,8 @@ export interface PurchasingPoDTO {
   submittedAt: string | null;
   approvedAt: string | null;
   approvedById: string | null;
+  createdByName: string | null;
+  approvedByName: string | null;
   rejectedReason: string | null;
   linkedF2mItemId: string | null;
   lineCount: number;
@@ -124,14 +127,14 @@ export interface ApprovedPurchaseOrderOptionDTO {
 
 type PoWithRelations = Prisma.PurchaseOrderGetPayload<{
   include: {
-    project: { select: { id: true; code: true; name: true } };
+    project: { select: { id: true; code: true; name: true; location: true } };
     lines: true;
     f2mItem: { select: { id: true } };
   };
 }>;
 
 const PO_INCLUDE = {
-  project: { select: { id: true, code: true, name: true } },
+  project: { select: { id: true, code: true, name: true, location: true } },
   lines: { orderBy: { sortOrder: 'asc' } },
   f2mItem: { select: { id: true } },
 } satisfies Prisma.PurchaseOrderInclude;
@@ -168,6 +171,7 @@ function mapPo(record: PoWithRelations): PurchasingPoDTO {
     projectId: record.projectId,
     projectCode: record.project.code,
     projectName: record.project.name,
+    projectLocation: record.project.location,
     poType: record.poType,
     poNumber: record.poNumber,
     poDate: formatDatabaseDate(record.poDate) ?? '',
@@ -190,6 +194,8 @@ function mapPo(record: PoWithRelations): PurchasingPoDTO {
     submittedAt: record.submittedAt?.toISOString() ?? null,
     approvedAt: record.approvedAt?.toISOString() ?? null,
     approvedById: record.approvedById,
+    createdByName: null,
+    approvedByName: null,
     rejectedReason: record.rejectedReason,
     linkedF2mItemId: record.f2mItem?.id ?? null,
     lineCount: record.lines.length,
@@ -394,7 +400,23 @@ export async function getPurchasingPo(actorId: string, poId: string): Promise<Pu
     throw new NotFoundError('Purchase Order tidak ditemukan.');
   }
 
-  return mapPo(record);
+  const dto = mapPo(record);
+  const userIds = [record.createdById, record.approvedById].filter(
+    (id): id is string => Boolean(id),
+  );
+
+  if (userIds.length > 0) {
+    const users = await db.user.findMany({
+      where: { id: { in: userIds } },
+      select: { id: true, name: true },
+    });
+    const nameById = new Map(users.map((user) => [user.id, user.name]));
+
+    dto.createdByName = record.createdById ? nameById.get(record.createdById) ?? null : null;
+    dto.approvedByName = record.approvedById ? nameById.get(record.approvedById) ?? null : null;
+  }
+
+  return dto;
 }
 
 export async function createPurchasingPo(

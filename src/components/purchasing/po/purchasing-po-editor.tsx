@@ -4,6 +4,7 @@ import { CheckCircle2, FilePlus2, Plus, Save, Send, Trash2, XCircle } from 'luci
 import { useState } from 'react';
 
 import { SupplierPickerModal } from '@/components/projects/supplier-picker-modal';
+import { PrintButton } from '@/components/print/print-button';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -110,6 +111,11 @@ export function PurchasingPoEditor({
         }
       />
       <CardBody className="space-y-4">
+        {detail ? (
+          <div className="flex justify-end">
+            <PrintButton href={`/print/po/${detail.id}`} />
+          </div>
+        ) : null}
         {detail?.status === 'DITOLAK' ? (
           <Alert tone="danger" title="PO ditolak Direksi">
             {detail.rejectedReason || 'Alasan penolakan tidak dicatat.'} Perbaiki PO lalu ajukan ulang.

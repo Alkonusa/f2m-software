@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Alert, EmptyState } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { PrintButton } from '@/components/print/print-button';
 import { apiRequest, errorMessage } from '@/lib/api';
 import type {
   MaterialIssueDTO,
@@ -305,6 +306,10 @@ export function LogisticsTab({
                           >
                             Lihat
                           </Button>
+                          <PrintButton
+                            href={`/print/ttm/${receipt.projectId}/${receipt.id}`}
+                            variant="ghost"
+                          />
                           {canWrite ? (
                             <Button
                               type="button"

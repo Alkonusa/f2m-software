@@ -12,6 +12,7 @@ import {
 import { useEffect, useState } from "react";
 
 import { MaterialPickerModal } from "@/components/estimation/material-picker-modal";
+import { PrintButton } from "@/components/print/print-button";
 import { Alert, EmptyState } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
@@ -471,9 +472,12 @@ export function BudgetFpbDetailDialog({
       }
       size="xl"
       footer={
-        <Button variant="outline" type="button" onClick={onClose}>
-          Tutup
-        </Button>
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
+          <PrintButton href={`/print/fpb/${requestId}?source=budget`} />
+          <Button variant="outline" type="button" onClick={onClose}>
+            Tutup
+          </Button>
+        </div>
       }
     >
       {loading ? (

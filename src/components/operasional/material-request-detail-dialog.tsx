@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Badge, RoleBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { PrintButton } from '@/components/print/print-button';
 import { Field, Textarea } from '@/components/ui/field';
 import { Modal } from '@/components/ui/modal';
 import { useToast } from '@/components/ui/toast';
@@ -174,6 +175,7 @@ export function MaterialRequestDetailDialog({
         detail ? (
           <div className="flex w-full flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
+              <PrintButton href={`/print/fpb/${detail.id}`} />
               {isAdmin && status === 'DRAFT' ? (
                 <Button
                   type="button"
