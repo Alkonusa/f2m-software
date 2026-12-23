@@ -9,7 +9,8 @@ import { Field, Input, Select } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
 import { apiRequest, errorMessage, fieldErrorMessage } from "@/lib/api";
-import type { ProcurementBudgetItemDTO } from "@/lib/dto";
+import type { ApprovedPurchaseOrderOptionDTO, ProcurementBudgetItemDTO } from "@/lib/dto";
+import { formatCurrency } from "@/lib/format";
 import { PoPaymentTermsEditor } from "./po-payment-terms-editor";
 import { SupplierPickerModal } from "./supplier-picker-modal";
 import { sanitizeDecimalInput } from "@/lib/decimal-input";
@@ -57,12 +58,21 @@ export function PurchaseOrderDialog({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [supplierPickerOpen, setSupplierPickerOpen] = useState(false);
+  const [masterOptions, setMasterOptions] = useState<ApprovedPurchaseOrderOptionDTO[]>([]);
+  const [selectedMasterId, setSelectedMasterId] = useState("");
+  const [linking, setLinking] = useState(false);
+  const [masterError, setMasterError] = useState<unknown>(null);
   const supplierTriggerId = useId();
+  const linkedToMaster = Boolean(purchaseOrder?.purchaseOrderId);
 
   // Sinkronkan ulang state setiap kali modal dibuka atau item PO berubah
   useEffect(() => {
     if (!open) return;
     setSupplierPickerOpen(false);
+    setMasterOptions([]);
+    setSelectedMasterId("");
+    setMasterError(null);
+    setLinking(false);
     setPoNumber(purchaseOrder?.poNumber ?? "");
     setIsForecast(purchaseOrder?.isForecast ?? true);
     setBrand(purchaseOrder?.brand ?? "");
@@ -76,7 +86,80 @@ export function PurchaseOrderDialog({
     setLoading(false);
   }, [open, purchaseOrder]);
 
+  useEffect(() => {
+    // Mode buat: pilih PO Master hanya untuk yang boleh mengisi detail PO.
+    if (!open || linkedToMaster) return;
+    if (!purchaseOrder && !canEditDetails) return;
+
+    let cancelled = false;
+    setMasterError(null);
+    setSelectedMasterId("");
+
+    void (async () => {
+      try {
+        const response = await apiRequest<{
+          options: ApprovedPurchaseOrderOptionDTO[];
+        }>(`/api/purchasing/po/options?projectId=${projectId}`);
+        if (!cancelled) setMasterOptions(response?.options ?? []);
+      } catch (caught: unknown) {
+        if (!cancelled) setMasterError(caught);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, purchaseOrder, linkedToMaster, projectId, canEditDetails]);
+
   const detailsOnly = !canEditDetails && canEditMos;
+  const isCreate = !purchaseOrder;
+  const masterLocked = isCreate && selectedMasterId !== "";
+
+  const handleMasterChange = (value: string) => {
+    setSelectedMasterId(value);
+    if (!isCreate) return;
+
+    const master = masterOptions.find((option) => option.id === value) ?? null;
+    if (master) {
+      setPoNumber(master.poNumber);
+      setSupplierName(master.supplierName ?? "");
+      setBrand(master.brand ?? "");
+      setPoValue(String(Number(master.totalAmount)));
+      setIsForecast(false);
+      return;
+    }
+
+    // Pilihan dikosongkan: kembali ke default mode buat.
+    setPoNumber("");
+    setSupplierName("");
+    setBrand("");
+    setPoValue("");
+    setIsForecast(true);
+  };
+
+  const linkMaster = async () => {
+    if (!purchaseOrder || !selectedMasterId || linking) return;
+
+    setLinking(true);
+    setMasterError(null);
+
+    try {
+      await apiRequest(
+        `/api/projects/${projectId}/procurement/${purchaseOrder.id}/link-master`,
+        {
+          method: "POST",
+          body: JSON.stringify({ purchaseOrderId: selectedMasterId }),
+        },
+      );
+      onSaved?.("PO Master berhasil ditautkan. Nilai PO terkunci; atur MOS dan termin.");
+      onClose();
+      router.refresh();
+    } catch (caught) {
+      setMasterError(caught);
+    } finally {
+      setLinking(false);
+    }
+  };
 
   const fail = (caught: unknown) => {
     setError(caught);
@@ -91,7 +174,7 @@ export function PurchaseOrderDialog({
     const cleanPoValue = sanitizeDecimalInput(poValue);
     const cleanDp = sanitizeDecimalInput(dpPercentage) || "0";
 
-    if (canEditDetails) {
+    if (canEditDetails && !linkedToMaster) {
       if (!isForecast && poNumber.trim() === "") {
         fail(
           new Error("Nomor PO wajib diisi jika status dipilih PO RESMI."),
@@ -120,7 +203,7 @@ export function PurchaseOrderDialog({
 
     const payload: Record<string, unknown> = { budgetItemId: budgetItem.id };
 
-    if (canEditDetails) {
+    if (canEditDetails && !linkedToMaster) {
       payload.poNumber = poNumber.trim() === "" ? null : poNumber.trim();
       payload.isForecast = isForecast;
       payload.brand = brand.trim() === "" ? null : brand.trim();
@@ -128,6 +211,9 @@ export function PurchaseOrderDialog({
         supplierName.trim() === "" ? null : supplierName.trim();
       payload.poValue = cleanPoValue;
       payload.dpPercentage = cleanDp;
+      if (isCreate && selectedMasterId !== "") {
+        payload.purchaseOrderId = selectedMasterId;
+      }
     }
 
     if (canEditMos) {
@@ -156,7 +242,9 @@ export function PurchaseOrderDialog({
           ? "Target MOS berhasil diperbarui."
           : purchaseOrder
             ? "Item PO berhasil diperbarui."
-            : "Item PO berhasil ditambahkan. Lengkapi termin pembayaran pada dialog Ubah PO.",
+            : masterLocked
+              ? "Item PO berhasil dibuat dari PO Master. Atur target MOS dan termin pembayaran."
+              : "Item PO berhasil ditambahkan. Lengkapi termin pembayaran pada dialog Ubah PO.",
       );
       onClose();
       router.refresh();
@@ -214,11 +302,72 @@ export function PurchaseOrderDialog({
           </p>
         </div>
 
-        {canEditDetails ? (
+        {!linkedToMaster && (purchaseOrder !== undefined || canEditDetails) ? (
+          <div className="space-y-2 rounded-lg border border-indigo-200 bg-indigo-50/60 p-3">
+            <p className="text-sm font-semibold text-slate-800">PO Master Purchasing</p>
+            <p className="text-xs text-slate-600">
+              {isCreate
+                ? "Pilih PO yang sudah disetujui Direksi. Nomor PO, supplier, brand, nilai PO, dan status akan mengikuti master dan terkunci saat PO disimpan."
+                : "Pilih PO yang sudah disetujui Direksi. Setelah tertaut, supplier, brand, dan nilai PO mengikuti master dan tidak dapat diubah; hanya MOS dan termin yang dikelola di sini."}
+            </p>
+            {masterError ? (
+              <Alert tone="danger" title="Gagal memuat PO Master">
+                {errorMessage(masterError)}
+              </Alert>
+            ) : null}
+            {masterOptions.length === 0 ? (
+              <p className="text-xs text-slate-600">
+                Belum ada PO disetujui yang belum tertaut untuk proyek ini.
+              </p>
+            ) : (
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Select
+                  aria-label="Pilih PO Master"
+                  value={selectedMasterId}
+                  onChange={(event) => handleMasterChange(event.target.value)}
+                >
+                  <option value="">Pilih PO Master…</option>
+                  {masterOptions.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.poNumber} • {option.supplierName} •{" "}
+                      {formatCurrency(option.totalAmount)}
+                    </option>
+                  ))}
+                </Select>
+                {purchaseOrder ? (
+                  <Button
+                    type="button"
+                    onClick={linkMaster}
+                    loading={linking}
+                    disabled={!selectedMasterId}
+                  >
+                    Tautkan
+                  </Button>
+                ) : null}
+              </div>
+            )}
+            {masterLocked ? (
+              <Alert tone="info" title="Field PO dikunci dari PO Master">
+                Nomor PO, supplier, brand, nilai PO, dan status mengikuti PO Master
+                yang dipilih. Kosongkan pilihan untuk mengisi manual.
+              </Alert>
+            ) : null}
+          </div>
+        ) : null}
+
+        {linkedToMaster ? (
+          <Alert tone="success" title="PO Master sudah tertaut">
+            Nilai PO disalin penuh dan terkunci. Perubahan hanya pada target MOS dan termin
+            pembayaran.
+          </Alert>
+        ) : null}
+
+        {canEditDetails && !linkedToMaster ? (
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Status PO">
               <Select
                 value={isForecast ? "FORECAST" : "RESMI"}
+                disabled={masterLocked}
                 onChange={(event) =>
                   setIsForecast(event.target.value === "FORECAST")
                 }
@@ -238,6 +387,7 @@ export function PurchaseOrderDialog({
             >
               <Input
                 value={poNumber}
+                disabled={masterLocked}
                 onChange={(event) => setPoNumber(event.target.value)}
                 placeholder="PO/F2M/2026/001"
               />
@@ -248,6 +398,7 @@ export function PurchaseOrderDialog({
             >
               <Input
                 value={brand}
+                disabled={masterLocked}
                 onChange={(event) => setBrand(event.target.value)}
               />
             </Field>
@@ -260,6 +411,7 @@ export function PurchaseOrderDialog({
                 id={supplierTriggerId}
                 type="button"
                 onClick={() => setSupplierPickerOpen(true)}
+                disabled={masterLocked}
                 aria-haspopup="dialog"
                 aria-expanded={supplierPickerOpen}
                 aria-label={`Supplier: ${
@@ -289,6 +441,7 @@ export function PurchaseOrderDialog({
             >
               <Input
                 value={poValue}
+                disabled={masterLocked}
                 onChange={(event) => setPoValue(event.target.value)}
                 inputMode="decimal"
                 required

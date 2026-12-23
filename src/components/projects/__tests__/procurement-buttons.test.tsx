@@ -92,7 +92,10 @@ describe('PurchaseOrderDialog', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Nomor PO wajib diisi jika status dipilih PO RESMI.',
     );
-    expect(apiRequestMock).not.toHaveBeenCalled();
+    expect(apiRequestMock).not.toHaveBeenCalledWith(
+      '/api/projects/project-1/procurement',
+      expect.anything(),
+    );
     expect(screen.getByRole('button', { name: 'Simpan PO' })).toBeEnabled();
 
     fireEvent.change(screen.getByLabelText(/Nomor PO/i), { target: { value: 'PO/001' } });
@@ -101,7 +104,10 @@ describe('PurchaseOrderDialog', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Nilai PO harus berupa angka lebih besar dari 0.',
     );
-    expect(apiRequestMock).not.toHaveBeenCalled();
+    expect(apiRequestMock).not.toHaveBeenCalledWith(
+      '/api/projects/project-1/procurement',
+      expect.anything(),
+    );
 
     fireEvent.change(screen.getByLabelText(/Nilai PO/i), { target: { value: '1000000' } });
     fireEvent.change(screen.getByLabelText(/DP \(%\)/i), { target: { value: '100,5' } });
@@ -109,7 +115,10 @@ describe('PurchaseOrderDialog', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Persentase DP harus di antara 0 sampai 100.',
     );
-    expect(apiRequestMock).not.toHaveBeenCalled();
+    expect(apiRequestMock).not.toHaveBeenCalledWith(
+      '/api/projects/project-1/procurement',
+      expect.anything(),
+    );
   });
 
   it('mengirim payload PO bersih (tanpa pemisah ribuan), menutup modal, dan refresh pada sukses', async () => {
@@ -182,6 +191,69 @@ describe('PurchaseOrderDialog', () => {
     expect(routerMock.refresh).toHaveBeenCalled();
   });
 
+  it('membuat PO dari PO Master: field terkunci, prefill master, dan payload menyertakan purchaseOrderId', async () => {
+    const masterOption = {
+      id: 'master-1',
+      poNumber: 'PO-M/001',
+      poDate: '2026-01-05',
+      supplierName: 'PT Master',
+      brand: 'Daikin',
+      totalAmount: '12000000.00',
+      lineCount: 2,
+    };
+    apiRequestMock.mockImplementation((url: string) => {
+      if (url.startsWith('/api/purchasing/po/options')) {
+        return Promise.resolve({ options: [masterOption] });
+      }
+      return Promise.resolve({ purchaseOrder: { id: 'po-new' } });
+    });
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <PurchaseOrderDialog
+        open
+        onClose={onClose}
+        projectId="project-1"
+        budgetItem={budgetItem}
+        canEditDetails
+        canEditMos
+      />,
+    );
+
+    const masterSelect = await screen.findByLabelText('Pilih PO Master');
+    fireEvent.change(masterSelect, { target: { value: 'master-1' } });
+
+    expect(screen.getByLabelText(/Nomor PO/i)).toHaveValue('PO-M/001');
+    expect(screen.getByLabelText(/Nomor PO/i)).toBeDisabled();
+    expect(screen.getByLabelText(/Merk \/ Brand/i)).toHaveValue('Daikin');
+    expect(screen.getByLabelText(/Merk \/ Brand/i)).toBeDisabled();
+    expect(screen.getByLabelText(/Nilai PO/i)).toHaveValue('12000000');
+    expect(screen.getByLabelText(/Nilai PO/i)).toBeDisabled();
+    expect(screen.getByLabelText(/Status PO/i)).toBeDisabled();
+    expect(screen.getByText('Field PO dikunci dari PO Master')).toBeInTheDocument();
+    // Tidak ada tombol Tautkan pada mode buat.
+    expect(screen.queryByRole('button', { name: 'Tautkan' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Simpan PO' }));
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const postCall = apiRequestMock.mock.calls.find(
+      ([url, options]) =>
+        url === '/api/projects/project-1/procurement' && options?.method === 'POST',
+    );
+    expect(postCall).toBeDefined();
+    const payload = JSON.parse(postCall![1].body).payload;
+    expect(payload).toMatchObject({
+      budgetItemId: 'budget-1',
+      purchaseOrderId: 'master-1',
+      poNumber: 'PO-M/001',
+      supplierName: 'PT Master',
+      brand: 'Daikin',
+      poValue: '12000000',
+      isForecast: false,
+    });
+  });
+
   it('mengubah PO existing memakai PATCH ke endpoint item PO', async () => {
     apiRequestMock.mockResolvedValue({ purchaseOrder: { id: 'po-1' } });
     const onClose = vi.fn();
@@ -202,9 +274,12 @@ describe('PurchaseOrderDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Simpan PO' }));
 
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    const [url, options] = apiRequestMock.mock.calls[0];
-    expect(url).toBe('/api/projects/project-1/procurement/po-1');
-    expect(options.method).toBe('PATCH');
+    const patchCall = apiRequestMock.mock.calls.find(
+      ([url, options]) =>
+        url === '/api/projects/project-1/procurement/po-1' && options?.method === 'PATCH',
+    );
+    expect(patchCall).toBeDefined();
+    const [, options] = patchCall!;
     expect(JSON.parse(options.body)).toMatchObject({
       poNumber: 'PO/002',
       isForecast: false,
@@ -218,7 +293,11 @@ describe('PurchaseOrderDialog', () => {
     [500, 'Terjadi kesalahan internal pada server.'],
   ])('melepas loading dan menampilkan Alert saat API gagal %i', async (status, message) => {
     const pending = deferred<unknown>();
-    apiRequestMock.mockReturnValue(pending.promise);
+    apiRequestMock.mockImplementation((url: string) =>
+      url.startsWith('/api/purchasing/po/options')
+        ? Promise.resolve({ options: [] })
+        : pending.promise,
+    );
     const onClose = vi.fn();
     const user = userEvent.setup();
     render(
@@ -267,7 +346,10 @@ describe('PurchaseOrderDialog', () => {
     expect(cancel).toHaveAttribute('type', 'button');
     await user.click(cancel);
     expect(onClose).toHaveBeenCalledTimes(1);
-    expect(apiRequestMock).not.toHaveBeenCalled();
+    expect(apiRequestMock).not.toHaveBeenCalledWith(
+      '/api/projects/project-1/procurement',
+      expect.anything(),
+    );
   });
 });
 

@@ -95,6 +95,33 @@ enum EstimationBudgetKind {
   OVERBUDGET
 }
 
+/// Jenis PO Purchasing: proyek (FPB utama/bantu) atau non project (FPB non project).
+enum PurchaseOrderType {
+  PROJECT
+  NON_PROJECT
+}
+
+/// Status approval PO Master: draft, diajukan, disetujui, atau ditolak.
+enum PurchaseOrderApprovalStatus {
+  DRAFT
+  DIAJUKAN
+  DISETUJUI
+  DITOLAK
+}
+
+/// Mode pajak PO: tanpa pajak, harga kena pajak, atau pajak sudah termasuk harga.
+enum PurchaseOrderTaxMode {
+  NON_TAX
+  TAXABLE
+  INCLUDE_TAX
+}
+
+/// Tipe diskon header: persentase atau nominal Rupiah.
+enum PoDiscountType {
+  PERCENTAGE
+  AMOUNT
+}
+
 // ---------------------------------------------------------------------------
 // Identitas & Akses
 // ---------------------------------------------------------------------------
@@ -152,6 +179,7 @@ model Project {
   budgetPools             BudgetPool[]
   materialRequests        MaterialRequest[]
   budgetFpbs              BudgetFpb[]
+  purchaseOrders          PurchaseOrder[]
   members                 ProjectMember[]
   snapshots               PeriodSnapshot[]
   periodReopens           PeriodReopen[]
@@ -345,7 +373,11 @@ model PurchaseOrderItem {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  /// Tautan 1:1 ke PO Master Purchasing (nullable untuk data lama).
+  purchaseOrderId String? @unique
+
   budgetItem    MaterialBudgetItem @relation(fields: [budgetItemId], references: [id], onDelete: Cascade)
+  purchaseOrder PurchaseOrder?     @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
   paymentTerms  PoPaymentTerm[]
   notifications Notification[]
 
@@ -390,6 +422,81 @@ model PoPaymentTerm {
   @@index([plannedDate])
   @@index([giroDueDate])
   @@map("po_payment_terms")
+}
+
+// ---------------------------------------------------------------------------
+// Purchase Order Purchasing (PO Master + PO Detail)
+// ---------------------------------------------------------------------------
+
+/// Header PO supplier yang dibuat modul Purchasing dan di-approve Direksi.
+model PurchaseOrder {
+  id             String                      @id @default(cuid())
+  projectId      String
+  poType         PurchaseOrderType           @default(PROJECT)
+  poNumber       String                      @unique
+  poDate         DateTime                    @db.Date
+  supplierName   String
+  brand          String
+  note           String?
+  subtotalAmount Decimal                     @default(0) @db.Decimal(18, 2)
+  disc1Type      PoDiscountType              @default(PERCENTAGE)
+  disc1Value     Decimal                     @default(0) @db.Decimal(18, 2)
+  disc2Type      PoDiscountType              @default(PERCENTAGE)
+  disc2Value     Decimal                     @default(0) @db.Decimal(18, 2)
+  disc3Type      PoDiscountType              @default(PERCENTAGE)
+  disc3Value     Decimal                     @default(0) @db.Decimal(18, 2)
+  discountAmount Decimal                     @default(0) @db.Decimal(18, 2)
+  taxMode        PurchaseOrderTaxMode        @default(NON_TAX)
+  taxPercent     Decimal                     @default(11) @db.Decimal(5, 2)
+  taxAmount      Decimal                     @default(0) @db.Decimal(18, 2)
+  totalAmount    Decimal                     @default(0) @db.Decimal(18, 2)
+  status         PurchaseOrderApprovalStatus @default(DRAFT)
+  submittedAt    DateTime?
+  approvedAt     DateTime?
+  approvedById   String?
+  rejectedReason String?
+  createdById    String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  lines   PurchaseOrderLine[]
+  f2mItem PurchaseOrderItem?
+
+  @@index([projectId, poDate])
+  @@index([status])
+  @@map("po_master")
+}
+
+/// Baris material PO Detail; FK ke PO Master.
+model PurchaseOrderLine {
+  id                    String               @id @default(cuid())
+  purchaseOrderId       String
+  /// Referensi item FPB sumber (tanpa FK agar snapshot tetap aman bila FPB berubah).
+  materialRequestItemId String?
+  materialMasterId      String?
+  materialName          String
+  specification         String?
+  uom                   String
+  qty                   Decimal              @db.Decimal(18, 4)
+  unitPrice             Decimal              @default(0) @db.Decimal(18, 2)
+  discountAmount        Decimal              @default(0) @db.Decimal(18, 2)
+  /// Harga satuan budget saat baris diambil dari FPB (null bila tidak ada).
+  budgetUnitPrice       Decimal?             @db.Decimal(18, 2)
+  /// Pool asal budget untuk aturan peringatan (kontrak/addendum/overbudget).
+  budgetKind            EstimationBudgetKind?
+  lineTotal             Decimal              @default(0) @db.Decimal(18, 2)
+  sortOrder             Int                  @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+
+  @@index([purchaseOrderId])
+  @@index([materialRequestItemId])
+  @@map("po_detail")
 }
 
 // ---------------------------------------------------------------------------

@@ -84,6 +84,12 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         description: 'Daftar tagihan kontrak lintas proyek beserta status bayar dan jatuh tempo.',
         roles: FINANCE_BILLING_ROLES,
       },
+      {
+        href: '/purchasing/po',
+        label: 'PO Purchasing',
+        description: 'PO Master per proyek dengan approval Direksi dan penautan ke item PO F2M.',
+        roles: FINANCE_PO_ROLES,
+      },
     ],
   },
   {

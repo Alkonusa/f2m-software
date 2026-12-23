@@ -49,6 +49,8 @@ export interface HeldSchedulesInfo {
 export interface PurchaseOrderDTO {
   id: string;
   budgetItemId: string;
+  /** PO Master Purchasing yang tertaut (1:1); null untuk PO lama/manual. */
+  purchaseOrderId: string | null;
   poNumber: string | null;
   isForecast: boolean;
   brand: string | null;
@@ -183,6 +185,7 @@ function buildPurchaseOrderDto(
   return {
     id: po.id,
     budgetItemId: po.budgetItemId,
+    purchaseOrderId: po.purchaseOrderId,
     poNumber: po.poNumber,
     isForecast: po.isForecast,
     brand: po.brand,
@@ -253,6 +256,54 @@ async function loadPurchaseOrder(
   return { po, budget };
 }
 
+interface ApprovedMasterPurchaseOrder {
+  id: string;
+  poNumber: string;
+  supplierName: string;
+  brand: string;
+  totalAmount: Decimal;
+}
+
+/**
+ * Muat PO Master Purchasing yang boleh dipakai item PO F2M. Dipakai sebelum
+ * transaksi (cek izin field) dan diulang di dalam transaksi (validasi ulang).
+ */
+async function loadApprovedMasterPurchaseOrder(
+  client: DbClient,
+  purchaseOrderId: string,
+  projectId: string,
+): Promise<ApprovedMasterPurchaseOrder> {
+  const master = await client.purchaseOrder.findUnique({
+    where: { id: purchaseOrderId },
+    include: { f2mItem: { select: { id: true } } },
+  });
+
+  if (!master) {
+    throw new NotFoundError("PO Master tidak ditemukan.");
+  }
+  if (master.projectId !== projectId) {
+    throw new ValidationError("PO Master berasal dari proyek yang berbeda.");
+  }
+  if (master.status !== "DISETUJUI") {
+    throw new ConflictError(
+      "Hanya PO Master yang sudah disetujui dapat dipilih.",
+    );
+  }
+  if (master.f2mItem) {
+    throw new ConflictError(
+      "PO Master sudah dipakai item PO lain (1 PO = 1 item).",
+    );
+  }
+
+  return {
+    id: master.id,
+    poNumber: master.poNumber,
+    supplierName: master.supplierName,
+    brand: master.brand,
+    totalAmount: master.totalAmount,
+  };
+}
+
 interface MutatePoOptions {
   allowCreate: boolean;
 }
@@ -305,6 +356,39 @@ async function upsertPurchaseOrderInTransaction(
     throw new ForbiddenError("Anda tidak diizinkan membuat item PO baru.");
   }
 
+  // Pendekatan A: saat membuat PO baru dari PO Master Purchasing, validasi
+  // ulang master di dalam transaksi lalu kunci seluruh field yang disalin.
+  const master =
+    existing === undefined && input.purchaseOrderId !== undefined
+      ? await loadApprovedMasterPurchaseOrder(
+          tx,
+          input.purchaseOrderId,
+          project.id,
+        )
+      : null;
+
+  // Item PO yang sudah tertaut ke PO Master Purchasing hanya boleh mengubah MOS;
+  // supplier, brand, nomor, dan nilai PO dikunci dari master.
+  if (existing?.purchaseOrderId) {
+    const lockedChanged =
+      (input.poValue !== undefined &&
+        !new Decimal(input.poValue).eq(existing.poValue)) ||
+      (input.poNumber !== undefined && input.poNumber !== existing.poNumber) ||
+      (input.brand !== undefined && input.brand !== existing.brand) ||
+      (input.supplierName !== undefined &&
+        input.supplierName !== existing.supplierName) ||
+      (input.dpPercentage !== undefined &&
+        !new Decimal(input.dpPercentage).eq(existing.dpPercentage)) ||
+      (input.isForecast !== undefined && input.isForecast !== existing.isForecast);
+
+    if (lockedChanged) {
+      throw new ConflictError(
+        "Item PO ini tertaut ke PO Master: hanya target MOS dan termin yang dapat diubah.",
+        { purchaseOrderItemId: existing.id },
+      );
+    }
+  }
+
   const merged = {
     poValue: input.poValue ?? existing?.poValue.toString(),
     dpPercentage:
@@ -324,6 +408,16 @@ async function upsertPurchaseOrderInTransaction(
         ? (existing?.supplierName ?? null)
         : input.supplierName,
   };
+
+  // Nilai dari klien tidak dipercaya saat memilih PO Master: semua field yang
+  // disalin selalu diambil ulang dari master.
+  if (master) {
+    merged.poNumber = master.poNumber;
+    merged.supplierName = master.supplierName;
+    merged.brand = master.brand;
+    merged.poValue = master.totalAmount.toString();
+    merged.isForecast = false;
+  }
 
   if (merged.poValue === undefined) {
     throw new ValidationError("Nilai PO wajib diisi untuk PO baru.");
@@ -363,12 +457,28 @@ async function upsertPurchaseOrderInTransaction(
     });
     purchaseOrderItemId = updated.id;
   } else {
-    const created = await tx.purchaseOrderItem.create({
-      data: {
-        ...poData,
-        budgetItemId: budget.id,
-      },
-    });
+    let created: { id: string };
+    try {
+      created = await tx.purchaseOrderItem.create({
+        data: {
+          ...poData,
+          budgetItemId: budget.id,
+          ...(master ? { purchaseOrderId: master.id } : {}),
+        },
+      });
+    } catch (error) {
+      // Race dua request menautkan PO Master yang sama: unique constraint
+      // `purchaseOrderId` menolak yang kedua.
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2002"
+      ) {
+        throw new ConflictError(
+          "PO Master ini sudah dipakai item PO lain (1 PO = 1 item).",
+        );
+      }
+      throw error;
+    }
     purchaseOrderItemId = created.id;
   }
 
@@ -459,6 +569,7 @@ async function upsertPurchaseOrderInTransaction(
         : undefined,
       newValue: {
         budgetItemId: budget.id,
+        purchaseOrderId: master?.id ?? existing?.purchaseOrderId ?? null,
         poNumber: merged.poNumber,
         isForecast: merged.isForecast,
         poValue: merged.poValue,
@@ -503,12 +614,48 @@ export async function upsertPurchaseOrderItem(
   );
   const parsed = purchaseOrderUpsertSchema.parse(input);
 
-  assertFieldPermissions(
-    access.effectiveRole,
-    "PurchaseOrderItem",
-    omitKeys(pickDefined(parsed), ["id", "budgetItemId"]),
-    parsed.id ? "UPDATE" : "CREATE",
-  );
+  const masterForPermission =
+    parsed.id === undefined && parsed.purchaseOrderId !== undefined
+      ? await loadApprovedMasterPurchaseOrder(
+          db,
+          parsed.purchaseOrderId,
+          projectId,
+        )
+      : null;
+
+  if (masterForPermission) {
+    const otherFields = omitKeys(pickDefined(parsed), [
+      "id",
+      "budgetItemId",
+      "purchaseOrderId",
+      "poNumber",
+      "supplierName",
+      "brand",
+      "poValue",
+      "isForecast",
+    ]);
+    assertFieldPermissions(
+      access.effectiveRole,
+      "PurchaseOrderItem",
+      {
+        purchaseOrderId: masterForPermission.id,
+        poNumber: masterForPermission.poNumber,
+        supplierName: masterForPermission.supplierName,
+        brand: masterForPermission.brand,
+        poValue: masterForPermission.totalAmount.toString(),
+        isForecast: false,
+        ...otherFields,
+      },
+      "CREATE",
+    );
+  } else {
+    assertFieldPermissions(
+      access.effectiveRole,
+      "PurchaseOrderItem",
+      omitKeys(pickDefined(parsed), ["id", "budgetItemId"]),
+      parsed.id ? "UPDATE" : "CREATE",
+    );
+  }
 
   const purchaseOrderItemId = await withTransaction(async (tx) =>
     upsertPurchaseOrderInTransaction(tx, {
@@ -657,6 +804,13 @@ export async function deletePurchaseOrderItem(
   );
 
   const { po } = await loadPurchaseOrder(db, purchaseOrderItemId, projectId);
+
+  if (po.purchaseOrderId) {
+    throw new ConflictError(
+      "Item PO yang tertaut ke PO Master tidak dapat dihapus; 1 PO Master hanya untuk 1 item PO.",
+      { purchaseOrderItemId: po.id },
+    );
+  }
 
   if (po.paymentTerms.some((term) => term.status !== "BELUM_BAYAR")) {
     throw new ConflictError(

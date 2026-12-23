@@ -15,3 +15,4 @@ export * from './estimationService';
 export * from './materialRequestService';
 export * from './budgetFpbService';
 export * from './approvalInboxService';
+export * from './purchasingPoService';

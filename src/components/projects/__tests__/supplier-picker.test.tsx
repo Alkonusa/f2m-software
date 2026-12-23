@@ -98,7 +98,9 @@ describe('Pemilih supplier pada dialog PO', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Tambah Supplier Baru/i })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/Nama Supplier/i)).not.toBeInTheDocument();
-    expect(apiRequestMock).not.toHaveBeenCalled();
+    expect(apiRequestMock).not.toHaveBeenCalledWith(
+      expect.stringContaining('/api/master/suppliers/options'),
+    );
   });
 
   it('menampilkan nama supplier + tombol Tambah setelah mengetik, memilihnya, lalu tombol berubah jadi Edit', async () => {
@@ -168,9 +170,14 @@ describe('Pemilih supplier pada dialog PO', () => {
   });
 
   it('menampilkan Alert di dalam modal saat pencarian supplier gagal', async () => {
-    apiRequestMock.mockRejectedValue(
-      new apiErrorClass('Terjadi kesalahan internal pada server.', 500, 'INTERNAL_ERROR'),
-    );
+    apiRequestMock.mockImplementation((url: string) => {
+      if (url.startsWith('/api/purchasing/po/options')) {
+        return Promise.resolve({ options: [] });
+      }
+      return Promise.reject(
+        new apiErrorClass('Terjadi kesalahan internal pada server.', 500, 'INTERNAL_ERROR'),
+      );
+    });
     const { user } = renderDialog();
 
     await user.click(screen.getByRole('button', { name: /Supplier/i }));

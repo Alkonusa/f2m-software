@@ -56,6 +56,25 @@ describe('Sinkronisasi validation ↔ service', () => {
     expect(parsed.poValue).toBe('1500.00');
   });
 
+  it('menerima PO baru dari PO Master tanpa nilai PO manual', () => {
+    const parsed = purchaseOrderUpsertSchema.parse({
+      budgetItemId: 'budget-1',
+      purchaseOrderId: 'po-master-1',
+    });
+
+    expect(parsed.purchaseOrderId).toBe('po-master-1');
+    expect(parsed.poValue).toBeUndefined();
+  });
+
+  it('menolak PO Master saat mengubah PO lewat id', () => {
+    expect(() =>
+      purchaseOrderUpsertSchema.parse({
+        id: 'po-1',
+        purchaseOrderId: 'po-master-1',
+      }),
+    ).toThrow();
+  });
+
   it('menerima Split PO dengan dua PO bernilai penuh', () => {
     const parsed = splitPurchaseOrderSchema.parse({
       budgetItemId: 'budget-1',

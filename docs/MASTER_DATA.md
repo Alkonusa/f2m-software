@@ -299,3 +299,15 @@ Tanggal 2026-12-20 (Kode otomatis tanpa UI input/ubah):
 - Kebijakan RBAC Estimator mencakup field/aksi `Project`, `Contract`, `Supplier`, `MaterialMaster`, dan `Subcontractor`, setara ADMIN pada modul ini.
 - Estimator tetap dapat mengisi Budget Proyek di modul Estimasi.
 - Akun demo `estimator` dan `qs` tersedia; password default demo `f2m12345` (dapat diganti lewat `DEMO_ACCOUNT_PASSWORD`).
+
+## 14. Impor Massal Material dari Daftar Markdown (Ditambahkan 2026-12-23)
+
+- Script `scripts/import-material-master.ts` membaca empat file daftar material di root proyek lalu mengisi Master Material:
+  - `Download Daftar Material Kabel (.md).md` -> `UTAMA`
+  - `Download daftar_material_pipa_bs.md` -> `UTAMA`
+  - `Download Daftar Material Pipa PVC & PPR (.md).md` -> `UTAMA`
+  - `Download Daftar Material Fitting BS (.md).md` -> `BANTU`
+- Aturan: nama dinormalisasi (uppercase, spasi dirapikan, kutip tipografis menjadi `"`), satuan dibaca dari kolom `SATUAN` tiap baris, duplikat per (nama, satuan) dilewati, dan kode dibuat otomatis `MAT-####` berurutan.
+- Idempoten: material dengan nama + satuan yang sudah ada di database tidak ditambahkan lagi.
+- Jalankan dengan `npx tsx --env-file=.env scripts/import-material-master.ts`.
+- Hasil 2026-12-23: gelombang pertama (Kabel + Pipa BS) 392 baris -> 377 unik, diimpor `MAT-1001` - `MAT-1377`. Gelombang kedua (Pipa PVC & PPR + Fitting BS) 538 baris -> 529 unik, diimpor `MAT-1378` - `MAT-1906` (108 pipa PVC/PPR `UTAMA`, 421 fitting `BANTU`). Total Master Material 1906 baris; run ulang mengimpor 0 baris dan tidak ada duplikat nama + satuan.

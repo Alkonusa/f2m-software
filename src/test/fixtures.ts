@@ -100,6 +100,7 @@ export function makeProcurement(
       {
         id: 'po-1',
         budgetItemId: 'budget-1',
+        purchaseOrderId: null,
         poNumber: 'PO/001',
         isForecast: false,
         brand: 'Daikin',

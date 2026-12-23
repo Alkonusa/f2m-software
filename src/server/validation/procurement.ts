@@ -60,12 +60,19 @@ export const purchaseOrderUpsertSchema = purchaseOrderBaseSchema
     /** Wajib untuk PO baru; boleh dihilangkan saat mengubah PO lewat `id`. */
     budgetItemId: idString.optional(),
     poValue: moneyString('Nilai PO').optional(),
+    /** PO Master Purchasing yang dipilih saat membuat PO baru (Pendekatan A). */
+    purchaseOrderId: idString.optional(),
   })
+  .refine(
+    (value) => value.purchaseOrderId === undefined || value.id === undefined,
+    'PO Master hanya dapat dipilih saat membuat PO baru, bukan saat mengubah PO.',
+  )
   .refine(
     (value) =>
       value.id !== undefined ||
-      (value.budgetItemId !== undefined && value.poValue !== undefined),
-    'Item anggaran dan Nilai PO wajib diisi untuk PO baru.',
+      (value.budgetItemId !== undefined &&
+        (value.purchaseOrderId !== undefined || value.poValue !== undefined)),
+    'Item anggaran wajib diisi, dan Nilai PO wajib diisi bila tidak memilih PO Master.',
   );
 
 export type PurchaseOrderUpsertInput = z.infer<typeof purchaseOrderUpsertSchema>;

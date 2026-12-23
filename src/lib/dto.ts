@@ -27,6 +27,15 @@ export type {
 export type { MasterProjectDTO } from '@/server/services';
 
 export type {
+  ApprovedPurchaseOrderOptionDTO,
+  FpbSourceItemDTO,
+  PurchasingPoDTO,
+  PurchasingPoLineDTO,
+  PurchasingPoPageDTO,
+  PurchasingProjectOptionDTO,
+} from '@/server/services';
+
+export type {
   HeldSchedulesInfo,
   ProcurementBudgetItemDTO,
   ProcurementMatrixDTO,

@@ -23,3 +23,5 @@ export * from './estimation';
 export * from './operational';
 export * from './fpbBudget';
 export * from './budgetFpb';
+export * from './poTotals';
+export * from './purchasingPo';
