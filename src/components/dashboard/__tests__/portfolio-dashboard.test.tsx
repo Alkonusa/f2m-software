@@ -6,38 +6,22 @@ import { makePortfolio } from '@/test/fixtures';
 import { PortfolioDashboard } from '../portfolio-dashboard';
 
 describe('PortfolioDashboard', () => {
-  it('menampilkan KPI arus kas, matriks, dan kolom Cash Out pada daftar proyek', () => {
+  it('menampilkan KPI arus kas dan matriks, tanpa tabel daftar proyek', () => {
     render(<PortfolioDashboard role="DIREKSI" portfolio={makePortfolio()} />);
 
     expect(screen.getByText('Saldo Kas Akhir')).toBeInTheDocument();
     expect(screen.getByText('Matriks Arus Kas Portofolio')).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: 'Cash Out' })).toBeInTheDocument();
-    expect(screen.getAllByRole('columnheader', { name: 'Saldo Proyeksi' })).toHaveLength(2);
+    expect(screen.queryByRole('columnheader', { name: 'Cash Out' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Proyek Uji Coba')).not.toBeInTheDocument();
   });
 
-  it('tidak lagi menampilkan tombol Tambah Proyek Baru untuk ADMIN', () => {
+  it('menautkan ke /daftar_proyek dan tidak ada tombol Tambah Proyek Baru', () => {
     render(<PortfolioDashboard role="ADMIN" portfolio={makePortfolio()} />);
 
-    expect(screen.queryByRole('button', { name: 'Tambah Proyek Baru' })).not.toBeInTheDocument();
-    expect(screen.getByText('Proyek Uji Coba')).toBeInTheDocument();
-  });
-
-  it('empty state ADMIN mengarahkan ke Master Proyek', () => {
-    const base = makePortfolio();
-    render(
-      <PortfolioDashboard
-        role="ADMIN"
-        portfolio={makePortfolio({
-          projects: [],
-          months: [],
-          totals: { ...base.totals, projectCount: 0 },
-        })}
-      />,
+    expect(screen.getByRole('link', { name: /Buka Daftar Proyek/ })).toHaveAttribute(
+      'href',
+      '/daftar_proyek',
     );
-
-    expect(screen.getByText('Belum ada proyek')).toBeInTheDocument();
-    const link = screen.getByRole('link', { name: 'Buka Master Proyek' });
-    expect(link).toHaveAttribute('href', '/master?tab=proyek');
     expect(screen.queryByRole('button', { name: 'Tambah Proyek Baru' })).not.toBeInTheDocument();
   });
 });

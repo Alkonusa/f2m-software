@@ -56,6 +56,12 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         roles: PORTFOLIO_ROLES,
       },
       {
+        href: '/daftar_proyek',
+        label: 'Daftar Proyek',
+        description: 'Tabel daftar proyek dengan kolom kontrak, PO, dan cash flow.',
+        roles: PORTFOLIO_ROLES,
+      },
+      {
         href: '/admin/users',
         label: 'Kelola Anggota',
         description: 'Manajemen akun pengguna dan penugasan proyek.',

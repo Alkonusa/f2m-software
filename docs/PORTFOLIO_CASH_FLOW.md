@@ -125,7 +125,17 @@ berubah makna: Cash In rencana, Cash Out total, dan saldo proyeksi.
 - `src/components/dashboard/__tests__/portfolio-dashboard.test.tsx` — KPI arus kas, matriks, dan
   kolom Cash Out/Saldo Proyeksi pada tabel proyek.
 
-## 7. Status Verifikasi 2026-12-19
+## 7. Halaman Daftar Proyek (2026-12-24)
+
+Tabel Daftar Proyek dipindah dari Portfolio Eksekutif (`/`) ke halaman tersendiri
+`/daftar_proyek` (menu **Daftar Proyek** di sidebar grup F2M, role `PORTFOLIO_ROLES`;
+`ESTIMATOR` diarahkan ke `/estimasi/budget`). Komponen: `PortfolioProjectList`
+(`src/components/dashboard/portfolio-project-list.tsx`), menerima `role`, `projects`, dan
+`projectCount`. Sumber data tidak berubah: `getPortfolioSummary(user.id)` di server component
+`src/app/daftar_proyek/page.tsx`. Dashboard tetap menautkan ke halaman ini lewat tombol
+**Buka Daftar Proyek**. Tes tabel: `portfolio-project-list.test.tsx`.
+
+## 8. Status Verifikasi 2026-12-19
 
 | Perintah | Hasil |
 |---|---|
