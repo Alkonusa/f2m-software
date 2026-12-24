@@ -96,7 +96,7 @@ export function ContractDialog({
           retentionPercentage: retentionPercentage.trim(),
           dpPaymentYear: dpPaymentYear === '' ? null : Number(dpPaymentYear),
           dpPaymentMonth: dpPaymentMonth === '' ? null : Number(dpPaymentMonth),
-          signedDate: signedDate === '' ? null : signedDate,
+          signedDate,
           billingMethod,
           billingTopDays: billingTopDays === '' ? 30 : Number(billingTopDays),
           retentionPeriodMonths:
@@ -158,11 +158,12 @@ export function ContractDialog({
               required
             />
           </Field>
-          <Field label="Tanggal Kontrak">
+          <Field label="Tanggal Kontrak" required error={fieldErrorMessage(error, 'signedDate')}>
             <Input
               type="date"
               value={signedDate}
               onChange={(event) => setSignedDate(event.target.value)}
+              required
             />
           </Field>
           <Field label="DP (%)" error={fieldErrorMessage(error, 'dpPercentage')}>

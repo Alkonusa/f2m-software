@@ -429,7 +429,7 @@ export async function createProject(
     return project.id;
   });
 
-  return getProjectDetail(userId, projectId);
+  return getProjectMasterDetail(userId, projectId);
 }
 
 /** Memperbarui identitas dan rentang cash flow proyek. */
@@ -536,7 +536,7 @@ export async function updateProject(
     );
   });
 
-  return getProjectDetail(userId, projectId);
+  return getProjectMasterDetail(userId, projectId);
 }
 
 /** Membuat atau memperbarui kontrak utama/addendum beserta konfigurasi DP & retensi. */

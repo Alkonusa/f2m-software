@@ -1,6 +1,12 @@
 import { z } from 'zod';
 
-import { dayCountSchema, isNonEmptyObject, optionalText, PROJECT_STATUSES } from './common';
+import {
+  dayCountSchema,
+  isNonEmptyObject,
+  optionalText,
+  PROJECT_STATUSES,
+  requiredText,
+} from './common';
 
 /** Pilihan jenis supplier pada master data. */
 export const SUPPLIER_CATEGORIES = ['MATERIAL', 'JASA', 'ALAT', 'LAINNYA'] as const;
@@ -28,9 +34,10 @@ const optionalEmailSchema = z
   .pipe(z.email('Format email tidak valid.').nullable())
   .nullish();
 
-const paymentTermDaysSchema = dayCountSchema
-  .max(365, 'Termin pembayaran maksimal 365 hari.')
-  .optional();
+const paymentTermDaysSchema = dayCountSchema.max(
+  365,
+  'Termin pembayaran maksimal 365 hari.',
+);
 
 // ---------------------------------------------------------------------------
 // Supplier
@@ -39,23 +46,21 @@ const paymentTermDaysSchema = dayCountSchema
 const supplierBaseSchema = z.object({
   name: nameSchema,
   category: z.enum(SUPPLIER_CATEGORIES),
-  contactPerson: optionalText(150, 'Kontak PIC').nullish(),
-  phone: optionalText(30, 'Telepon').nullish(),
+  contactPerson: requiredText(150, 'Kontak PIC'),
+  phone: requiredText(30, 'Telepon'),
   email: optionalEmailSchema,
-  address: optionalText(500, 'Alamat').nullish(),
-  city: optionalText(100, 'Kota').nullish(),
+  address: requiredText(500, 'Alamat'),
+  city: requiredText(100, 'Kota'),
   npwp: optionalText(30, 'NPWP').nullish(),
-  bankName: optionalText(100, 'Nama bank').nullish(),
-  bankAccountNumber: optionalText(50, 'Nomor rekening').nullish(),
-  bankAccountName: optionalText(150, 'Nama pemilik rekening').nullish(),
+  bankName: requiredText(100, 'Nama bank'),
+  bankAccountNumber: requiredText(50, 'Nomor rekening'),
+  bankAccountName: requiredText(150, 'Nama pemilik rekening'),
   defaultPaymentTermDays: paymentTermDaysSchema,
   isActive: z.boolean().optional(),
   notes: optionalText(500, 'Catatan').nullish(),
 });
 
-export const supplierCreateSchema = supplierBaseSchema.extend({
-  category: z.enum(SUPPLIER_CATEGORIES).default('MATERIAL'),
-});
+export const supplierCreateSchema = supplierBaseSchema;
 
 export type SupplierCreateInput = z.infer<typeof supplierCreateSchema>;
 
@@ -124,16 +129,16 @@ const subcontractorBaseSchema = z.object({
     .trim()
     .min(1, 'Lingkup pekerjaan wajib diisi.')
     .max(200, 'Lingkup pekerjaan maksimal 200 karakter.'),
-  contactPerson: optionalText(150, 'Kontak PIC').nullish(),
-  phone: optionalText(30, 'Telepon').nullish(),
+  contactPerson: requiredText(150, 'Kontak PIC'),
+  phone: requiredText(30, 'Telepon'),
   email: optionalEmailSchema,
-  address: optionalText(500, 'Alamat').nullish(),
-  city: optionalText(100, 'Kota').nullish(),
+  address: requiredText(500, 'Alamat'),
+  city: requiredText(100, 'Kota'),
   npwp: optionalText(30, 'NPWP').nullish(),
   nib: optionalText(30, 'NIB').nullish(),
-  bankName: optionalText(100, 'Nama bank').nullish(),
-  bankAccountNumber: optionalText(50, 'Nomor rekening').nullish(),
-  bankAccountName: optionalText(150, 'Nama pemilik rekening').nullish(),
+  bankName: requiredText(100, 'Nama bank'),
+  bankAccountNumber: requiredText(50, 'Nomor rekening'),
+  bankAccountName: requiredText(150, 'Nama pemilik rekening'),
   defaultPaymentTermDays: paymentTermDaysSchema,
   isActive: z.boolean().optional(),
   notes: optionalText(500, 'Catatan').nullish(),

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   activityLogQuerySchema,
   contractUpsertSchema,
+  projectCreateSchema,
   projectUpdateSchema,
   purchaseOrderUpsertSchema,
   reopenPeriodSchema,
@@ -23,10 +24,46 @@ describe('Sinkronisasi validation ↔ service', () => {
     const parsed = contractUpsertSchema.parse({
       name: 'Addendum 1',
       contractValue: '1000000.00',
+      signedDate: '2026-01-01',
     });
 
     expect(parsed.dpPercentage).toBeUndefined();
     expect(parsed.retentionPercentage).toBeUndefined();
+  });
+
+  it('menolak kontrak tanpa tanggal kontrak dan proyek tanpa lokasi/owner/tanggal mulai', () => {
+    expect(() =>
+      contractUpsertSchema.parse({ name: 'Addendum 1', contractValue: '1000000.00' }),
+    ).toThrow();
+    expect(() => contractUpsertSchema.parse({
+      name: 'Addendum 1',
+      contractValue: '1000000.00',
+      signedDate: null,
+    })).toThrow();
+
+    const proyek = {
+      code: 'F2M-001',
+      name: 'Proyek Uji',
+      location: 'Merauke',
+      ownerName: 'PT Owner',
+      startDate: '2026-01-05',
+      cashFlowStartYear: 2026,
+      cashFlowStartMonth: 1,
+      cashFlowEndYear: 2026,
+      cashFlowEndMonth: 12,
+      contracts: [
+        {
+          type: 'UTAMA' as const,
+          name: 'Kontrak Utama',
+          contractValue: '1000000.00',
+          signedDate: '2026-01-01',
+        },
+      ],
+    };
+    expect(projectCreateSchema.parse(proyek)).toMatchObject({ code: 'F2M-001' });
+    expect(() => projectCreateSchema.parse({ ...proyek, location: ' ' })).toThrow();
+    expect(() => projectCreateSchema.parse({ ...proyek, startDate: null })).toThrow();
+    expect(() => projectUpdateSchema.parse({ ownerName: '' })).toThrow();
   });
 
   it('menerima PATCH PO hanya dengan id + mosTargetDate (kasus role PIC/PM Proyek)', () => {

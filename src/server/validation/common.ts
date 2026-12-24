@@ -69,6 +69,14 @@ export const isoDateString = z
 export const optionalText = (max: number, label = 'Teks') =>
   z.string().trim().max(max, `${label} maksimal ${max} karakter.`);
 
+/** Teks wajib diisi (tidak boleh kosong/null bila dikirim). */
+export const requiredText = (max: number, label = 'Teks') =>
+  z
+    .string()
+    .trim()
+    .min(1, `${label} wajib diisi.`)
+    .max(max, `${label} maksimal ${max} karakter.`);
+
 /**
  * Nomor formulir kertas yang diinput manual (FPB/TTM/FPMP).
  * Dinormalisasi lalu divalidasi; keunikan per proyek ditegakkan di service/database.

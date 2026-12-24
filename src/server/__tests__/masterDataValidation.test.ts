@@ -16,17 +16,62 @@ import {
 } from '../validation/masterData';
 
 describe('Validasi master data', () => {
-  it('supplier minimal memakai default kategori MATERIAL dan menerima field opsional kosong', () => {
-    const parsed = supplierCreateSchema.parse({
-      name: 'PT Sumber Bangunan',
-      email: '',
-      contactPerson: '',
-      defaultPaymentTermDays: 45,
-    });
+  const supplierLengkap = {
+    name: 'PT Sumber Bangunan',
+    category: 'MATERIAL' as const,
+    contactPerson: 'Budi Santoso',
+    phone: '0812000000',
+    email: '',
+    address: 'Jl. Merdeka No. 1',
+    city: 'Merauke',
+    bankName: 'BCA',
+    bankAccountNumber: '1234567890',
+    bankAccountName: 'PT Sumber Bangunan',
+    defaultPaymentTermDays: 45,
+  };
+
+  const subkonLengkap = {
+    name: 'CV Karya Pondasi',
+    workScope: 'Pondasi',
+    contactPerson: 'Andi',
+    phone: '0813000000',
+    address: 'Jl. Karya No. 2',
+    city: 'Jayapura',
+    bankName: 'Mandiri',
+    bankAccountNumber: '0987654321',
+    bankAccountName: 'CV Karya Pondasi',
+    defaultPaymentTermDays: 30,
+  };
+
+  it('supplier lengkap diterima dan field opsional kosong tetap boleh', () => {
+    const parsed = supplierCreateSchema.parse(supplierLengkap);
 
     expect(parsed.category).toBe('MATERIAL');
     expect(parsed.email).toBeNull();
     expect(parsed.defaultPaymentTermDays).toBe(45);
+  });
+
+  it('supplier & subkon menolak field penting kosong (kontak, bank, termin)', () => {
+    expect(() =>
+      supplierCreateSchema.parse({ ...supplierLengkap, bankName: '  ' }),
+    ).toThrow();
+    expect(() =>
+      supplierCreateSchema.parse({ ...supplierLengkap, contactPerson: null }),
+    ).toThrow();
+    expect(() =>
+      supplierCreateSchema.parse({ ...supplierLengkap, defaultPaymentTermDays: undefined }),
+    ).toThrow();
+    expect(() =>
+      subcontractorCreateSchema.parse({ ...subkonLengkap, bankAccountNumber: '' }),
+    ).toThrow();
+    // NPWP/NIB subkon tetap opsional.
+    expect(subcontractorCreateSchema.parse(subkonLengkap)).toMatchObject({
+      name: 'CV Karya Pondasi',
+    });
+    // Update tidak boleh mengosongkan field wajib yang dikirim.
+    expect(() => supplierUpdateSchema.parse({ phone: '' })).toThrow();
+    expect(() => supplierUpdateSchema.parse({ bankName: null })).toThrow();
+    expect(() => subcontractorUpdateSchema.parse({ address: null })).toThrow();
   });
 
   it('supplier menolak email tidak valid dan nama kosong', () => {
@@ -60,9 +105,10 @@ describe('Validasi master data', () => {
   });
 
   it('subkon mewajibkan lingkup pekerjaan dan nama perusahaan', () => {
-    expect(
-      subcontractorCreateSchema.parse({ name: 'CV Karya Pondasi', workScope: 'Pondasi' }),
-    ).toMatchObject({ name: 'CV Karya Pondasi', workScope: 'Pondasi' });
+    expect(subcontractorCreateSchema.parse(subkonLengkap)).toMatchObject({
+      name: 'CV Karya Pondasi',
+      workScope: 'Pondasi',
+    });
 
     expect(() => subcontractorCreateSchema.parse({ name: 'CV A' })).toThrow();
     expect(() => subcontractorCreateSchema.parse({ workScope: 'Pondasi' })).toThrow();

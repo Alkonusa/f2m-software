@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Field, Input, Select } from '@/components/ui/field';
 import { useToast } from '@/components/ui/toast';
-import { apiRequest, errorMessage } from '@/lib/api';
+import { apiRequest, errorMessage, fieldErrorMessage } from '@/lib/api';
 import type { ProjectDetailDTO } from '@/lib/dto';
 import { monthName } from '@/lib/format';
 import { PROJECT_STATUS_LABELS } from '@/lib/roles';
@@ -54,6 +54,7 @@ export function ProjectIdentityForm({ project }: { project: ProjectDetailDTO }) 
   const { toast } = useToast();
   const [form, setForm] = useState<IdentityForm>(() => identityFromProject(project));
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<unknown>(null);
 
   const update = (key: keyof IdentityForm, value: string) => {
     setForm((current) => ({ ...current, [key]: value }));
@@ -69,6 +70,7 @@ export function ProjectIdentityForm({ project }: { project: ProjectDetailDTO }) 
     }
 
     setSaving(true);
+    setError(null);
 
     try {
       await apiRequest(`/api/projects/${project.id}`, {
@@ -76,10 +78,10 @@ export function ProjectIdentityForm({ project }: { project: ProjectDetailDTO }) 
         body: JSON.stringify({
           project: {
             name: form.name.trim(),
-            location: form.location.trim() === '' ? null : form.location.trim(),
-            ownerName: form.ownerName.trim() === '' ? null : form.ownerName.trim(),
+            location: form.location.trim(),
+            ownerName: form.ownerName.trim(),
             status: form.status,
-            startDate: form.startDate === '' ? null : form.startDate,
+            startDate: form.startDate,
             cashFlowStartYear: Number(form.startYear),
             cashFlowStartMonth: Number(form.startMonth),
             cashFlowEndYear: Number(form.endYear),
@@ -90,8 +92,9 @@ export function ProjectIdentityForm({ project }: { project: ProjectDetailDTO }) 
 
       toast('success', 'Master proyek berhasil disimpan.');
       router.refresh();
-    } catch (error) {
-      toast('danger', errorMessage(error));
+    } catch (caught) {
+      setError(caught);
+      toast('danger', errorMessage(caught));
     } finally {
       setSaving(false);
     }
@@ -109,7 +112,7 @@ export function ProjectIdentityForm({ project }: { project: ProjectDetailDTO }) 
       <CardBody>
         <form onSubmit={submitIdentity} className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Nama Proyek" required>
+            <Field label="Nama Proyek" required error={fieldErrorMessage(error, 'name')}>
               <Input
                 value={form.name}
                 onChange={(event) => update('name', event.target.value)}
@@ -128,23 +131,26 @@ export function ProjectIdentityForm({ project }: { project: ProjectDetailDTO }) 
                 ))}
               </Select>
             </Field>
-            <Field label="Lokasi">
+            <Field label="Lokasi" required error={fieldErrorMessage(error, 'location')}>
               <Input
                 value={form.location}
                 onChange={(event) => update('location', event.target.value)}
+                required
               />
             </Field>
-            <Field label="Nama Owner">
+            <Field label="Nama Owner" required error={fieldErrorMessage(error, 'ownerName')}>
               <Input
                 value={form.ownerName}
                 onChange={(event) => update('ownerName', event.target.value)}
+                required
               />
             </Field>
-            <Field label="Tanggal Mulai">
+            <Field label="Tanggal Mulai" required error={fieldErrorMessage(error, 'startDate')}>
               <Input
                 type="date"
                 value={form.startDate}
                 onChange={(event) => update('startDate', event.target.value)}
+                required
               />
             </Field>
             <div className="grid grid-cols-2 gap-2">

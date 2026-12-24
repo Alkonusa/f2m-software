@@ -75,6 +75,15 @@ describe('NewProjectDialog', () => {
     fireEvent.change(screen.getByLabelText(/Nama Proyek/i), {
       target: { value: 'Proyek Baru Uji' },
     });
+    fireEvent.change(screen.getByLabelText(/Lokasi/i), {
+      target: { value: ' Merauke ' },
+    });
+    fireEvent.change(screen.getByLabelText(/Nama Owner/i), {
+      target: { value: 'PT Owner Baru' },
+    });
+    fireEvent.change(screen.getByLabelText(/Tanggal Kontrak/i), {
+      target: { value: '2026-01-01' },
+    });
     fireEvent.change(screen.getByLabelText(/Nilai Kontrak/i), {
       target: { value: '500000000' },
     });
@@ -418,6 +427,9 @@ describe('MasterTab & ContractDialog', () => {
     });
     fireEvent.change(screen.getByLabelText(/Nilai Kontrak/i), {
       target: { value: '250000000' },
+    });
+    fireEvent.change(screen.getByLabelText(/Tanggal Kontrak/i), {
+      target: { value: '2026-01-01' },
     });
 
     const submit = screen.getByRole('button', { name: 'Simpan Kontrak' });

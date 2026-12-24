@@ -173,18 +173,20 @@ export function SupplierDialog({
         </Field>
 
         <div className="grid gap-3 sm:grid-cols-3">
-          <Field label="Kontak PIC" htmlFor="supplier-contact">
+          <Field label="Kontak PIC" htmlFor="supplier-contact" required error={fieldErrorMessage(error, 'contactPerson')}>
             <Input
               id="supplier-contact"
               value={form.contactPerson}
               onChange={(event) => update('contactPerson', event.target.value)}
+              required
             />
           </Field>
-          <Field label="Telepon" htmlFor="supplier-phone">
+          <Field label="Telepon" htmlFor="supplier-phone" required error={fieldErrorMessage(error, 'phone')}>
             <Input
               id="supplier-phone"
               value={form.phone}
               onChange={(event) => update('phone', event.target.value)}
+              required
             />
           </Field>
           <Field label="Email" htmlFor="supplier-email" error={fieldErrorMessage(error, 'email')}>
@@ -199,20 +201,22 @@ export function SupplierDialog({
         </div>
 
         <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
-          <Field label="Alamat" htmlFor="supplier-address">
+          <Field label="Alamat" htmlFor="supplier-address" required error={fieldErrorMessage(error, 'address')}>
             <Textarea
               id="supplier-address"
               value={form.address}
               onChange={(event) => update('address', event.target.value)}
               className="min-h-16"
+              required
             />
           </Field>
           <div className="space-y-3">
-            <Field label="Kota" htmlFor="supplier-city">
+            <Field label="Kota" htmlFor="supplier-city" required error={fieldErrorMessage(error, 'city')}>
               <Input
                 id="supplier-city"
                 value={form.city}
                 onChange={(event) => update('city', event.target.value)}
+                required
               />
             </Field>
             <Field label="NPWP" htmlFor="supplier-npwp">
@@ -226,31 +230,34 @@ export function SupplierDialog({
         </div>
 
         <div className="grid gap-3 sm:grid-cols-3">
-          <Field label="Nama Bank" htmlFor="supplier-bank">
+          <Field label="Nama Bank" htmlFor="supplier-bank" required error={fieldErrorMessage(error, 'bankName')}>
             <Input
               id="supplier-bank"
               value={form.bankName}
               onChange={(event) => update('bankName', event.target.value)}
+              required
             />
           </Field>
-          <Field label="No. Rekening" htmlFor="supplier-bank-number">
+          <Field label="No. Rekening" htmlFor="supplier-bank-number" required error={fieldErrorMessage(error, 'bankAccountNumber')}>
             <Input
               id="supplier-bank-number"
               value={form.bankAccountNumber}
               onChange={(event) => update('bankAccountNumber', event.target.value)}
+              required
             />
           </Field>
-          <Field label="Atas Nama" htmlFor="supplier-bank-name">
+          <Field label="Atas Nama" htmlFor="supplier-bank-name" required error={fieldErrorMessage(error, 'bankAccountName')}>
             <Input
               id="supplier-bank-name"
               value={form.bankAccountName}
               onChange={(event) => update('bankAccountName', event.target.value)}
+              required
             />
           </Field>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Termin Default (hari)" htmlFor="supplier-term" error={fieldErrorMessage(error, 'defaultPaymentTermDays')}>
+          <Field label="Termin Default (hari)" htmlFor="supplier-term" required error={fieldErrorMessage(error, 'defaultPaymentTermDays')}>
             <Input
               id="supplier-term"
               type="number"
@@ -258,6 +265,7 @@ export function SupplierDialog({
               max={365}
               value={form.defaultPaymentTermDays}
               onChange={(event) => update('defaultPaymentTermDays', event.target.value)}
+              required
             />
           </Field>
           {isEdit ? (

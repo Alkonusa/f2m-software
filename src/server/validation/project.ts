@@ -7,11 +7,11 @@ import {
   isNonEmptyObject,
   isoDateString,
   moneyString,
-  optionalText,
   percentageString,
   periodMonthSchema,
   periodYearSchema,
   PROJECT_STATUSES,
+  requiredText,
   SYSTEM_ROLES,
 } from './common';
 
@@ -24,7 +24,7 @@ const contractBaseSchema = z.object({
   retentionPercentage: percentageString('Persentase retensi').optional(),
   dpPaymentYear: periodYearSchema.nullish(),
   dpPaymentMonth: periodMonthSchema.nullish(),
-  signedDate: isoDateString.nullish(),
+  signedDate: isoDateString,
   sortOrder: z.number().int().min(0).max(10_000).optional(),
   billingMethod: z.enum(['PROGRES_BULANAN', 'TERMIN_MILESTONE']).optional(),
   billingTopDays: z
@@ -77,10 +77,10 @@ export type ContractUpsertInput = z.infer<typeof contractUpsertSchema>;
 const projectBaseSchema = z.object({
   code: z.string().trim().min(1, 'Kode proyek wajib diisi.').max(40),
   name: z.string().trim().min(2, 'Nama proyek minimal 2 karakter.').max(200),
-  location: optionalText(200, 'Lokasi').nullish(),
-  ownerName: optionalText(200, 'Nama owner').nullish(),
+  location: requiredText(200, 'Lokasi'),
+  ownerName: requiredText(200, 'Nama owner'),
   status: z.enum(PROJECT_STATUSES).optional(),
-  startDate: isoDateString.nullish(),
+  startDate: isoDateString,
   cashFlowStartYear: periodYearSchema,
   cashFlowStartMonth: periodMonthSchema,
   cashFlowEndYear: periodYearSchema,

@@ -107,10 +107,10 @@ export function NewProjectDialog({
         body: JSON.stringify({
           code: form.code.trim(),
           name: form.name.trim(),
-          location: form.location.trim() === '' ? null : form.location.trim(),
-          ownerName: form.ownerName.trim() === '' ? null : form.ownerName.trim(),
+          location: form.location.trim(),
+          ownerName: form.ownerName.trim(),
           status: form.status,
-          startDate: form.startDate === '' ? null : form.startDate,
+          startDate: form.startDate,
           cashFlowStartYear: Number(form.startYear),
           cashFlowStartMonth: Number(form.startMonth),
           cashFlowEndYear: Number(form.endYear),
@@ -124,7 +124,7 @@ export function NewProjectDialog({
               retentionPercentage: form.retentionPercentage.trim(),
               dpPaymentYear: form.dpPaymentYear === '' ? null : Number(form.dpPaymentYear),
               dpPaymentMonth: form.dpPaymentMonth === '' ? null : Number(form.dpPaymentMonth),
-              signedDate: form.signedDate === '' ? null : form.signedDate,
+              signedDate: form.signedDate,
               sortOrder: 0,
             },
           ],
@@ -195,25 +195,28 @@ export function NewProjectDialog({
                 required
               />
             </Field>
-            <Field label="Lokasi">
+            <Field label="Lokasi" required error={fieldErrorMessage(error, 'location')}>
               <Input
                 value={form.location}
                 onChange={(event) => update('location', event.target.value)}
                 placeholder="Merauke, Papua Selatan"
+                required
               />
             </Field>
-            <Field label="Nama Owner">
+            <Field label="Nama Owner" required error={fieldErrorMessage(error, 'ownerName')}>
               <Input
                 value={form.ownerName}
                 onChange={(event) => update('ownerName', event.target.value)}
                 placeholder="PT. Alkonusa Teknik Inti"
+                required
               />
             </Field>
-            <Field label="Tanggal Mulai">
+            <Field label="Tanggal Mulai" required error={fieldErrorMessage(error, 'startDate')}>
               <Input
                 type="date"
                 value={form.startDate}
                 onChange={(event) => update('startDate', event.target.value)}
+                required
               />
             </Field>
           </div>
@@ -303,11 +306,12 @@ export function NewProjectDialog({
                 inputMode="decimal"
               />
             </Field>
-            <Field label="Tanggal Kontrak">
+            <Field label="Tanggal Kontrak" required error={fieldErrorMessage(error, 'contracts.0.signedDate')}>
               <Input
                 type="date"
                 value={form.signedDate}
                 onChange={(event) => update('signedDate', event.target.value)}
+                required
               />
             </Field>
             <Field label="Pembayaran DP" hint="Opsional — bulan penerimaan DP awal.">
