@@ -17,7 +17,7 @@ export interface PurchasingPoFilters {
   projectId: string;
 }
 
-const STATUS_TONE: Record<PurchasingPoDTO['status'], 'neutral' | 'info' | 'success' | 'danger'> = {
+export const PURCHASING_STATUS_TONE: Record<PurchasingPoDTO['status'], 'neutral' | 'info' | 'success' | 'danger'> = {
   DRAFT: 'neutral',
   DIAJUKAN: 'info',
   DISETUJUI: 'success',
@@ -179,7 +179,7 @@ export function PurchasingPoList({
                       </Badge>
                     </td>
                     <td className="px-2.5 py-2">
-                      <Badge tone={STATUS_TONE[po.status]}>{PURCHASING_STATUS_LABELS[po.status]}</Badge>
+                      <Badge tone={PURCHASING_STATUS_TONE[po.status]}>{PURCHASING_STATUS_LABELS[po.status]}</Badge>
                     </td>
                     <td className="px-2.5 py-2 text-right tabular-nums">
                       {formatCurrency(po.totalAmount)}

@@ -1,0 +1,62 @@
+import type { PurchasingPoDTO, PurchasingPoLineDTO } from '@/lib/dto';
+
+export function makePo(overrides: Partial<PurchasingPoDTO> = {}): PurchasingPoDTO {
+  return {
+    id: 'po-1',
+    projectId: 'project-1',
+    projectCode: 'CTR',
+    projectName: 'Proyek CTR',
+    projectLocation: null,
+    poType: 'PROJECT',
+    poNumber: '0001/PO/CTR/ATI-SBY/12-26',
+    poDate: '2026-12-01',
+    supplierName: 'PT Sinar Elektrik',
+    brand: 'Schneider',
+    note: null,
+    subtotalAmount: '1000000',
+    disc1Type: 'PERCENTAGE',
+    disc1Value: '0',
+    disc2Type: 'PERCENTAGE',
+    disc2Value: '0',
+    disc3Type: 'PERCENTAGE',
+    disc3Value: '0',
+    discountAmount: '0',
+    taxMode: 'NON_TAX',
+    taxPercent: '11',
+    taxAmount: '0',
+    totalAmount: '1000000',
+    status: 'DIAJUKAN',
+    submittedAt: null,
+    approvedAt: null,
+    approvedById: null,
+    createdByName: null,
+    approvedByName: null,
+    rejectedReason: null,
+    linkedF2mItemId: null,
+    lineCount: 25,
+    lines: [],
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+export function makeLine(id: string, overrides: Partial<PurchasingPoLineDTO> = {}): PurchasingPoLineDTO {
+  return {
+    id,
+    materialRequestItemId: null,
+    budgetFpbItemId: null,
+    materialMasterId: null,
+    materialName: `Material ${id}`,
+    specification: null,
+    uom: 'pcs',
+    qty: '2',
+    unitPrice: '100000',
+    discountAmount: '0',
+    budgetUnitPrice: null,
+    budgetKind: null,
+    lineTotal: '200000',
+    budgetWarning: null,
+    ...overrides,
+  };
+}

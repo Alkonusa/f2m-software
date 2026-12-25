@@ -138,9 +138,10 @@ Endpoint: `POST /api/projects/[id]/procurement/[poId]/link-master`.
 
 ## API
 
-- `GET/POST /api/purchasing/po`
+- `GET/POST /api/purchasing/po` — tambah `?view=summary` untuk daftar ringan tanpa array `lines` (`lineCount` dari `_count`).
 - `GET/PATCH/DELETE /api/purchasing/po/[id]`
-- `POST /api/purchasing/po/[id]/action` (`submit`, `approve`, `reject`)
+- `GET /api/purchasing/po/[id]/lines?page=1&pageSize=10` — baris material terpaginasi, maksimal 10 baris per request, respons berisi `total`, `totalPages`, dan `hasMore`.
+- `POST /api/purchasing/po/[id]/action` (`submit`, `approve`, `reject`) — tambah `?view=summary` untuk respons aksi ringan tanpa `lines`.
 - `GET /api/purchasing/po/[id]/fpb-source`
 - `GET /api/purchasing/fpb-source?projectId=&poType=`
 - `GET /api/purchasing/po/options?projectId=`
@@ -154,6 +155,15 @@ Semua route memakai `toErrorResponse(error, { route, method, userId })`.
 - Komponen di `src/components/purchasing/po/`: `purchasing-po-workspace.tsx`,
   `purchasing-po-list.tsx`, `purchasing-po-editor.tsx`, `purchasing-po-fpb-modal.tsx`,
   `purchasing-po-draft.ts`.
+
+## Tampilan Direksi
+
+- `DIREKSI` membuka halaman yang sama, tetapi hanya melihat daftar PO ringan, tanpa editor dan tanpa tombol PO Baru.
+- Setiap baris memiliki tombol **Lihat**; PO berstatus `DIAJUKAN` juga memiliki tombol **Setujui** dan **Tolak** di baris daftar dan di footer modal.
+- Modal **Lihat** menampilkan header PO dan material yang dimuat per 10 baris melalui endpoint lines, dengan skeleton saat memuat awal dan saat scroll mendekati bawah (infinite scroll, berhenti saat `hasMore=false`).
+- Approve meminta konfirmasi; penolakan wajib menyertakan alasan. Setelah berhasil, daftar direfresh dan event `f2m:approvals-changed` dikirim.
+- Komponen Direksi: `direksi-po-workspace.tsx`, `direksi-po-list.tsx`, `direksi-po-detail-modal.tsx`, `po-reject-dialog.tsx`.
+- ADMIN dan PURCHASING tetap memakai workspace editor lama tanpa perubahan perilaku.
 - Dialog item PO F2M (`purchase-order-dialog.tsx`) mendapat pemilih PO Master pada mode buat
   maupun ubah. Mode buat: master dipilih, field dinomori/terkunci, dan tautan dibuat bersama
   item PO saat Simpan. Mode ubah: tombol **Tautkan** memanggil endpoint link-master; setelah

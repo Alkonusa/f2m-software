@@ -14,6 +14,7 @@ export const PURCHASING_TAX_MODES = ['NON_TAX', 'TAXABLE', 'INCLUDE_TAX'] as con
 
 export const MAX_PURCHASING_PO_LINES = 200;
 export const PURCHASING_PO_PAGE_SIZE = 10;
+export const PURCHASING_PO_LINES_PAGE_SIZE = 10;
 
 const qtyInput = z
   .union([z.string(), z.number()])
@@ -131,6 +132,13 @@ export const purchasingPoListQuerySchema = z.object({
 });
 
 export type PurchasingPoListQueryInput = z.infer<typeof purchasingPoListQuerySchema>;
+
+export const purchasingPoLinesQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(PURCHASING_PO_LINES_PAGE_SIZE).default(PURCHASING_PO_LINES_PAGE_SIZE),
+});
+
+export type PurchasingPoLinesQueryInput = z.infer<typeof purchasingPoLinesQuerySchema>;
 
 /** Tautan PO Master ke item PO F2M (1:1). */
 export const linkPurchaseOrderSchema = z.object({

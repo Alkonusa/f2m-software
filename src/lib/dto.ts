@@ -31,6 +31,7 @@ export type {
   FpbSourceItemDTO,
   PurchasingPoDTO,
   PurchasingPoLineDTO,
+  PurchasingPoLinesPageDTO,
   PurchasingPoPageDTO,
   PurchasingProjectOptionDTO,
 } from '@/server/services';

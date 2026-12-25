@@ -14,7 +14,8 @@ export async function POST(
     userId = user.id;
     const { id } = await params;
     const body: unknown = await request.json().catch(() => null);
-    const po = await actOnPurchasingPo(user.id, id, body);
+    const summaryOnly = new URL(request.url).searchParams.get('view') === 'summary';
+    const po = await actOnPurchasingPo(user.id, id, body, { summaryOnly });
 
     return Response.json({ po });
   } catch (error) {

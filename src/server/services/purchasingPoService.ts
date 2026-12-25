@@ -20,12 +20,14 @@ import {
   linkPurchaseOrderSchema,
   purchasingPoActionSchema,
   purchasingPoCreateSchema,
+  purchasingPoLinesQuerySchema,
   purchasingPoListQuerySchema,
   purchasingPoUpdateSchema,
   type PurchasingPoActionInput,
   type PurchasingPoCreateInput,
   type PurchasingPoLineInput,
   type PurchasingPoListQueryInput,
+  type PurchasingPoLinesQueryInput,
 } from '../validation';
 
 export const PURCHASING_PO_READ_ROLES = ['ADMIN', 'DIREKSI', 'PURCHASING'] as const;
@@ -94,6 +96,15 @@ export interface PurchasingPoPageDTO {
   totalPages: number;
 }
 
+export interface PurchasingPoLinesPageDTO {
+  lines: PurchasingPoLineDTO[];
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+  hasMore: boolean;
+}
+
 export interface FpbSourceItemDTO {
   sourceKey: string;
   sourceType: 'MATERIAL_REQUEST' | 'BUDGET_FPB';
@@ -144,6 +155,20 @@ const PO_INCLUDE = {
   f2mItem: { select: { id: true } },
 } satisfies Prisma.PurchaseOrderInclude;
 
+const PO_SUMMARY_INCLUDE = {
+  project: { select: { id: true, code: true, name: true, location: true } },
+  f2mItem: { select: { id: true } },
+  _count: { select: { lines: true } },
+} satisfies Prisma.PurchaseOrderInclude;
+
+type PoSummaryWithRelations = Prisma.PurchaseOrderGetPayload<{
+  include: {
+    project: { select: { id: true; code: true; name: true; location: true } };
+    f2mItem: { select: { id: true } };
+    _count: { select: { lines: true } };
+  };
+}>;
+
 function mapLine(line: PoWithRelations['lines'][number]): PurchasingPoLineDTO {
   const totals = calculatePurchasingLine({
     qty: line.qty.toString(),
@@ -171,7 +196,11 @@ function mapLine(line: PoWithRelations['lines'][number]): PurchasingPoLineDTO {
   };
 }
 
-function mapPo(record: PoWithRelations): PurchasingPoDTO {
+function mapPoRecord(
+  record: Omit<PoWithRelations, 'lines'>,
+  lineCount: number,
+  lines: PurchasingPoLineDTO[],
+): PurchasingPoDTO {
   return {
     id: record.id,
     projectId: record.projectId,
@@ -204,11 +233,19 @@ function mapPo(record: PoWithRelations): PurchasingPoDTO {
     approvedByName: null,
     rejectedReason: record.rejectedReason,
     linkedF2mItemId: record.f2mItem?.id ?? null,
-    lineCount: record.lines.length,
-    lines: record.lines.map(mapLine),
+    lineCount,
+    lines,
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
   };
+}
+
+function mapPo(record: PoWithRelations): PurchasingPoDTO {
+  return mapPoRecord(record, record.lines.length, record.lines.map(mapLine));
+}
+
+function mapPoSummary(record: PoSummaryWithRelations): PurchasingPoDTO {
+  return mapPoRecord(record, record._count.lines, []);
 }
 
 function buildPoNumber(sequence: number, projectCode: string, year: number, month: number): string {
@@ -393,6 +430,7 @@ function buildLineCreateData(line: PurchasingPoLineInput, sortOrder: number) {
 export async function listPurchasingPos(
   actorId: string,
   queryInput: unknown = {},
+  options: { summaryOnly?: boolean } = {},
 ): Promise<PurchasingPoPageDTO> {
   const query = purchasingPoListQuerySchema.parse(queryInput) as PurchasingPoListQueryInput;
   const actor = await authorizeGlobalAccess(actorId, PURCHASING_PO_READ_ROLES);
@@ -428,6 +466,25 @@ export async function listPurchasingPos(
   const total = await db.purchaseOrder.count({ where });
   const totalPages = Math.max(1, Math.ceil(total / query.pageSize));
   const page = Math.min(query.page, totalPages);
+
+  if (options.summaryOnly) {
+    const rows = await db.purchaseOrder.findMany({
+      where,
+      include: PO_SUMMARY_INCLUDE,
+      orderBy: [{ poDate: 'desc' }, { createdAt: 'desc' }],
+      skip: (page - 1) * query.pageSize,
+      take: query.pageSize,
+    });
+
+    return {
+      rows: rows.map(mapPoSummary),
+      total,
+      page,
+      pageSize: query.pageSize,
+      totalPages,
+    };
+  }
+
   const rows = await db.purchaseOrder.findMany({
     where,
     include: PO_INCLUDE,
@@ -442,6 +499,46 @@ export async function listPurchasingPos(
     page,
     pageSize: query.pageSize,
     totalPages,
+  };
+}
+
+export async function listPurchasingPoLines(
+  actorId: string,
+  poId: string,
+  queryInput: unknown = {},
+): Promise<PurchasingPoLinesPageDTO> {
+  const query = purchasingPoLinesQuerySchema.parse(queryInput) as PurchasingPoLinesQueryInput;
+  const actor = await authorizeGlobalAccess(actorId, PURCHASING_PO_READ_ROLES);
+  const scopedProjectIds = await accessibleProjectIds(db, actorId, actor.role);
+  const po = await db.purchaseOrder.findUnique({
+    where: { id: poId },
+    select: { id: true, projectId: true },
+  });
+
+  if (!po) {
+    throw new NotFoundError('Purchase Order tidak ditemukan.');
+  }
+  if (scopedProjectIds && !scopedProjectIds.includes(po.projectId)) {
+    throw new NotFoundError('Purchase Order tidak ditemukan.');
+  }
+
+  const total = await db.purchaseOrderLine.count({ where: { purchaseOrderId: poId } });
+  const totalPages = Math.max(1, Math.ceil(total / query.pageSize));
+  const page = Math.min(query.page, totalPages);
+  const lines = await db.purchaseOrderLine.findMany({
+    where: { purchaseOrderId: poId },
+    orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+    skip: (page - 1) * query.pageSize,
+    take: query.pageSize,
+  });
+
+  return {
+    lines: lines.map(mapLine),
+    page,
+    pageSize: query.pageSize,
+    total,
+    totalPages,
+    hasMore: page < totalPages,
   };
 }
 
@@ -720,6 +817,7 @@ export async function actOnPurchasingPo(
   actorId: string,
   poId: string,
   input: unknown,
+  options: { summaryOnly?: boolean } = {},
 ): Promise<PurchasingPoDTO> {
   const parsed = purchasingPoActionSchema.parse(input) as PurchasingPoActionInput;
 
@@ -771,6 +869,28 @@ export async function actOnPurchasingPo(
         approvedAt: null,
         approvedById: null,
       };
+    }
+
+    if (options.summaryOnly) {
+      const updated = await tx.purchaseOrder.update({
+        where: { id: poId },
+        data,
+        include: PO_SUMMARY_INCLUDE,
+      });
+
+      await logActivity(
+        {
+          userId: actorId,
+          action: 'UPDATE',
+          entityName: 'PurchaseOrder',
+          entityId: poId,
+          oldValue: { status: existing.status },
+          newValue: { status: updated.status, reason: parsed.reason ?? null },
+        },
+        tx,
+      );
+
+      return mapPoSummary(updated);
     }
 
     const updated = await tx.purchaseOrder.update({
