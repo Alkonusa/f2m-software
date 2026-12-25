@@ -8,6 +8,7 @@ export * from './finance';
 export * from './user';
 export * from './billing';
 export * from './masterData';
+export * from './masterDataImport';
 export * from './estimation';
 export * from './operational';
 export * from './purchasingPo';

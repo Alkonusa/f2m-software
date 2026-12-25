@@ -1,6 +1,6 @@
 'use client';
 
-import { Pencil, Plus, Power } from 'lucide-react';
+import { Pencil, Plus, Power, Upload } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
@@ -14,8 +14,26 @@ import { apiRequest, errorMessage } from '@/lib/api';
 import type { MasterPageDTO, SupplierDTO } from '@/lib/dto';
 import type { MasterFilters } from '@/lib/master';
 import { MasterPagination } from './master-pagination';
+import { MasterImportDialog } from './master-import-dialog';
 import { useMasterQuery } from './master-query';
 import { SupplierDialog } from './supplier-dialog';
+
+const IMPORT_COLUMNS = [
+  { header: 'nama', required: true },
+  { header: 'kategori', required: true, note: 'MATERIAL/JASA/ALAT/LAINNYA' },
+  { header: 'kontak_pic', required: true },
+  { header: 'telepon', required: true },
+  { header: 'email', required: false },
+  { header: 'alamat', required: true },
+  { header: 'kota', required: true },
+  { header: 'npwp', required: false },
+  { header: 'nama_bank', required: true },
+  { header: 'nomor_rekening', required: true },
+  { header: 'nama_pemilik_rekening', required: true },
+  { header: 'termin_pembayaran_hari', required: true, note: 'default 30' },
+  { header: 'aktif', required: false, note: 'TRUE/FALSE' },
+  { header: 'catatan', required: false },
+];
 
 const CATEGORY_LABELS: Record<SupplierDTO['category'], string> = {
   MATERIAL: 'Material',
@@ -45,6 +63,7 @@ export function SupplierTab({
   const { toast } = useToast();
   const query = useMasterQuery('supplier', filters);
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
   const [dialog, setDialog] = useState<{ open: boolean; record: SupplierDTO | null }>({
     open: false,
     record: null,
@@ -74,13 +93,24 @@ export function SupplierTab({
         title="Master Supplier"
         description="Data induk vendor material/jasa: kontak, rekening bank, dan termin pembayaran default."
         action={
-          <Button
-            size="sm"
-            onClick={() => setDialog({ open: true, record: null })}
-            leadingIcon={<Plus aria-hidden className="size-4" />}
-          >
-            Tambah Supplier
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setImportOpen(true)}
+              leadingIcon={<Upload aria-hidden className="size-4" />}
+            >
+              Impor CSV/Excel
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => setDialog({ open: true, record: null })}
+              leadingIcon={<Plus aria-hidden className="size-4" />}
+            >
+              Tambah Supplier
+            </Button>
+          </div>
         }
       />
       <CardBody className="space-y-3">
@@ -222,6 +252,20 @@ export function SupplierTab({
           </>
         )}
       </CardBody>
+
+      <MasterImportDialog
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        onImported={(message) => {
+          toast('success', message);
+          router.refresh();
+        }}
+        title="Impor Master Supplier"
+        description="Unggah file CSV atau Excel (.xlsx) berisi data supplier. Data yang valid akan langsung ditambahkan."
+        templateUrl="/api/master/suppliers/template"
+        importUrl="/api/master/suppliers/import"
+        columns={IMPORT_COLUMNS}
+      />
 
       {dialog.open ? (
         <SupplierDialog

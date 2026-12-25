@@ -1,6 +1,6 @@
 'use client';
 
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Trash2, Upload } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
@@ -14,8 +14,15 @@ import { apiRequest, errorMessage } from '@/lib/api';
 import type { MasterPageDTO, MaterialDTO } from '@/lib/dto';
 import type { MasterFilters } from '@/lib/master';
 import { MasterPagination } from './master-pagination';
+import { MasterImportDialog } from './master-import-dialog';
 import { useMasterQuery } from './master-query';
 import { MaterialDialog } from './material-dialog';
+
+const IMPORT_COLUMNS = [
+  { header: 'nama', required: true },
+  { header: 'kategori', required: true, note: 'UTAMA/BANTU' },
+  { header: 'satuan', required: true },
+];
 
 const CATEGORY_LABELS: Record<MaterialDTO['category'], string> = {
   UTAMA: 'Material Utama',
@@ -33,6 +40,7 @@ export function MaterialTab({
   const { toast } = useToast();
   const query = useMasterQuery('material', filters);
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
   const [dialog, setDialog] = useState<{ open: boolean; record: MaterialDTO | null }>({
     open: false,
     record: null,
@@ -63,13 +71,24 @@ export function MaterialTab({
         title="Master Material"
         description="Versi umum: kode, nama, kategori (utama/bantu), dan satuan. Harga tetap berada di item anggaran/PO."
         action={
-          <Button
-            size="sm"
-            onClick={() => setDialog({ open: true, record: null })}
-            leadingIcon={<Plus aria-hidden className="size-4" />}
-          >
-            Tambah Material
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setImportOpen(true)}
+              leadingIcon={<Upload aria-hidden className="size-4" />}
+            >
+              Impor CSV/Excel
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => setDialog({ open: true, record: null })}
+              leadingIcon={<Plus aria-hidden className="size-4" />}
+            >
+              Tambah Material
+            </Button>
+          </div>
         }
       />
       <CardBody className="space-y-3">
@@ -180,6 +199,20 @@ export function MaterialTab({
           </>
         )}
       </CardBody>
+
+      <MasterImportDialog
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        onImported={(message) => {
+          toast('success', message);
+          router.refresh();
+        }}
+        title="Impor Master Material"
+        description="Unggah file CSV atau Excel (.xlsx) berisi data material. Data yang valid akan langsung ditambahkan."
+        templateUrl="/api/master/materials/template"
+        importUrl="/api/master/materials/import"
+        columns={IMPORT_COLUMNS}
+      />
 
       {dialog.open ? (
         <MaterialDialog

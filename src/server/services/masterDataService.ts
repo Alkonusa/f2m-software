@@ -29,6 +29,14 @@ import {
   type SubcontractorCreateInput,
   type SubcontractorUpdateInput,
 } from '../validation';
+import {
+  normalizeCell,
+  normalizeEnumCell,
+  parseBooleanCell,
+  parseIntegerCell,
+  type MasterImportResult,
+  type MasterImportRowError,
+} from '../validation/masterDataImport';
 
 // ---------------------------------------------------------------------------
 // DTO (dipakai langsung oleh komponen klien melalui `src/lib/dto.ts`)
@@ -1060,4 +1068,420 @@ export async function updateSubcontractor(
 
     throw error;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Bulk import (CSV/XLSX) — Supplier / Material / Subkon
+// ---------------------------------------------------------------------------
+
+type RawImportRow = Record<string, string>;
+
+function rowNumber(row: RawImportRow, fallback: number): number {
+  const parsed = Number.parseInt(row.__row ?? '', 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+function zodRowErrors(row: number, issues: { path: PropertyKey[]; message: string }[]): MasterImportRowError[] {
+  return issues.map((issue) => ({
+    row,
+    column: issue.path.length > 0 ? issue.path.map(String).join('.') : undefined,
+    message: issue.message,
+  }));
+}
+
+function pushDuplicateNameError(
+  errors: MasterImportRowError[],
+  row: number,
+  column: string,
+  label: string,
+): void {
+  errors.push({ row, column, message: `${label} sudah ada di file impor.` });
+}
+
+export async function importSuppliers(
+  actorId: string,
+  rows: RawImportRow[],
+  fileName: string,
+): Promise<MasterImportResult> {
+  const actor = await authorizeGlobalAccess(actorId, MASTER_ACCESS_ROLES);
+  const errors: MasterImportRowError[] = [];
+  const candidates: Array<{ row: number; data: SupplierCreateInput }> = [];
+  const seenNames = new Set<string>();
+
+  rows.forEach((row, index) => {
+    const rowNo = rowNumber(row, index + 2);
+    const name = normalizeCell(row.nama ?? '');
+    const nameKey = name.toLowerCase();
+    const active = parseBooleanCell(row.aktif ?? '', true);
+    if (active.error) errors.push({ row: rowNo, column: 'aktif', message: active.error });
+    const term = parseIntegerCell(row.termin_pembayaran_hari ?? '', 30);
+    if (term.error) errors.push({ row: rowNo, column: 'termin_pembayaran_hari', message: term.error });
+
+    const candidate = {
+      name,
+      category: normalizeEnumCell(row.kategori ?? ''),
+      contactPerson: normalizeCell(row.kontak_pic ?? ''),
+      phone: normalizeCell(row.telepon ?? ''),
+      email: normalizeCell(row.email ?? ''),
+      address: normalizeCell(row.alamat ?? ''),
+      city: normalizeCell(row.kota ?? ''),
+      npwp: normalizeCell(row.npwp ?? ''),
+      bankName: normalizeCell(row.nama_bank ?? ''),
+      bankAccountNumber: normalizeCell(row.nomor_rekening ?? ''),
+      bankAccountName: normalizeCell(row.nama_pemilik_rekening ?? ''),
+      defaultPaymentTermDays: term.value,
+      isActive: active.value,
+      notes: normalizeCell(row.catatan ?? ''),
+    };
+
+    const parsed = supplierCreateSchema.safeParse(candidate);
+    if (!parsed.success) {
+      errors.push(...zodRowErrors(rowNo, parsed.error.issues));
+      return;
+    }
+
+    if (nameKey && seenNames.has(nameKey)) {
+      pushDuplicateNameError(errors, rowNo, 'nama', `Nama supplier "${parsed.data.name}"`);
+      return;
+    }
+    if (nameKey) seenNames.add(nameKey);
+
+    assertFieldPermissions(
+      actor.role,
+      'Supplier',
+      {
+        name: parsed.data.name,
+        category: parsed.data.category,
+        contactPerson: parsed.data.contactPerson ?? undefined,
+        phone: parsed.data.phone ?? undefined,
+        email: parsed.data.email ?? undefined,
+        address: parsed.data.address ?? undefined,
+        city: parsed.data.city ?? undefined,
+        npwp: parsed.data.npwp ?? undefined,
+        bankName: parsed.data.bankName ?? undefined,
+        bankAccountNumber: parsed.data.bankAccountNumber ?? undefined,
+        bankAccountName: parsed.data.bankAccountName ?? undefined,
+        defaultPaymentTermDays: parsed.data.defaultPaymentTermDays,
+        isActive: parsed.data.isActive,
+        notes: parsed.data.notes ?? undefined,
+      },
+      'CREATE',
+    );
+
+    candidates.push({ row: rowNo, data: parsed.data });
+  });
+
+  if (candidates.length === 0 && errors.length === 0) {
+    errors.push({ row: 1, message: 'Tidak ada baris data yang dapat diimpor.' });
+  }
+
+  // Cek duplikat terhadap DB (nama supplier unik).
+  if (candidates.length > 0) {
+    const names = candidates.map((item) => item.data.name);
+    const existing = await db.supplier.findMany({
+      where: { name: { in: names } },
+      select: { name: true },
+    });
+    const existingNames = new Set(existing.map((item) => item.name.toLowerCase()));
+    for (const item of candidates) {
+      if (existingNames.has(item.data.name.toLowerCase())) {
+        errors.push({ row: item.row, column: 'nama', message: `Nama supplier "${item.data.name}" sudah terdaftar.` });
+      }
+    }
+  }
+
+  if (errors.length > 0) {
+    return { entity: 'supplier', imported: 0, total: rows.length, errors: errors.sort((a, b) => a.row - b.row) };
+  }
+
+  const imported = await withTransaction(async (tx) => {
+    const codes = new Set(await supplierCodes(tx));
+    let count = 0;
+
+    for (const item of candidates) {
+      const code = nextCode('SUP', Array.from(codes));
+      codes.add(code);
+      const row = await tx.supplier.create({
+        data: {
+          code,
+          name: item.data.name,
+          category: item.data.category,
+          contactPerson: blankToNull(item.data.contactPerson),
+          phone: blankToNull(item.data.phone),
+          email: blankToNull(item.data.email),
+          address: blankToNull(item.data.address),
+          city: blankToNull(item.data.city),
+          npwp: blankToNull(item.data.npwp),
+          bankName: blankToNull(item.data.bankName),
+          bankAccountNumber: blankToNull(item.data.bankAccountNumber),
+          bankAccountName: blankToNull(item.data.bankAccountName),
+          defaultPaymentTermDays: item.data.defaultPaymentTermDays ?? 30,
+          isActive: item.data.isActive ?? true,
+          notes: blankToNull(item.data.notes),
+        },
+      });
+
+      await logActivity(
+        {
+          userId: actorId,
+          action: 'CREATE',
+          entityName: 'Supplier',
+          entityId: row.id,
+          newValue: { ...supplierAudit(row), _import: { fileName, row: item.row } },
+        },
+        tx,
+      );
+      count += 1;
+    }
+
+    return count;
+  });
+
+  return { entity: 'supplier', imported, total: rows.length, errors: [] };
+}
+
+export async function importMaterials(
+  actorId: string,
+  rows: RawImportRow[],
+  fileName: string,
+): Promise<MasterImportResult> {
+  const actor = await authorizeGlobalAccess(actorId, MASTER_ACCESS_ROLES);
+  const errors: MasterImportRowError[] = [];
+  const candidates: Array<{ row: number; data: MaterialCreateInput }> = [];
+  const seenKeys = new Set<string>();
+
+  rows.forEach((row, index) => {
+    const rowNo = rowNumber(row, index + 2);
+    const name = normalizeCell(row.nama ?? '');
+    const unit = normalizeCell(row.satuan ?? '');
+    const key = `${name.toLowerCase()}__${unit.toLowerCase()}`;
+
+    const candidate = {
+      name,
+      category: normalizeEnumCell(row.kategori ?? ''),
+      unit,
+    };
+
+    const parsed = materialCreateSchema.safeParse(candidate);
+    if (!parsed.success) {
+      errors.push(...zodRowErrors(rowNo, parsed.error.issues));
+      return;
+    }
+
+    if (seenKeys.has(key)) {
+      pushDuplicateNameError(errors, rowNo, 'nama', `Material "${parsed.data.name}" + satuan "${parsed.data.unit}"`);
+      return;
+    }
+    seenKeys.add(key);
+
+    assertFieldPermissions(
+      actor.role,
+      'MaterialMaster',
+      { name: parsed.data.name, category: parsed.data.category, unit: parsed.data.unit },
+      'CREATE',
+    );
+
+    candidates.push({ row: rowNo, data: parsed.data });
+  });
+
+  if (candidates.length === 0 && errors.length === 0) {
+    errors.push({ row: 1, message: 'Tidak ada baris data yang dapat diimpor.' });
+  }
+
+  // Cek duplikat terhadap DB (nama case-insensitive + satuan).
+  if (candidates.length > 0) {
+    const names = Array.from(new Set(candidates.map((item) => item.data.name)));
+    const existing = await db.materialMaster.findMany({
+      where: { name: { in: names, mode: 'insensitive' } },
+      select: { name: true, unit: true },
+    });
+    const existingKeys = new Set(existing.map((item) => `${item.name.toLowerCase()}__${item.unit.toLowerCase()}`));
+    for (const item of candidates) {
+      const key = `${item.data.name.toLowerCase()}__${item.data.unit.toLowerCase()}`;
+      if (existingKeys.has(key)) {
+        errors.push({
+          row: item.row,
+          column: 'nama',
+          message: `Material "${item.data.name}" dengan satuan "${item.data.unit}" sudah terdaftar.`,
+        });
+      }
+    }
+  }
+
+  if (errors.length > 0) {
+    return { entity: 'material', imported: 0, total: rows.length, errors: errors.sort((a, b) => a.row - b.row) };
+  }
+
+  const imported = await withTransaction(async (tx) => {
+    const codes = new Set(await materialCodes(tx));
+    let count = 0;
+
+    for (const item of candidates) {
+      const code = nextCode('MAT', Array.from(codes));
+      codes.add(code);
+      const row = await tx.materialMaster.create({
+        data: { code, name: item.data.name, category: item.data.category, unit: item.data.unit },
+      });
+
+      await logActivity(
+        {
+          userId: actorId,
+          action: 'CREATE',
+          entityName: 'MaterialMaster',
+          entityId: row.id,
+          newValue: { ...materialAudit(row), _import: { fileName, row: item.row } },
+        },
+        tx,
+      );
+      count += 1;
+    }
+
+    return count;
+  });
+
+  return { entity: 'material', imported, total: rows.length, errors: [] };
+}
+
+export async function importSubcontractors(
+  actorId: string,
+  rows: RawImportRow[],
+  fileName: string,
+): Promise<MasterImportResult> {
+  const actor = await authorizeGlobalAccess(actorId, MASTER_ACCESS_ROLES);
+  const errors: MasterImportRowError[] = [];
+  const candidates: Array<{ row: number; data: SubcontractorCreateInput }> = [];
+  const seenNames = new Set<string>();
+
+  rows.forEach((row, index) => {
+    const rowNo = rowNumber(row, index + 2);
+    const name = normalizeCell(row.nama ?? '');
+    const nameKey = name.toLowerCase();
+    const active = parseBooleanCell(row.aktif ?? '', true);
+    if (active.error) errors.push({ row: rowNo, column: 'aktif', message: active.error });
+    const term = parseIntegerCell(row.termin_pembayaran_hari ?? '', 30);
+    if (term.error) errors.push({ row: rowNo, column: 'termin_pembayaran_hari', message: term.error });
+
+    const candidate = {
+      name,
+      workScope: normalizeCell(row.lingkup_pekerjaan ?? ''),
+      contactPerson: normalizeCell(row.kontak_pic ?? ''),
+      phone: normalizeCell(row.telepon ?? ''),
+      email: normalizeCell(row.email ?? ''),
+      address: normalizeCell(row.alamat ?? ''),
+      city: normalizeCell(row.kota ?? ''),
+      npwp: normalizeCell(row.npwp ?? ''),
+      nib: normalizeCell(row.nib ?? ''),
+      bankName: normalizeCell(row.nama_bank ?? ''),
+      bankAccountNumber: normalizeCell(row.nomor_rekening ?? ''),
+      bankAccountName: normalizeCell(row.nama_pemilik_rekening ?? ''),
+      defaultPaymentTermDays: term.value,
+      isActive: active.value,
+      notes: normalizeCell(row.catatan ?? ''),
+    };
+
+    const parsed = subcontractorCreateSchema.safeParse(candidate);
+    if (!parsed.success) {
+      errors.push(...zodRowErrors(rowNo, parsed.error.issues));
+      return;
+    }
+
+    if (nameKey && seenNames.has(nameKey)) {
+      pushDuplicateNameError(errors, rowNo, 'nama', `Nama subkon "${parsed.data.name}"`);
+      return;
+    }
+    if (nameKey) seenNames.add(nameKey);
+
+    assertFieldPermissions(
+      actor.role,
+      'Subcontractor',
+      {
+        name: parsed.data.name,
+        workScope: parsed.data.workScope,
+        contactPerson: parsed.data.contactPerson ?? undefined,
+        phone: parsed.data.phone ?? undefined,
+        email: parsed.data.email ?? undefined,
+        address: parsed.data.address ?? undefined,
+        city: parsed.data.city ?? undefined,
+        npwp: parsed.data.npwp ?? undefined,
+        nib: parsed.data.nib ?? undefined,
+        bankName: parsed.data.bankName ?? undefined,
+        bankAccountNumber: parsed.data.bankAccountNumber ?? undefined,
+        bankAccountName: parsed.data.bankAccountName ?? undefined,
+        defaultPaymentTermDays: parsed.data.defaultPaymentTermDays,
+        isActive: parsed.data.isActive,
+        notes: parsed.data.notes ?? undefined,
+      },
+      'CREATE',
+    );
+
+    candidates.push({ row: rowNo, data: parsed.data });
+  });
+
+  if (candidates.length === 0 && errors.length === 0) {
+    errors.push({ row: 1, message: 'Tidak ada baris data yang dapat diimpor.' });
+  }
+
+  if (candidates.length > 0) {
+    const names = candidates.map((item) => item.data.name);
+    const existing = await db.subcontractor.findMany({
+      where: { name: { in: names } },
+      select: { name: true },
+    });
+    const existingNames = new Set(existing.map((item) => item.name.toLowerCase()));
+    for (const item of candidates) {
+      if (existingNames.has(item.data.name.toLowerCase())) {
+        errors.push({ row: item.row, column: 'nama', message: `Nama subkon "${item.data.name}" sudah terdaftar.` });
+      }
+    }
+  }
+
+  if (errors.length > 0) {
+    return { entity: 'subcontractor', imported: 0, total: rows.length, errors: errors.sort((a, b) => a.row - b.row) };
+  }
+
+  const imported = await withTransaction(async (tx) => {
+    const codes = new Set(await subcontractorCodes(tx));
+    let count = 0;
+
+    for (const item of candidates) {
+      const code = nextCode('SUB', Array.from(codes));
+      codes.add(code);
+      const row = await tx.subcontractor.create({
+        data: {
+          code,
+          name: item.data.name,
+          workScope: item.data.workScope,
+          contactPerson: blankToNull(item.data.contactPerson),
+          phone: blankToNull(item.data.phone),
+          email: blankToNull(item.data.email),
+          address: blankToNull(item.data.address),
+          city: blankToNull(item.data.city),
+          npwp: blankToNull(item.data.npwp),
+          nib: blankToNull(item.data.nib),
+          bankName: blankToNull(item.data.bankName),
+          bankAccountNumber: blankToNull(item.data.bankAccountNumber),
+          bankAccountName: blankToNull(item.data.bankAccountName),
+          defaultPaymentTermDays: item.data.defaultPaymentTermDays ?? 30,
+          isActive: item.data.isActive ?? true,
+          notes: blankToNull(item.data.notes),
+        },
+      });
+
+      await logActivity(
+        {
+          userId: actorId,
+          action: 'CREATE',
+          entityName: 'Subcontractor',
+          entityId: row.id,
+          newValue: { ...subcontractorAudit(row), _import: { fileName, row: item.row } },
+        },
+        tx,
+      );
+      count += 1;
+    }
+
+    return count;
+  });
+
+  return { entity: 'subcontractor', imported, total: rows.length, errors: [] };
 }
