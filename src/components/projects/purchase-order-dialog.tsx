@@ -11,7 +11,14 @@ import { useToast } from "@/components/ui/toast";
 import { apiRequest, errorMessage, fieldErrorMessage } from "@/lib/api";
 import type { ApprovedPurchaseOrderOptionDTO, ProcurementBudgetItemDTO } from "@/lib/dto";
 import { formatCurrency } from "@/lib/format";
-import { PoPaymentTermsEditor } from "./po-payment-terms-editor";
+import {
+  PoPaymentTermsFields,
+  defaultDraftTerms,
+  draftsToPayload,
+  toDraftTerm,
+  validateDraftTerms,
+  type DraftTerm,
+} from "./po-payment-terms-editor";
 import { SupplierPickerModal } from "./supplier-picker-modal";
 import { sanitizeDecimalInput } from "@/lib/decimal-input";
 
@@ -62,6 +69,9 @@ export function PurchaseOrderDialog({
   const [selectedMasterId, setSelectedMasterId] = useState("");
   const [linking, setLinking] = useState(false);
   const [masterError, setMasterError] = useState<unknown>(null);
+  const [termDrafts, setTermDrafts] = useState<DraftTerm[]>([]);
+  // Termin yang sudah diedit manual tidak ditimpa ulang saat DP berubah.
+  const [termsTouched, setTermsTouched] = useState(false);
   const supplierTriggerId = useId();
   const linkedToMaster = Boolean(purchaseOrder?.purchaseOrderId);
 
@@ -82,6 +92,12 @@ export function PurchaseOrderDialog({
       purchaseOrder ? String(Number(purchaseOrder.dpPercentage)) : "20",
     );
     setMosTargetDate(purchaseOrder?.mosTargetDate ?? "");
+    setTermsTouched(false);
+    setTermDrafts(
+      purchaseOrder
+        ? purchaseOrder.paymentTerms.map(toDraftTerm)
+        : defaultDraftTerms(20),
+    );
     setError(null);
     setLoading(false);
   }, [open, purchaseOrder]);
@@ -137,6 +153,16 @@ export function PurchaseOrderDialog({
     setIsForecast(true);
   };
 
+  const handleDpChange = (value: string) => {
+    setDpPercentage(value);
+    if (!purchaseOrder && !termsTouched) {
+      setTermDrafts(defaultDraftTerms(Number(sanitizeDecimalInput(value))));
+    }
+  };
+  const handleTermDraftsChange = (drafts: DraftTerm[]) => {
+    setTermsTouched(true);
+    setTermDrafts(drafts);
+  };
   const linkMaster = async () => {
     if (!purchaseOrder || !selectedMasterId || linking) return;
 
@@ -198,6 +224,13 @@ export function PurchaseOrderDialog({
         return;
       }
     }
+    if (canEditDetails) {
+      const termError = validateDraftTerms(termDrafts);
+      if (termError) {
+        fail(new Error(termError));
+        return;
+      }
+    }
 
     setLoading(true);
 
@@ -214,6 +247,9 @@ export function PurchaseOrderDialog({
       if (isCreate && selectedMasterId !== "") {
         payload.purchaseOrderId = selectedMasterId;
       }
+    }
+    if (canEditDetails) {
+      payload.terms = draftsToPayload(termDrafts);
     }
 
     if (canEditMos) {
@@ -243,8 +279,8 @@ export function PurchaseOrderDialog({
           : purchaseOrder
             ? "Item PO berhasil diperbarui."
             : masterLocked
-              ? "Item PO berhasil dibuat dari PO Master. Atur target MOS dan termin pembayaran."
-              : "Item PO berhasil ditambahkan. Lengkapi termin pembayaran pada dialog Ubah PO.",
+              ? "Item PO berhasil dibuat dari PO Master beserta termin pembayarannya."
+              : "Item PO berhasil ditambahkan beserta termin pembayarannya.",
       );
       onClose();
       router.refresh();
@@ -280,7 +316,7 @@ export function PurchaseOrderDialog({
       description={
         detailsOnly
           ? "Role PIC/PM Proyek hanya diizinkan mengubah tanggal target MOS."
-          : "Target MOS hanya penanda material. Tanggal bayar DP, pelunasan, CBD, atau termin lain diatur Purchasing pada bagian Termin Pembayaran setelah PO tersimpan."
+          : "Target MOS hanya penanda material. Tanggal bayar DP, pelunasan, CBD, atau termin lain diatur Purchasing pada bagian Termin Pembayaran di formulir ini."
       }
     >
       <form onSubmit={submit} className="space-y-4">
@@ -453,7 +489,7 @@ export function PurchaseOrderDialog({
             >
               <Input
                 value={dpPercentage}
-                onChange={(event) => setDpPercentage(event.target.value)}
+                onChange={(event) => handleDpChange(event.target.value)}
                 inputMode="decimal"
               />
             </Field>
@@ -477,11 +513,12 @@ export function PurchaseOrderDialog({
           />
         </Field>
 
-        {purchaseOrder && canEditDetails ? (
-          <PoPaymentTermsEditor
-            projectId={projectId}
-            purchaseOrder={purchaseOrder}
-            onSaved={onSaved}
+        {canEditDetails ? (
+          <PoPaymentTermsFields
+            drafts={termDrafts}
+            onDraftsChange={handleTermDraftsChange}
+            dpPercentage={Number(sanitizeDecimalInput(dpPercentage))}
+            disabled={loading}
           />
         ) : null}
 

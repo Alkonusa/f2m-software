@@ -1,5 +1,6 @@
 import { Prisma, SystemRole } from '@prisma/client';
 
+import { activeApprovalStep } from '@/core/engine/fpbBudget';
 import { roleLabel } from '@/lib/roles';
 import { db, type DbClient } from '../db';
 
@@ -24,10 +25,29 @@ export interface PendingApprovalCountsDTO {
   overbudget: number;
 }
 
+export interface PendingApprovalsDTO {
+  /** Seluruh approval yang menunggu keputusan pengguna ini. */
+  total: number;
+  /** FPB reguler (MaterialRequest) yang tahap aktifnya milik pengguna. */
+  fpb: number;
+  addendum: number;
+  overbudget: number;
+  /** PO Master berstatus DIAJUKAN (hanya Direksi). */
+  purchaseOrder: number;
+}
+
 const EMPTY_COUNTS: PendingApprovalCountsDTO = Object.freeze({
   total: 0,
   addendum: 0,
   overbudget: 0,
+});
+
+const EMPTY_PENDING_APPROVALS: PendingApprovalsDTO = Object.freeze({
+  total: 0,
+  fpb: 0,
+  addendum: 0,
+  overbudget: 0,
+  purchaseOrder: 0,
 });
 
 export function isBudgetFpbApprover(role: SystemRole): boolean {
@@ -143,9 +163,108 @@ export async function reactivateBudgetFpbApprovalNotifications(
 }
 
 /**
+ * Proyek yang approval-nya boleh dihitung untuk pengguna.
+ * `null` berarti global (Direksi); array kosong berarti tidak ada proyek.
+ */
+async function approverProjectIds(
+  client: DbClient,
+  userId: string,
+  role: SystemRole,
+): Promise<string[] | null> {
+  if (role === SystemRole.DIREKSI) return null;
+
+  const memberships = await client.projectMember.findMany({
+    where: { userId, projectRole: role },
+    select: { projectId: true },
+  });
+
+  return memberships.map((membership) => membership.projectId);
+}
+
+/**
+ * Hitung dokumen yang tahap aktifnya milik `role`.
+ * Semua tahap diambil terurut agar tahap aktif (pertama MENUNGGU/KLARIFIKASI)
+ * yang dipakai — tahap berikutnya yang masih MENUNGGU tidak dihitung.
+ */
+async function countActiveBudgetFpb(
+  client: DbClient,
+  role: SystemRole,
+  projectIds: string[] | null,
+): Promise<PendingApprovalCountsDTO> {
+  const rows = await client.budgetFpbApproval.findMany({
+    where: {
+      budgetFpb: {
+        status: 'DIAJUKAN',
+        ...(projectIds ? { projectId: { in: projectIds } } : {}),
+      },
+    },
+    orderBy: [{ budgetFpbId: 'asc' }, { step: 'asc' }],
+    select: {
+      budgetFpbId: true,
+      approverRole: true,
+      status: true,
+      budgetFpb: { select: { kind: true } },
+    },
+  });
+
+  const byDocument = new Map<string, typeof rows>();
+  for (const row of rows) {
+    const steps = byDocument.get(row.budgetFpbId) ?? [];
+    steps.push(row);
+    byDocument.set(row.budgetFpbId, steps);
+  }
+
+  let addendum = 0;
+  let overbudget = 0;
+
+  for (const steps of byDocument.values()) {
+    const active = activeApprovalStep(steps);
+    // Tahap KLARIFIKASI menunggu jawaban pengaju, bukan keputusan approver.
+    if (!active || active.status !== 'MENUNGGU' || active.approverRole !== role) continue;
+    if (steps[0]?.budgetFpb.kind === 'ADDENDUM') addendum += 1;
+    else overbudget += 1;
+  }
+
+  return { total: addendum + overbudget, addendum, overbudget };
+}
+
+async function countActiveMaterialRequests(
+  client: DbClient,
+  role: SystemRole,
+  projectIds: string[] | null,
+): Promise<number> {
+  const rows = await client.materialRequestApproval.findMany({
+    where: {
+      materialRequest: {
+        status: 'DIAJUKAN',
+        ...(projectIds ? { projectId: { in: projectIds } } : {}),
+      },
+    },
+    orderBy: [{ materialRequestId: 'asc' }, { step: 'asc' }],
+    select: { materialRequestId: true, approverRole: true, status: true },
+  });
+
+  const byDocument = new Map<string, typeof rows>();
+  for (const row of rows) {
+    const steps = byDocument.get(row.materialRequestId) ?? [];
+    steps.push(row);
+    byDocument.set(row.materialRequestId, steps);
+  }
+
+  let count = 0;
+  for (const steps of byDocument.values()) {
+    const active = activeApprovalStep(steps);
+    if (active?.status === 'MENUNGGU' && active.approverRole === role) count += 1;
+  }
+
+  return count;
+}
+
+/**
  * Jumlah approval FPB Addendum/Overbudget yang menunggu keputusan pengguna.
  * Non-Direksi hanya menghitung proyek tempat ia menjadi anggota dengan role
- * approver yang sama.
+ * approver yang sama. Hanya tahap aktif per dokumen yang dihitung, sehingga
+ * Direksi tidak mendapat badge sebelum QS/PIC Proyek memutuskan tahapnya.
  */
 export async function countPendingBudgetFpbApprovals(
   userId: string,
@@ -157,40 +276,43 @@ export async function countPendingBudgetFpbApprovals(
   }
 
   const client = options.client ?? db;
-  let projectIds: string[] | null = null;
+  const projectIds = await approverProjectIds(client, userId, role);
+  if (projectIds?.length === 0) return EMPTY_COUNTS;
 
-  if (role !== SystemRole.DIREKSI) {
-    const memberships = await client.projectMember.findMany({
-      where: { userId, projectRole: role },
-      select: { projectId: true },
-    });
+  return countActiveBudgetFpb(client, role, projectIds);
+}
 
-    projectIds = memberships.map((membership) => membership.projectId);
-
-    if (projectIds.length === 0) {
-      return EMPTY_COUNTS;
-    }
+/**
+ * Seluruh approval yang menunggu keputusan pengguna: FPB reguler, FPB
+ * Addendum/Overbudget, dan PO Master (khusus Direksi). Dipakai badge merah
+ * sidebar; badge hilang otomatis saat tahap aktif diputuskan.
+ */
+export async function countPendingApprovals(
+  userId: string,
+  role: SystemRole,
+  options: { client?: DbClient } = {},
+): Promise<PendingApprovalsDTO> {
+  if (!isBudgetFpbApprover(role)) {
+    return EMPTY_PENDING_APPROVALS;
   }
 
-  const rows = await client.budgetFpbApproval.findMany({
-    where: {
-      status: 'MENUNGGU',
-      approverRole: role,
-      budgetFpb: {
-        status: 'DIAJUKAN',
-        ...(projectIds ? { projectId: { in: projectIds } } : {}),
-      },
-    },
-    select: { budgetFpb: { select: { kind: true } } },
-  });
+  const client = options.client ?? db;
+  const projectIds = await approverProjectIds(client, userId, role);
+  if (projectIds?.length === 0) return EMPTY_PENDING_APPROVALS;
 
-  let addendum = 0;
-  let overbudget = 0;
+  const [budget, fpb, purchaseOrder] = await Promise.all([
+    countActiveBudgetFpb(client, role, projectIds),
+    countActiveMaterialRequests(client, role, projectIds),
+    role === SystemRole.DIREKSI
+      ? client.purchaseOrder.count({ where: { status: 'DIAJUKAN' } })
+      : Promise.resolve(0),
+  ]);
 
-  for (const row of rows) {
-    if (row.budgetFpb.kind === 'ADDENDUM') addendum += 1;
-    else overbudget += 1;
-  }
-
-  return { total: addendum + overbudget, addendum, overbudget };
+  return {
+    total: budget.total + fpb + purchaseOrder,
+    fpb,
+    addendum: budget.addendum,
+    overbudget: budget.overbudget,
+    purchaseOrder,
+  };
 }

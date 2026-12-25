@@ -8,6 +8,14 @@ Ditambahkan: 2026-12-17
 
 ## Ringkasan
 
+> **Diperbarui 2026-12-25:** Dialog Tambah PO dan Ubah PO kini sama: bagian
+> termin pembayaran tampil langsung di formulir yang sama dan tersimpan
+> atomik bersama PO lewat satu tombol "Simpan PO" (`terms` pada payload
+> `purchaseOrderUpsertSchema`, diproses dalam transaksi
+> `upsertPurchaseOrderItem`). Endpoint `PUT .../terms` tetap tersedia untuk
+> kompatibilitas, tetapi UI tidak lagi memakainya. Bila `terms` tidak
+> dikirim (mis. Split PO), server tetap membuat satu termin default 100%.
+
 Setiap `PurchaseOrderItem` kini dapat memiliki 1..20 termin pembayaran
 fleksibel (`PoPaymentTerm`) dengan label bebas, persentase **atau** nominal,
 tanggal rencana bayar, metode (`TRANSFER` / `GIRO` / `CASH`), serta siklus

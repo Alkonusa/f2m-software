@@ -112,6 +112,40 @@ describe('Sinkronisasi validation ↔ service', () => {
     ).toThrow();
   });
 
+  it('menerima termin pada PO baru dan saat mengubah PO, menolak id termin saat membuat baru', () => {
+    const created = purchaseOrderUpsertSchema.parse({
+      budgetItemId: 'budget-1',
+      poValue: '1500.00',
+      terms: [
+        { label: 'DP', sortOrder: 0, percentage: '20', plannedDate: null, paymentMethod: 'TRANSFER', notes: null },
+        { label: 'Pelunasan', sortOrder: 1, percentage: '80', plannedDate: '2026-04-01', paymentMethod: 'TRANSFER', notes: null },
+      ],
+    });
+    expect(created.terms).toHaveLength(2);
+
+    const updated = purchaseOrderUpsertSchema.parse({
+      id: 'po-1',
+      terms: [{ id: 'term-1', label: 'DP', sortOrder: 0, percentage: '100' }],
+    });
+    expect(updated.terms?.[0].id).toBe('term-1');
+
+    expect(() =>
+      purchaseOrderUpsertSchema.parse({
+        budgetItemId: 'budget-1',
+        poValue: '1500.00',
+        terms: [{ id: 'term-1', label: 'DP', percentage: '100' }],
+      }),
+    ).toThrow();
+
+    expect(() =>
+      purchaseOrderUpsertSchema.parse({
+        budgetItemId: 'budget-1',
+        poValue: '1500.00',
+        terms: [{ label: 'DP', percentage: '20', amount: '300.00' }],
+      }),
+    ).toThrow();
+  });
+
   it('menerima Split PO dengan dua PO bernilai penuh', () => {
     const parsed = splitPurchaseOrderSchema.parse({
       budgetItemId: 'budget-1',

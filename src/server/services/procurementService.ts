@@ -37,8 +37,18 @@ import {
   reconcileCashOut,
   resolvePoCashOutView,
   splitPurchaseOrder,
+  type PaymentTermCalcInput,
 } from "../../core/engine";
-import { mapPaymentTermDto, type PaymentTermDTO } from "./paymentTermService";
+import {
+  isPaymentTermLocked,
+  mapPaymentTermDto,
+  normalizeTermState,
+  type PaymentTermDTO,
+} from "./paymentTermService";
+import {
+  getClosedPeriodKeys,
+  LOCKED_PERIOD_MESSAGE,
+} from "./periodLock";
 
 export interface HeldSchedulesInfo {
   held: boolean;
@@ -482,9 +492,169 @@ async function upsertPurchaseOrderInTransaction(
     purchaseOrderItemId = created.id;
   }
 
-  // Setiap PO wajib memiliki minimal satu termin. PO baru otomatis mendapat
-  // satu termin 100% tanpa tanggal; Purchasing melengkapi tanggal bayarnya.
-  if (existingTerms.length === 0) {
+  // Termin fleksibel dari klien (create & update): disimpan atomik dalam
+  // transaksi yang sama dengan PO. Cabang ini meniru parity di
+  // replacePoPaymentTerms (PUT /terms): status/giro termin lama dipertahankan,
+  // termin LUNAS pada periode tertutup (Snapshot) terkunci, nominal CQ = 0.
+  if (input.terms !== undefined) {
+    const terms = input.terms;
+    const existingById = new Map(existingTerms.map((term) => [term.id, term]));
+
+    for (const term of terms) {
+      if (term.id !== undefined && !existingById.has(term.id)) {
+        throw new ValidationError(
+          "Terdapat ID termin yang bukan milik PO ini.",
+        );
+      }
+    }
+
+    const closedPeriodKeys = await getClosedPeriodKeys(project.id, tx);
+    const lockedExisting = existingTerms.filter((term) =>
+      isPaymentTermLocked(term, closedPeriodKeys),
+    );
+    const payloadIds = new Set(
+      terms.map((term) => term.id).filter((id): id is string => id !== undefined),
+    );
+
+    for (const locked of lockedExisting) {
+      if (!payloadIds.has(locked.id)) {
+        throw new ConflictError(LOCKED_PERIOD_MESSAGE, { termId: locked.id });
+      }
+    }
+
+    const usesPercentage =
+      terms.every((term) => term.percentage !== undefined && term.percentage !== null);
+
+    if (usesPercentage) {
+      const totalPercentage = terms.reduce(
+        (sum, term) => sum.plus(new Decimal(term.percentage as string)),
+        new Decimal(0),
+      );
+
+      if (totalPercentage.minus(100).abs().gt(new Decimal("0.0001"))) {
+        throw new ValidationError(
+          `Total persentase termin harus tepat 100% (saat ini ${totalPercentage.toFixed(4)}%).`,
+        );
+      }
+    }
+
+    const mergedInputs: PaymentTermCalcInput[] = terms.map((term, index) => {
+      const existingTerm = term.id ? existingById.get(term.id) : undefined;
+      const state = normalizeTermState({
+        ...term,
+        status: existingTerm?.status ?? "BELUM_BAYAR",
+        giroNumber: existingTerm?.giroNumber ?? null,
+        giroDueDate: formatDatabaseDate(existingTerm?.giroDueDate ?? null),
+        paidDate: formatDatabaseDate(existingTerm?.paidDate ?? null),
+      });
+
+      return {
+        id: term.id ?? null,
+        label: term.label,
+        percentage: term.percentage ?? null,
+        amount: term.amount ?? null,
+        plannedDate: term.plannedDate ?? null,
+        paymentMethod:
+          term.paymentMethod ?? existingTerm?.paymentMethod ?? "TRANSFER",
+        status: state.status,
+        giroNumber: state.giroNumber,
+        giroDueDate: state.giroDueDate,
+        paidDate: state.paidDate,
+        notes: term.notes ?? null,
+        sortOrder: term.sortOrder ?? existingTerm?.sortOrder ?? index,
+      };
+    });
+
+    let resolvedTerms: ReturnType<typeof buildReconciledPaymentTerms>;
+
+    try {
+      resolvedTerms = buildReconciledPaymentTerms(
+        nextPoValue.toString(),
+        mergedInputs,
+      );
+    } catch (error) {
+      if (error instanceof RangeError) {
+        throw new ValidationError(
+          `Termin pembayaran tidak valid: ${error.message}`,
+        );
+      }
+      throw error;
+    }
+
+    for (const locked of lockedExisting) {
+      const next = resolvedTerms.find((term) => term.id === locked.id);
+
+      if (!next) {
+        throw new ConflictError(LOCKED_PERIOD_MESSAGE, { termId: locked.id });
+      }
+
+      const sameAmount = next.amount.eq(new Decimal(locked.amount.toString()));
+      const samePaid =
+        (next.paidDate === null ? null : toDatabaseDate(next.paidDate))?.getTime() ===
+        locked.paidDate?.getTime();
+      const sameGiroDue =
+        (next.giroDueDate === null ? null : toDatabaseDate(next.giroDueDate))?.getTime() ===
+        locked.giroDueDate?.getTime();
+      const samePlanned =
+        (next.plannedDate === null ? null : toDatabaseDate(next.plannedDate))?.getTime() ===
+        locked.plannedDate?.getTime();
+
+      const unchanged =
+        sameAmount &&
+        samePaid &&
+        sameGiroDue &&
+        samePlanned &&
+        next.label === locked.label &&
+        next.sortOrder === locked.sortOrder &&
+        next.paymentMethod === locked.paymentMethod &&
+        next.status === locked.status &&
+        next.giroNumber === locked.giroNumber &&
+        next.notes === locked.notes;
+
+      if (!unchanged) {
+        throw new ConflictError(LOCKED_PERIOD_MESSAGE, { termId: locked.id, locked: true });
+      }
+    }
+
+    const keepIds = new Set(
+      resolvedTerms.map((term) => term.id).filter((id): id is string => id !== null),
+    );
+    const removeIds = existingTerms
+      .map((term) => term.id)
+      .filter((id) => !keepIds.has(id));
+
+    if (removeIds.length > 0) {
+      await tx.poPaymentTerm.deleteMany({ where: { id: { in: removeIds } } });
+    }
+
+    for (const term of resolvedTerms) {
+      const data = {
+        label: term.label,
+        sortOrder: term.sortOrder,
+        percentage: term.percentage === null ? null : term.percentage.toFixed(4),
+        amount: term.amount.toFixed(2),
+        plannedDate:
+          term.plannedDate === null ? null : toDatabaseDate(term.plannedDate),
+        paymentMethod: term.paymentMethod,
+        status: term.status,
+        giroNumber: term.giroNumber,
+        giroDueDate:
+          term.giroDueDate === null ? null : toDatabaseDate(term.giroDueDate),
+        paidDate: term.paidDate === null ? null : toDatabaseDate(term.paidDate),
+        notes: term.notes,
+      };
+
+      if (term.id) {
+        await tx.poPaymentTerm.update({ where: { id: term.id }, data });
+      } else {
+        await tx.poPaymentTerm.create({
+          data: { ...data, purchaseOrderItemId },
+        });
+      }
+    }
+  } else if (existingTerms.length === 0) {
+    // Setiap PO wajib memiliki minimal satu termin. PO baru otomatis mendapat
+    // satu termin 100% tanpa tanggal; Purchasing melengkapi tanggal bayarnya.
     await tx.poPaymentTerm.create({
       data: {
         purchaseOrderItemId,
@@ -633,6 +803,7 @@ export async function upsertPurchaseOrderItem(
       "brand",
       "poValue",
       "isForecast",
+      "terms",
     ]);
     assertFieldPermissions(
       access.effectiveRole,
@@ -652,9 +823,28 @@ export async function upsertPurchaseOrderItem(
     assertFieldPermissions(
       access.effectiveRole,
       "PurchaseOrderItem",
-      omitKeys(pickDefined(parsed), ["id", "budgetItemId"]),
+      omitKeys(pickDefined(parsed), ["id", "budgetItemId", "terms"]),
       parsed.id ? "UPDATE" : "CREATE",
     );
+  }
+
+  if (parsed.terms) {
+    for (const term of parsed.terms) {
+      assertFieldPermissions(
+        access.effectiveRole,
+        "PoPaymentTerm",
+        pickDefined({
+          label: term.label,
+          sortOrder: term.sortOrder,
+          percentage: term.percentage,
+          amount: term.amount,
+          plannedDate: term.plannedDate,
+          paymentMethod: term.paymentMethod,
+          notes: term.notes,
+        }),
+        term.id ? "UPDATE" : "CREATE",
+      );
+    }
   }
 
   const purchaseOrderItemId = await withTransaction(async (tx) =>

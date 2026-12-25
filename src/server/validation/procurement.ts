@@ -27,6 +27,41 @@ export const budgetItemUpdateSchema = budgetItemCreateSchema
 
 export type BudgetItemUpdateInput = z.infer<typeof budgetItemUpdateSchema>;
 
+export const PO_PAYMENT_METHOD_VALUES = ['TRANSFER', 'GIRO', 'CASH'] as const;
+
+/** Termin draft pada upsert PO (create & update atomik). Tanpa status/giro/paidDate. */
+export const purchaseOrderTermInputSchema = z
+  .object({
+    id: idString.optional(),
+    label: z
+      .string()
+      .trim()
+      .min(1, 'Label termin wajib diisi.')
+      .max(80, 'Label termin maksimal 80 karakter.'),
+    sortOrder: z.number().int('Urutan harus bilangan bulat.').min(0).max(1000).optional(),
+    percentage: percentageString('Persentase termin').nullish(),
+    amount: moneyString('Nominal termin').nullish(),
+    plannedDate: isoDateString.nullish(),
+    paymentMethod: z.enum(PO_PAYMENT_METHOD_VALUES).optional(),
+    notes: optionalText(300, 'Catatan').nullish(),
+  })
+  .refine(
+    (term) =>
+      (term.percentage !== undefined && term.percentage !== null) ||
+      (term.amount !== undefined && term.amount !== null),
+    'Setiap termin wajib memiliki persentase atau nominal.',
+  )
+  .refine(
+    (term) =>
+      !(
+        term.percentage !== undefined &&
+        term.percentage !== null &&
+        term.amount !== undefined &&
+        term.amount !== null
+      ),
+    'Pilih salah satu: persentase atau nominal termin, bukan keduanya.',
+  );
+
 const purchaseOrderBaseSchema = z.object({
   poNumber: optionalText(100, 'Nomor PO').nullish(),
   isForecast: z.boolean().optional(),
@@ -62,6 +97,12 @@ export const purchaseOrderUpsertSchema = purchaseOrderBaseSchema
     poValue: moneyString('Nilai PO').optional(),
     /** PO Master Purchasing yang dipilih saat membuat PO baru (Pendekatan A). */
     purchaseOrderId: idString.optional(),
+    /** Termin pembayaran (opsional). Bila dikirim, disimpan atomik bersama PO (create & update). */
+    terms: z
+      .array(purchaseOrderTermInputSchema)
+      .min(1, 'Minimal satu termin pembayaran wajib ada pada setiap PO.')
+      .max(20, 'Maksimal 20 termin pembayaran dalam satu PO.')
+      .optional(),
   })
   .refine(
     (value) => value.purchaseOrderId === undefined || value.id === undefined,
@@ -73,6 +114,12 @@ export const purchaseOrderUpsertSchema = purchaseOrderBaseSchema
       (value.budgetItemId !== undefined &&
         (value.purchaseOrderId !== undefined || value.poValue !== undefined)),
     'Item anggaran wajib diisi, dan Nilai PO wajib diisi bila tidak memilih PO Master.',
+  )
+  .refine(
+    (value) =>
+      value.id !== undefined ||
+      !value.terms?.some((term) => term.id !== undefined),
+    'ID termin hanya boleh dikirim saat mengubah PO.',
   );
 
 export type PurchaseOrderUpsertInput = z.infer<typeof purchaseOrderUpsertSchema>;
@@ -95,7 +142,6 @@ export const deleteBudgetItemSchema = z.object({
 // Termin Pembayaran PO Fleksibel (`PoPaymentTerm`)
 // ---------------------------------------------------------------------------
 
-export const PO_PAYMENT_METHOD_VALUES = ['TRANSFER', 'GIRO', 'CASH'] as const;
 export const PO_PAYMENT_TERM_STATUS_VALUES = ['BELUM_BAYAR', 'GIRO_BEREDAR', 'LUNAS'] as const;
 
 const paymentTermInputSchema = z

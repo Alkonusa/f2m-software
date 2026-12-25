@@ -149,7 +149,7 @@ export function isPaymentTermLocked(
   );
 }
 
-function normalizeTermState(term: {
+export function normalizeTermState(term: {
   paymentMethod?: PoPaymentMethod | null;
   status?: PoPaymentTermStatus | null;
   giroNumber?: string | null;

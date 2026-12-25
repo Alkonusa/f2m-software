@@ -120,6 +120,7 @@ export function MaterialRequestDetailDialog({
       setNoteMode(null);
       setNote('');
       toast('success', ACTION_SUCCESS_MESSAGE[action]);
+      window.dispatchEvent(new Event('f2m:approvals-changed'));
       onChanged(ACTION_SUCCESS_MESSAGE[action]);
     } catch (caught) {
       setError(caught);

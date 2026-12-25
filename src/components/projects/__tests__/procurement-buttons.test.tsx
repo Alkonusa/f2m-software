@@ -181,12 +181,16 @@ describe('PurchaseOrderDialog', () => {
           supplierName: 'Supplier A',
           poValue: '15000000',
           dpPercentage: '20.5',
+          terms: [
+            { label: 'DP', sortOrder: 0, percentage: '20.5', plannedDate: null, paymentMethod: 'TRANSFER', notes: null },
+            { label: 'Pelunasan', sortOrder: 1, percentage: '79.5', plannedDate: null, paymentMethod: 'TRANSFER', notes: null },
+          ],
           mosTargetDate: '2026-03-01',
         },
       }),
     });
     expect(onSaved).toHaveBeenCalledWith(
-      'Item PO berhasil ditambahkan. Lengkapi termin pembayaran pada dialog Ubah PO.',
+      'Item PO berhasil ditambahkan beserta termin pembayarannya.',
     );
     expect(routerMock.refresh).toHaveBeenCalled();
   });
@@ -285,6 +289,12 @@ describe('PurchaseOrderDialog', () => {
       isForecast: false,
       poValue: '10000000',
     });
+    // Mode Ubah PO sama seperti Tambah PO: termin ikut terkirim dalam payload yang sama.
+    expect(screen.getByText('Termin Pembayaran Fleksibel')).toBeInTheDocument();
+    expect(JSON.parse(options.body).terms).toMatchObject([
+      { id: 'term-dp', label: 'DP', percentage: '20.0000' },
+      { id: 'term-settlement', label: 'Pelunasan', percentage: '80.0000' },
+    ]);
   });
 
   it.each([

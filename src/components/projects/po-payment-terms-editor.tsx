@@ -1,24 +1,21 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 
-import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select } from '@/components/ui/field';
-import { apiRequest, errorMessage } from '@/lib/api';
-import type { PaymentTermDTO, PurchaseOrderDTO } from '@/lib/dto';
+import type { PaymentTermDTO } from '@/lib/dto';
 import {
   PO_PAYMENT_METHOD_LABELS,
   PO_PAYMENT_TERM_STATUS_LABELS,
 } from '@/lib/roles';
 
-type DraftBasis = 'PERCENT' | 'AMOUNT';
-type DraftMethod = 'TRANSFER' | 'GIRO' | 'CASH';
+export type DraftBasis = 'PERCENT' | 'AMOUNT';
+export type DraftMethod = 'TRANSFER' | 'GIRO' | 'CASH';
 
-interface DraftTerm {
+export interface DraftTerm {
   key: string;
   id?: string;
   label: string;
@@ -30,7 +27,18 @@ interface DraftTerm {
   status?: string;
 }
 
-function sanitizeDecimalInput(raw: string): string {
+export interface DraftTermPayload {
+  id?: string;
+  label: string;
+  sortOrder: number;
+  percentage?: string;
+  amount?: string;
+  plannedDate: string | null;
+  paymentMethod: DraftMethod;
+  notes: string | null;
+}
+
+export function sanitizeDecimalInput(raw: string): string {
   const trimmed = raw.trim().replace(/\s+/g, '');
   if (!trimmed) return '';
   if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(trimmed)) {
@@ -42,7 +50,7 @@ function sanitizeDecimalInput(raw: string): string {
   return trimmed.replace(/,/g, '');
 }
 
-function toDraft(term: PaymentTermDTO): DraftTerm {
+export function toDraftTerm(term: PaymentTermDTO): DraftTerm {
   const usePercent = term.percentage !== null;
 
   return {
@@ -67,7 +75,7 @@ function newKey(): string {
   return `new-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function newDraftTerm(overrides: Partial<DraftTerm> = {}): DraftTerm {
+export function newDraftTerm(overrides: Partial<DraftTerm> = {}): DraftTerm {
   return {
     key: newKey(),
     label: '',
@@ -80,64 +88,105 @@ function newDraftTerm(overrides: Partial<DraftTerm> = {}): DraftTerm {
   };
 }
 
-/**
- * Editor termin pembayaran fleksibel satu PO (khusus ADMIN/PURCHASING).
- *
- * Status pembayaran/giro (`BELUM_BAYAR`, `GIRO_BEREDAR`, `LUNAS`) tidak diubah
- * dari editor ini; status dikelola KEUANGAN/ADMIN lewat halaman Semua PO.
- */
-export function PoPaymentTermsEditor({
-  projectId,
-  purchaseOrder,
-  onSaved,
-}: {
-  projectId: string;
-  purchaseOrder: PurchaseOrderDTO;
-  onSaved?: (message: string) => void;
-}) {
-  const router = useRouter();
-  const [drafts, setDrafts] = useState<DraftTerm[]>(() =>
-    purchaseOrder.paymentTerms.map(toDraft),
-  );
-  const [saving, setSaving] = useState(false);
-  const [installmentCount, setInstallmentCount] = useState(2);
-  const [error, setError] = useState<string | null>(null);
+function normalizedDp(dpPercentage: number): number {
+  return Number.isFinite(dpPercentage) && dpPercentage > 0 && dpPercentage < 100
+    ? dpPercentage
+    : 0;
+}
 
-  const busy = saving;
+/** Termin awal: DP + sisa; tanggal bayar diisi manual oleh Purchasing. */
+export function defaultDraftTerms(dpPercentage: number): DraftTerm[] {
+  const dp = normalizedDp(dpPercentage);
+  const remainder = Math.round((100 - dp) * 100) / 100;
 
-  const dpPercentage = (() => {
-    const dp = Number(purchaseOrder.dpPercentage);
-    return Number.isFinite(dp) && dp > 0 && dp < 100 ? dp : 0;
-  })();
+  return dp > 0
+    ? [
+        newDraftTerm({ label: 'DP', basis: 'PERCENT', value: String(dp) }),
+        newDraftTerm({
+          label: 'Pelunasan',
+          basis: 'PERCENT',
+          value: String(remainder),
+        }),
+      ]
+    : [
+        newDraftTerm({
+          label: 'Pelunasan',
+          basis: 'PERCENT',
+          value: '100',
+        }),
+      ];
+}
 
-  /** Termin awal: DP + sisa; tanggal bayar diisi manual oleh Purchasing. */
-  const activateTerms = () => {
-    const remainder = Math.round((100 - dpPercentage) * 100) / 100;
+/** Validasi draft termin di klien; server menegakkan aturan yang sama. */
+export function validateDraftTerms(drafts: DraftTerm[]): string | null {
+  if (drafts.length === 0) {
+    return 'Minimal satu termin pembayaran wajib ada pada setiap PO.';
+  }
 
-    setError(null);
-    setDrafts(
-      dpPercentage > 0
-        ? [
-            newDraftTerm({
-              label: 'DP',
-              basis: 'PERCENT',
-              value: String(dpPercentage),
-            }),
-            newDraftTerm({
-              label: 'Pelunasan',
-              basis: 'PERCENT',
-              value: String(remainder),
-            }),
-          ]
-        : [
-            newDraftTerm({
-              label: 'Pelunasan',
-              basis: 'PERCENT',
-              value: '100',
-            }),
-          ],
+  for (let index = 0; index < drafts.length; index += 1) {
+    const draft = drafts[index];
+    const value = sanitizeDecimalInput(draft.value);
+
+    if (!draft.label.trim()) {
+      return `Label termin baris ${index + 1} wajib diisi.`;
+    }
+    if (!value || Number.isNaN(Number(value)) || Number(value) <= 0) {
+      return `Nilai termin "${draft.label.trim()}" harus berupa angka lebih besar dari 0.`;
+    }
+  }
+
+  if (drafts.every((draft) => draft.basis === 'PERCENT')) {
+    const total = drafts.reduce(
+      (sum, draft) => sum + Number(sanitizeDecimalInput(draft.value)),
+      0,
     );
-  };
+    if (Math.abs(total - 100) > 0.0001) {
+      return `Total persentase termin harus tepat 100% (saat ini ${total.toFixed(4)}%).`;
+    }
+  }
+
+  return null;
+}
+
+export function draftsToPayload(drafts: DraftTerm[]): DraftTermPayload[] {
+  return drafts.map((draft, index) => {
+    const value = sanitizeDecimalInput(draft.value);
+
+    return {
+      ...(draft.id ? { id: draft.id } : {}),
+      label: draft.label.trim(),
+      sortOrder: index,
+      ...(draft.basis === 'PERCENT'
+        ? { percentage: value }
+        : { amount: value }),
+      plannedDate: draft.plannedDate || null,
+      paymentMethod: draft.paymentMethod,
+      notes: draft.notes.trim() || null,
+    };
+  });
+}
+
+/**
+ * Field termin pembayaran fleksibel (presentational) untuk dialog PO.
+ * Dipakai bersama mode Tambah PO dan Ubah PO: draft dikelola pemanggil dan
+ * ikut tersimpan atomik bersama data PO lewat satu tombol "Simpan PO".
+ * Status pembayaran/giro tidak diubah dari sini (dikelola KEUANGAN/ADMIN
+ * lewat halaman Semua PO).
+ */
+export function PoPaymentTermsFields({
+  drafts,
+  onDraftsChange,
+  dpPercentage,
+  disabled = false,
+}: {
+  drafts: DraftTerm[];
+  onDraftsChange: (drafts: DraftTerm[]) => void;
+  dpPercentage: number;
+  disabled?: boolean;
+}) {
+  const [installmentCount, setInstallmentCount] = useState(2);
+  const busy = disabled;
+  const dp = normalizedDp(dpPercentage);
 
   /**
    * Bagi sisa (setelah DP) menjadi N termin merata. Persentase dibulatkan
@@ -146,17 +195,13 @@ export function PoPaymentTermsEditor({
    */
   const distributeRemainder = () => {
     const count = installmentCount;
-    const remainder = Math.round((100 - dpPercentage) * 100) / 100;
+    const remainder = Math.round((100 - dp) * 100) / 100;
     const base = Math.floor((remainder / count) * 100) / 100;
     const last = Math.round((remainder - base * (count - 1)) * 100) / 100;
 
     const dpRow =
-      dpPercentage > 0
-        ? newDraftTerm({
-            label: 'DP',
-            basis: 'PERCENT',
-            value: String(dpPercentage),
-          })
+      dp > 0
+        ? newDraftTerm({ label: 'DP', basis: 'PERCENT', value: String(dp) })
         : null;
 
     const rows = Array.from({ length: count }, (_, index) => {
@@ -169,85 +214,20 @@ export function PoPaymentTermsEditor({
       });
     });
 
-    setError(null);
-    setDrafts(dpRow ? [dpRow, ...rows] : rows);
+    onDraftsChange(dpRow ? [dpRow, ...rows] : rows);
   };
 
   const updateDraft = (key: string, patch: Partial<DraftTerm>) => {
-    setDrafts((current) =>
-      current.map((draft) => (draft.key === key ? { ...draft, ...patch } : draft)),
+    onDraftsChange(
+      drafts.map((draft) =>
+        draft.key === key ? { ...draft, ...patch } : draft,
+      ),
     );
   };
 
   const removeDraft = (key: string) => {
-    setDrafts((current) =>
-      current.length <= 1
-        ? current
-        : current.filter((draft) => draft.key !== key),
-    );
-  };
-
-  const saveTerms = async () => {
-    if (busy) {
-      return;
-    }
-
-    if (drafts.length === 0) {
-      setError('Minimal satu termin pembayaran wajib ada pada setiap PO.');
-      return;
-    }
-
-    for (let index = 0; index < drafts.length; index += 1) {
-      const draft = drafts[index];
-      const value = sanitizeDecimalInput(draft.value);
-
-      if (!draft.label.trim()) {
-        setError(`Label termin baris ${index + 1} wajib diisi.`);
-        return;
-      }
-
-      if (!value || Number.isNaN(Number(value)) || Number(value) <= 0) {
-        setError(`Nilai termin "${draft.label.trim()}" harus berupa angka lebih besar dari 0.`);
-        return;
-      }
-    }
-
-    const terms = drafts.map((draft, index) => {
-      const value = sanitizeDecimalInput(draft.value);
-
-      return {
-        ...(draft.id ? { id: draft.id } : {}),
-        label: draft.label.trim(),
-        sortOrder: index,
-        ...(draft.basis === 'PERCENT'
-          ? { percentage: value }
-          : { amount: value }),
-        plannedDate: draft.plannedDate || null,
-        paymentMethod: draft.paymentMethod,
-        notes: draft.notes.trim() || null,
-      };
-    });
-
-    setError(null);
-    setSaving(true);
-
-    try {
-      const result = await apiRequest<{ terms: PaymentTermDTO[] }>(
-        `/api/projects/${projectId}/procurement/${purchaseOrder.id}/terms`,
-        {
-          method: 'PUT',
-          body: JSON.stringify({ terms }),
-        },
-      );
-
-      setDrafts(result.terms.map(toDraft));
-      onSaved?.('Termin pembayaran fleksibel berhasil disimpan.');
-      router.refresh();
-    } catch (caught) {
-      setError(errorMessage(caught));
-    } finally {
-      setSaving(false);
-    }
+    if (drafts.length <= 1) return;
+    onDraftsChange(drafts.filter((draft) => draft.key !== key));
   };
 
   return (
@@ -266,12 +246,6 @@ export function PoPaymentTermsEditor({
         </Badge>
       </div>
 
-      {error ? (
-        <Alert tone="danger" title="Gagal menyimpan termin">
-          {error}
-        </Alert>
-      ) : null}
-
       {drafts.length === 0 ? (
         <div className="rounded-lg border border-dashed border-slate-300 bg-white p-3 text-center">
           <p className="text-xs text-slate-600">
@@ -283,7 +257,7 @@ export function PoPaymentTermsEditor({
             size="sm"
             variant="outline"
             className="mt-2"
-            onClick={activateTerms}
+            onClick={() => onDraftsChange(defaultDraftTerms(dp))}
             disabled={busy}
             leadingIcon={<Plus aria-hidden className="size-4" />}
           >
@@ -450,19 +424,11 @@ export function PoPaymentTermsEditor({
               type="button"
               size="sm"
               variant="outline"
-              onClick={() => setDrafts((current) => [...current, newDraftTerm()])}
+              onClick={() => onDraftsChange([...drafts, newDraftTerm()])}
               disabled={busy || drafts.length >= 20}
               leadingIcon={<Plus aria-hidden className="size-4" />}
             >
               Tambah Termin
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => void saveTerms()}
-              loading={saving}
-            >
-              Simpan Termin
             </Button>
           </div>
           <p className="text-xs text-slate-500">

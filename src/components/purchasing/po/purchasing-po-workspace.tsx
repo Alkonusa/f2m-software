@@ -245,6 +245,7 @@ export function PurchasingPoWorkspace({
       setDetail(response.po);
       setDraft(draftFromPurchasingPo(response.po));
       toast('success', successMessage ?? 'Aksi PO berhasil.');
+      window.dispatchEvent(new Event('f2m:approvals-changed'));
       await loadPage(appliedFilters, currentPage);
     } catch (error) {
       toast('danger', errorMessage(error));
