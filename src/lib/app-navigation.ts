@@ -6,6 +6,7 @@ import {
   MASTER_DATA_ROLES,
   OPERASIONAL_ROLES,
   PURCHASING_PO_ROLES,
+  REPORT_ROLES,
   type Role,
 } from './roles';
 
@@ -23,7 +24,15 @@ export interface NavItem {
 }
 
 export interface NavGroup {
-  id: 'f2m' | 'finance' | 'purchasing' | 'estimation' | 'operasional' | 'lapangan' | 'master';
+  id:
+    | 'f2m'
+    | 'finance'
+    | 'purchasing'
+    | 'estimation'
+    | 'operasional'
+    | 'lapangan'
+    | 'laporan'
+    | 'master';
   label: string;
   items: NavItem[];
 }
@@ -139,6 +148,18 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         label: 'Logistik Lapangan',
         description: 'TTM material masuk, saldo gudang proyek, dan FPMP material keluar.',
         roles: LOGISTICS_ROLES,
+      },
+    ],
+  },
+  {
+    id: 'laporan',
+    label: 'Laporan',
+    items: [
+      {
+        href: '/laporan',
+        label: 'Budget vs FPB',
+        description: 'Rekap perbandingan qty budget estimasi terhadap permintaan FPB per material.',
+        roles: REPORT_ROLES,
       },
     ],
   },

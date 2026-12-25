@@ -17,3 +17,4 @@ export * from './budgetFpbService';
 export * from './approvalInboxService';
 export * from './purchasingPoService';
 export * from './fieldLogisticsService';
+export * from './reportService';

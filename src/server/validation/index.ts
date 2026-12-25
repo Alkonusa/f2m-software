@@ -13,3 +13,4 @@ export * from './estimation';
 export * from './operational';
 export * from './purchasingPo';
 export * from './fieldLogistics';
+export * from './report';

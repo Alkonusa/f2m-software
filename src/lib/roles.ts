@@ -73,6 +73,21 @@ export const LOGISTICS_ROLES: Role[] = [
 
 export const LOGISTICS_WRITE_ROLES: Role[] = ['ADMIN'];
 
+/**
+ * Role yang boleh membuka modul Laporan (rekap perbandingan lintas proyek).
+ * Read-only; data dibatasi ProjectMember untuk role non-ADMIN/DIREKSI.
+ */
+export const REPORT_ROLES: Role[] = [
+  'ADMIN',
+  'DIREKSI',
+  'ESTIMATOR',
+  'QS',
+  'PIC_PROYEK',
+  'PM_PROYEK',
+  'PURCHASING',
+  'KEUANGAN',
+];
+
 /** Hanya ADMIN yang boleh membuat, mengubah, dan menghapus FPB. */
 export function canManageMaterialRequest(role: string): boolean {
   return role === 'ADMIN';

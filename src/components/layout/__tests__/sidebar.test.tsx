@@ -45,11 +45,17 @@ beforeEach(() => {
 });
 
 describe('Sidebar', () => {
-  it('ADMIN melihat grup F2M lengkap dan grup Finance', () => {
+  it('ADMIN melihat grup F2M lengkap dan grup Finance', async () => {
+    const user = userEvent.setup();
     render(<Sidebar user={makeUser('ADMIN')} />);
 
-    expect(screen.getByText('F2M')).toBeInTheDocument();
-    expect(screen.getByText('Finance')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'F2M' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Finance' })).toBeInTheDocument();
+
+    // Grup Finance default tertutup (route aktif ada di F2M).
+    expect(screen.queryByRole('link', { name: 'Semua PO' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Finance' }));
+
     expect(screen.getByRole('link', { name: 'Portfolio Eksekutif' })).toHaveAttribute('href', '/');
     expect(screen.getByRole('link', { name: 'Kelola Anggota' })).toHaveAttribute(
       'href',
@@ -64,19 +70,25 @@ describe('Sidebar', () => {
 
   it.each(['DIREKSI', 'KEUANGAN', 'PURCHASING'] as Role[])(
     'role %s dapat melihat menu Finance → Semua PO',
-    (role) => {
+    async (role) => {
+      const user = userEvent.setup();
       render(<Sidebar user={makeUser(role)} />);
 
-      expect(screen.getByText('Finance')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Finance' })).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Finance' }));
+
       expect(screen.getByRole('link', { name: 'Semua PO' })).toBeInTheDocument();
       expect(screen.queryByRole('link', { name: 'Kelola Anggota' })).not.toBeInTheDocument();
     },
   );
 
-  it('PIC Proyek hanya melihat Finance → Semua Tagihan', () => {
+  it('PIC Proyek hanya melihat Finance → Semua Tagihan', async () => {
+    const user = userEvent.setup();
     render(<Sidebar user={makeUser('PIC_PROYEK')} />);
 
-    expect(screen.getByText('Finance')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Finance' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Finance' }));
+
     expect(screen.getByRole('link', { name: 'Semua Tagihan' })).toHaveAttribute(
       'href',
       '/finance/tagihan',
@@ -96,7 +108,8 @@ describe('Sidebar', () => {
     expect(screen.getByRole('link', { name: 'Portfolio Eksekutif' })).toBeInTheDocument();
   });
 
-  it('menandai menu aktif sesuai pathname', () => {
+  it('menandai menu aktif sesuai pathname', async () => {
+    const user = userEvent.setup();
     pathnameState.value = '/finance/po';
     render(<Sidebar user={makeUser('KEUANGAN')} />);
 
@@ -104,6 +117,9 @@ describe('Sidebar', () => {
       'aria-current',
       'page',
     );
+
+    // Grup F2M default tertutup saat route aktif di Finance.
+    await user.click(screen.getByRole('button', { name: 'F2M' }));
     expect(screen.getByRole('link', { name: 'Portfolio Eksekutif' })).not.toHaveAttribute(
       'aria-current',
     );

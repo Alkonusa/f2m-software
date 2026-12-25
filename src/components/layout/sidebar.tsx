@@ -3,8 +3,10 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
+  BarChart3,
   Boxes,
   Calculator,
+  ChevronDown,
   ClipboardList,
   Database,
   LayoutDashboard,
@@ -18,7 +20,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { apiRequest } from '@/lib/api';
 import { cn } from '@/lib/cn';
@@ -27,6 +29,7 @@ import { OPERASIONAL_APPROVER_ROLES } from '@/lib/roles';
 import type { AuthUser } from '@/server/auth';
 
 const STORAGE_KEY = 'f2m.sidebar.collapsed';
+const STORAGE_GROUPS_KEY = 'f2m.sidebar.groups';
 
 const ICONS: Record<string, LucideIcon> = {
   '/': LayoutDashboard,
@@ -37,11 +40,33 @@ const ICONS: Record<string, LucideIcon> = {
   '/estimasi/budget': Calculator,
   '/operasional/fpb': ClipboardList,
   '/lapangan': Boxes,
+  '/laporan': BarChart3,
   '/master': Database,
 };
 
 function iconFor(item: NavItem): LucideIcon {
   return ICONS[item.href] ?? ReceiptText;
+}
+
+function isGroupActive(group: ReturnType<typeof visibleNavigationFor>[number], pathname: string): boolean {
+  return group.items.some((item) => isNavItemActive(item.href, pathname));
+}
+
+function defaultOpenGroups(
+  groups: ReturnType<typeof visibleNavigationFor>,
+  pathname: string,
+): Record<string, boolean> {
+  const out: Record<string, boolean> = {};
+
+  for (const group of groups) {
+    out[group.id] = isGroupActive(group, pathname);
+  }
+
+  if (!Object.values(out).some(Boolean) && groups[0]) {
+    out[groups[0].id] = true;
+  }
+
+  return out;
 }
 
 function NavList({
@@ -50,72 +75,122 @@ function NavList({
   collapsed,
   onNavigate,
   badges = {},
+  openGroups,
+  onToggleGroup,
 }: {
   groups: ReturnType<typeof visibleNavigationFor>;
   pathname: string;
   collapsed: boolean;
   onNavigate?: () => void;
   badges?: Record<string, number>;
+  openGroups: Record<string, boolean>;
+  onToggleGroup: (groupId: string) => void;
 }) {
   return (
-    <div className="space-y-4">
-      {groups.map((group) => (
-        <div key={group.id} data-testid={`nav-group-${group.id}`}>
-          {collapsed ? (
-            <div aria-hidden className="mx-2 mb-2 border-t border-slate-200" />
-          ) : (
-            <p className="px-2 pb-1 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              {group.label}
-            </p>
-          )}
-          <ul className="space-y-1">
-            {group.items.map((item) => {
-              const Icon = iconFor(item);
-              const active = isNavItemActive(item.href, pathname);
-              const badge = badges[item.href] ?? 0;
+    <div className="space-y-2">
+      {groups.map((group) => {
+        const activeGroup = isGroupActive(group, pathname);
+        const open = collapsed ? true : (openGroups[group.id] ?? activeGroup);
+        const listId = `nav-group-${group.id}-items`;
+        const totalBadge = group.items.reduce((sum, item) => sum + (badges[item.href] ?? 0), 0);
 
-              return (
-                <li key={item.href}>
-                  <Link
-                    href={item.href}
-                    aria-current={active ? 'page' : undefined}
-                    aria-label={
-                      collapsed
-                        ? `${item.label}${badge > 0 ? `, ${badge} approval menunggu` : ''}`
-                        : undefined
-                    }
-                    title={collapsed ? item.label : item.description}
-                    onClick={onNavigate}
-                    className={cn(
-                      'relative flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500',
-                      collapsed && 'justify-center px-0',
-                      active
-                        ? 'bg-indigo-600 text-white shadow-sm'
-                        : 'text-slate-700 hover:bg-indigo-50 hover:text-indigo-800',
-                    )}
+        return (
+          <div key={group.id} data-testid={`nav-group-${group.id}`}>
+            {collapsed ? (
+              <div aria-hidden className="mx-2 mb-2 border-t border-slate-200" />
+            ) : (
+              <button
+                type="button"
+                aria-expanded={open}
+                aria-controls={listId}
+                onClick={() => onToggleGroup(group.id)}
+                className={cn(
+                  'flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[11px] font-bold uppercase tracking-wider transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500',
+                  activeGroup
+                    ? 'bg-indigo-50/80 text-indigo-700'
+                    : 'text-slate-500 hover:bg-slate-50 hover:text-slate-700',
+                )}
+              >
+                <ChevronDown
+                  aria-hidden
+                  style={{ transform: open ? undefined : 'rotate(-90deg)' }}
+                  className="size-3.5 shrink-0 transition-transform duration-200"
+                />
+                <span className="truncate">{group.label}</span>
+                {totalBadge > 0 && !open ? (
+                  <span
+                    aria-hidden
+                    className="ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-4 text-white normal-case tracking-normal"
                   >
-                    <Icon aria-hidden className="size-4 shrink-0" />
-                    {collapsed ? null : <span className="truncate">{item.label}</span>}
-                    {badge > 0 ? (
-                      <span
-                        aria-hidden
-                        className={cn(
-                          'inline-flex items-center justify-center rounded-full bg-rose-600 font-bold text-white',
-                          collapsed
-                            ? 'absolute top-1 right-1 size-2 ring-2 ring-white'
-                            : 'ml-auto min-w-5 px-1 text-[10px] leading-4',
-                        )}
-                      >
-                        {collapsed ? null : badge > 99 ? '99+' : badge}
-                      </span>
-                    ) : null}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ))}
+                    {totalBadge > 99 ? '99+' : totalBadge}
+                  </span>
+                ) : null}
+              </button>
+            )}
+
+            <div
+              id={listId}
+              aria-hidden={!collapsed && !open ? true : undefined}
+              // shortcut: inline style, bukan arbitrary Tailwind (grid-rows-[0fr] tidak ter-generate dari cache Turbopack basi); upgrade jika cache CSS sudah dibersihkan permanen.
+              style={{
+                gridTemplateRows: open ? '1fr' : '0fr',
+                transition: 'grid-template-rows 200ms ease-out',
+              }}
+              className="grid"
+            >
+              <div className="min-h-0 overflow-hidden">
+                <ul className={cn('space-y-1 pb-1', collapsed ? 'pt-1' : 'pt-1.5')}>
+                  {group.items.map((item) => {
+                    const Icon = iconFor(item);
+                    const active = isNavItemActive(item.href, pathname);
+                    const badge = badges[item.href] ?? 0;
+
+                    return (
+                      <li key={item.href}>
+                        <Link
+                          href={item.href}
+                          aria-current={active ? 'page' : undefined}
+                          aria-label={
+                            collapsed
+                              ? `${item.label}${badge > 0 ? `, ${badge} approval menunggu` : ''}`
+                              : undefined
+                          }
+                          title={collapsed ? item.label : item.description}
+                          onClick={onNavigate}
+                          tabIndex={!collapsed && !open ? -1 : undefined}
+                          className={cn(
+                            'relative flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500',
+                            collapsed && 'justify-center px-0',
+                            active
+                              ? 'bg-indigo-600 text-white shadow-sm'
+                              : 'text-slate-700 hover:bg-indigo-50 hover:text-indigo-800',
+                          )}
+                        >
+                          <Icon aria-hidden className="size-4 shrink-0" />
+                          {collapsed ? null : <span className="truncate">{item.label}</span>}
+                          {badge > 0 ? (
+                            <span
+                              aria-hidden
+                              className={cn(
+                                'inline-flex items-center justify-center rounded-full bg-rose-600 font-bold text-white',
+                                collapsed
+                                  ? 'absolute top-1 right-1 size-2 ring-2 ring-white'
+                                  : 'ml-auto min-w-5 px-1 text-[10px] leading-4',
+                              )}
+                            >
+                              {collapsed ? null : badge > 99 ? '99+' : badge}
+                            </span>
+                          ) : null}
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -135,11 +210,34 @@ export function Sidebar({ user }: { user: AuthUser }) {
   const [pending, setPending] = useState({ fpb: 0, purchaseOrder: 0, estimationBudget: 0 });
   const triggerRef = useRef<HTMLButtonElement>(null);
 
-  const groups = visibleNavigationFor(user.role);
+  const groups = useMemo(() => visibleNavigationFor(user.role), [user.role]);
   const badges: Record<string, number> = {};
   if (pending.fpb > 0) badges['/operasional/fpb'] = pending.fpb;
   if (pending.purchaseOrder > 0) badges['/purchasing/po'] = pending.purchaseOrder;
   if (pending.estimationBudget > 0) badges['/estimasi/budget'] = pending.estimationBudget;
+
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() =>
+    defaultOpenGroups(groups, pathname),
+  );
+
+  const toggleGroup = (groupId: string) => {
+    setOpenGroups((current) => {
+      const activeGroupId = groups.find((group) => isGroupActive(group, pathname))?.id;
+      const next = {
+        ...defaultOpenGroups(groups, pathname),
+        ...current,
+        [groupId]: !(current[groupId] ?? (groupId === activeGroupId)),
+      };
+
+      try {
+        window.localStorage.setItem(STORAGE_GROUPS_KEY, JSON.stringify(next));
+      } catch {
+        // Abaikan kegagalan penyimpanan preferensi.
+      }
+
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (!OPERASIONAL_APPROVER_ROLES.includes(user.role)) {
@@ -188,11 +286,42 @@ export function Sidebar({ user }: { user: AuthUser }) {
     } catch {
       // localStorage tidak tersedia (mode privat ketat) → tetap expanded.
     }
+
+    try {
+      const raw = window.localStorage.getItem(STORAGE_GROUPS_KEY);
+      const stored = raw ? (JSON.parse(raw) as unknown) : null;
+      setOpenGroups(() => {
+        const next = defaultOpenGroups(groups, pathname);
+        if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
+          for (const [key, value] of Object.entries(stored as Record<string, unknown>)) {
+            if (typeof value === 'boolean') {
+              next[key] = value;
+            }
+          }
+        }
+
+        // Deep-link: grup aktif selalu terbuka saat load awal.
+        const activeGroup = groups.find((group) => isGroupActive(group, pathname));
+        if (activeGroup) {
+          next[activeGroup.id] = true;
+        }
+
+        return next;
+      });
+    } catch {
+      // localStorage tidak tersedia / data rusak → pakai default.
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only: baca preferensi localStorage sekali.
   }, []);
 
   useEffect(() => {
     setMobileOpen(false);
-  }, [pathname]);
+    setOpenGroups((current) => {
+      const activeGroup = groups.find((group) => isGroupActive(group, pathname));
+      if (!activeGroup || current[activeGroup.id]) return current;
+      return { ...current, [activeGroup.id]: true };
+    });
+  }, [pathname, groups]);
 
   useEffect(() => {
     if (!mobileOpen) {
@@ -277,6 +406,8 @@ export function Sidebar({ user }: { user: AuthUser }) {
                 collapsed={false}
                 onNavigate={closeMobile}
                 badges={badges}
+                openGroups={openGroups}
+                onToggleGroup={toggleGroup}
               />
             </nav>
           </div>
@@ -322,6 +453,8 @@ export function Sidebar({ user }: { user: AuthUser }) {
             pathname={pathname}
             collapsed={collapsed}
             badges={badges}
+            openGroups={openGroups}
+            onToggleGroup={toggleGroup}
           />
         </nav>
       </aside>
