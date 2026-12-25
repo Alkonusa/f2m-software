@@ -36,12 +36,21 @@ describe('Validasi estimasi budget', () => {
     expect(parsed.deskripsiTarikan).toBe('');
   });
 
-  it('mengubah angka dan input kosong menjadi string desimal', () => {
+  it('mengubah angka menjadi string desimal', () => {
     expect(estimationItemInputSchema.parse({ ...validItem, qty: 12.5 }).qty).toBe('12.5');
-    expect(estimationItemInputSchema.parse({ ...validItem, qty: '' }).qty).toBe('0');
-    expect(estimationItemInputSchema.parse({ ...validItem, hargaSatuan: '' }).hargaSatuan).toBe(
-      '0',
+    expect(estimationItemInputSchema.parse({ ...validItem, qty: '1' }).qty).toBe('1');
+    expect(estimationItemInputSchema.parse({ ...validItem, hargaSatuan: '1.00' }).hargaSatuan).toBe(
+      '1.00',
     );
+  });
+
+  it('menolak QTY/harga satuan kosong atau di bawah 1', () => {
+    expect(() => estimationItemInputSchema.parse({ ...validItem, qty: '' })).toThrow();
+    expect(() => estimationItemInputSchema.parse({ ...validItem, qty: '0' })).toThrow();
+    expect(() => estimationItemInputSchema.parse({ ...validItem, qty: '0.5' })).toThrow();
+    expect(() => estimationItemInputSchema.parse({ ...validItem, hargaSatuan: '' })).toThrow();
+    expect(() => estimationItemInputSchema.parse({ ...validItem, hargaSatuan: '0' })).toThrow();
+    expect(() => estimationItemInputSchema.parse({ ...validItem, hargaSatuan: '0.00' })).toThrow();
   });
 
   it('menolak nominal negatif, bukan angka, dan desimal berlebih', () => {

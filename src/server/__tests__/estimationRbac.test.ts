@@ -3,12 +3,15 @@ import { describe, expect, it } from 'vitest';
 import { canPerformAction, canWriteField } from '../rbac';
 
 describe('RBAC Estimator & QS', () => {
-  it('ESTIMATOR tidak boleh mengisi Estimasi Budget (hanya ADMIN)', () => {
-    expect(canPerformAction('ESTIMATOR', 'EstimationBudgetHeader', 'CREATE')).toBe(false);
-    expect(canPerformAction('ESTIMATOR', 'EstimationBudgetHeader', 'DELETE')).toBe(false);
-    expect(canPerformAction('ESTIMATOR', 'EstimationBudgetItem', 'UPDATE')).toBe(false);
-    expect(canWriteField('ESTIMATOR', 'EstimationBudgetItem', 'qty')).toBe(false);
-    expect(canWriteField('ESTIMATOR', 'EstimationBudgetItem', 'hargaSatuan')).toBe(false);
+  it('ESTIMATOR boleh mengisi Estimasi Budget', () => {
+    expect(canPerformAction('ESTIMATOR', 'EstimationBudgetHeader', 'CREATE')).toBe(true);
+    expect(canPerformAction('ESTIMATOR', 'EstimationBudgetHeader', 'DELETE')).toBe(true);
+    expect(canPerformAction('ESTIMATOR', 'EstimationBudgetItem', 'CREATE')).toBe(true);
+    expect(canPerformAction('ESTIMATOR', 'EstimationBudgetItem', 'UPDATE')).toBe(true);
+    expect(canPerformAction('ESTIMATOR', 'EstimationBudgetItem', 'DELETE')).toBe(true);
+    expect(canWriteField('ESTIMATOR', 'EstimationBudgetItem', 'qty')).toBe(true);
+    expect(canWriteField('ESTIMATOR', 'EstimationBudgetItem', 'hargaSatuan')).toBe(true);
+    expect(canWriteField('ESTIMATOR', 'EstimationBudgetHeader', 'namaPekerjaan')).toBe(true);
     expect(canPerformAction('ADMIN', 'EstimationBudgetHeader', 'CREATE')).toBe(true);
     expect(canPerformAction('DIREKSI', 'EstimationBudgetApproval', 'UPDATE')).toBe(true);
   });

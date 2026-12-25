@@ -74,6 +74,7 @@ Kode dibuat server; **tidak ada fitur edit header**. Header hanya bisa ditambah 
 - Tombol **Tambah Item** membuka modal dengan pencarian + **maksimal 15 material** dan checkbox.
 - Material terpilih otomatis menjadi baris CONTENT: nama material & UOM dari master;
   QTY, deskripsi tarikan, spesifikasi, dan harga satuan menjadi input estimator.
+  QTY dan harga satuan wajib terisi angka minimal 1 (tidak boleh kosong/0); divalidasi di UI sebelum simpan dan di skema server (`422`).
 - Tidak ada input nama material manual di modul ini. Material baru dibuat di
   Master Data → Material.
 
@@ -154,8 +155,8 @@ dalam transaksi yang sama, sehingga tampil di halaman Activity Log (superadmin).
 ## 14. Approval Direksi Budget Estimasi (Ditambahkan 2026-12-25)
 
 - Status approval per proyek (`EstimationBudgetApproval`, 1:1 dengan proyek): `DRAFT` → `DIAJUKAN` → `DISETUJUI`/`DITOLAK`. Proyek lama tanpa record dianggap `DRAFT`.
-- `POST /api/estimation/budget/[projectId]/action`: `submit` (hanya ADMIN, status DRAFT/DITOLAK, budget minimal 1 item), `approve`/`reject` (hanya DIREKSI, status DIAJUKAN; reject wajib alasan).
-- Edit (tambah/ubah/hapus header & item) hanya untuk ADMIN saat `DRAFT`/`DITOLAK`; `DIAJUKAN`/`DISETUJUI` terkunci di service (`409`). ESTIMATOR & QS read-only.
+- `POST /api/estimation/budget/[projectId]/action`: `submit` (ADMIN/ESTIMATOR, status DRAFT/DITOLAK, budget minimal 1 item), `approve`/`reject` (hanya DIREKSI, status DIAJUKAN; reject wajib alasan).
+- Edit (tambah/ubah/hapus header & item) untuk ADMIN/ESTIMATOR saat `DRAFT`/`DITOLAK`; `DIAJUKAN`/`DISETUJUI` terkunci di service (`409`). QS read-only. ESTIMATOR hanya dapat mengedit proyek tempat ia menjadi `ProjectMember`; sidebar-nya tetap hanya Master Data dan Budget Proyek.
 - UI: badge status + tombol Ajukan ke Direksi (nonaktif bila perubahan belum disimpan); DIREKSI melihat Setujui/Tolak; badge sidebar pada menu Budget Proyek menghitung budget `DIAJUKAN`.
 - Notifikasi: submit membuat notifikasi in-app untuk seluruh DIREKSI aktif (`Notification.estimationBudgetApprovalId`, unik per siklus pengajuan via `approvalStep`); approve/reject menandai notifikasi belum dibaca menjadi dibaca. Panel lonceng hanya menampilkan notifikasi estimasi saat status masih `DIAJUKAN` dan menaut ke halaman budget proyek.
 - Riwayat pengajuan per proyek ditampilkan di workspace, diambil dari `ActivityLog` entitas `EstimationBudgetApproval` (status, aktor, alasan, waktu) — tidak ada tabel riwayat terpisah.

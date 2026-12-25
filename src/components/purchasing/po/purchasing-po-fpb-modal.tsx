@@ -70,7 +70,7 @@ export function PurchasingPoFpbModal({
   };
 
   const confirm = () => {
-    onConfirm(items.filter((item) => selected.has(item.materialRequestItemId)));
+    onConfirm(items.filter((item) => selected.has(item.sourceKey)));
     onClose();
   };
 
@@ -81,7 +81,7 @@ export function PurchasingPoFpbModal({
       title="Add From FPB"
       description={
         poType === 'PROJECT'
-          ? 'Sumber: FPB Utama dan FPB Bantu yang sudah disetujui.'
+          ? 'Sumber: FPB Utama, FPB Bantu, FPB Addendum, dan FPB Overbudget yang sudah disetujui.'
           : 'Sumber: FPB Non Project yang sudah disetujui.'
       }
       size="xl"
@@ -126,13 +126,13 @@ export function PurchasingPoFpbModal({
               </thead>
               <tbody>
                 {items.map((item) => (
-                  <tr key={item.materialRequestItemId} className="border-t border-slate-100">
+                  <tr key={item.sourceKey} className="border-t border-slate-100">
                     <td className="px-2 py-2 text-center">
                       <input
                         type="checkbox"
                         aria-label={`Pilih ${item.materialName}`}
-                        checked={selected.has(item.materialRequestItemId)}
-                        onChange={() => toggle(item.materialRequestItemId)}
+                        checked={selected.has(item.sourceKey)}
+                        onChange={() => toggle(item.sourceKey)}
                         className="size-4 rounded border-slate-300 text-indigo-600"
                       />
                     </td>

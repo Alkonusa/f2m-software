@@ -489,6 +489,7 @@ model PurchaseOrderLine {
   purchaseOrderId       String
   /// Referensi item FPB sumber (tanpa FK agar snapshot tetap aman bila FPB berubah).
   materialRequestItemId String?
+  budgetFpbItemId       String?
   materialMasterId      String?
   materialName          String
   specification         String?
@@ -512,6 +513,7 @@ model PurchaseOrderLine {
   @@index([purchaseOrderId])
   @@index([purchaseOrderId, sortOrder])
   @@index([materialRequestItemId])
+  @@index([budgetFpbItemId])
   @@map("po_detail")
 }
 

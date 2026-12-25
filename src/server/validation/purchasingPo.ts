@@ -44,7 +44,11 @@ export const purchasingPoLineInputSchema = z.object({
   discountAmount: moneyInput('Diskon').optional().default('0'),
   budgetUnitPrice: moneyInput('Harga budget').optional().nullable(),
   budgetKind: z.enum(PURCHASING_BUDGET_KINDS).optional().nullable(),
-});
+  budgetFpbItemId: idString.optional().nullable(),
+}).refine(
+  (line) => !(line.materialRequestItemId && (line as { budgetFpbItemId?: string | null }).budgetFpbItemId),
+  { message: 'Baris PO hanya boleh menautkan satu sumber FPB.', path: ['materialRequestItemId'] },
+);
 
 export type PurchasingPoLineInput = z.infer<typeof purchasingPoLineInputSchema>;
 

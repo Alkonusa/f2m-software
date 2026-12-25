@@ -42,8 +42,8 @@ import {
 /** Role yang boleh membaca modul Estimasi. */
 const ESTIMATION_READ_ROLES = ['ADMIN', 'DIREKSI', 'ESTIMATOR', 'QS'] as const;
 
-/** Hanya ADMIN yang boleh mengubah dan mengajukan budget Estimasi. */
-const ESTIMATION_WRITE_ROLES = ['ADMIN'] as const;
+/** ADMIN dan ESTIMATOR boleh mengubah dan mengajukan budget Estimasi. */
+const ESTIMATION_WRITE_ROLES = ['ADMIN', 'ESTIMATOR'] as const;
 
 // ---------------------------------------------------------------------------
 // DTO
@@ -230,9 +230,10 @@ function toPermissions(
   status: EstimationBudgetApprovalStatus,
 ): EstimationBudgetPermissionsDTO {
   const editable = status === 'DRAFT' || status === 'DITOLAK';
+  const canWrite = role === 'ADMIN' || role === 'ESTIMATOR';
   return {
-    canEdit: role === 'ADMIN' && editable,
-    canSubmit: role === 'ADMIN' && editable,
+    canEdit: canWrite && editable,
+    canSubmit: canWrite && editable,
     canDecide: role === 'DIREKSI' && status === 'DIAJUKAN',
   };
 }
@@ -413,7 +414,7 @@ export async function getEstimationBudget(
       : [];
   });
 
-  return toBudgetDto(access.project, headers, approval, access.user.role, approvalHistory);
+  return toBudgetDto(access.project, headers, approval, access.effectiveRole, approvalHistory);
 }
 
 // ---------------------------------------------------------------------------
@@ -720,7 +721,7 @@ export async function saveEstimationBudget(
 // Approval Direksi (per proyek, seluruh budget)
 // ---------------------------------------------------------------------------
 
-/** Ajukan (ADMIN) atau setujui/tolak (DIREKSI) Budget Estimasi satu proyek. */
+/** Ajukan (ADMIN/ESTIMATOR) atau setujui/tolak (DIREKSI) Budget Estimasi satu proyek. */
 export async function actOnEstimationBudget(
   actorId: string,
   projectId: string,

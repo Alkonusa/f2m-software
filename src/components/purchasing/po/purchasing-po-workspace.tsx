@@ -133,6 +133,7 @@ export function PurchasingPoWorkspace({
               ...items.map((item) =>
                 newDraftLine({
                   materialRequestItemId: item.materialRequestItemId,
+                  budgetFpbItemId: item.budgetFpbItemId,
                   materialMasterId: item.materialMasterId,
                   materialName: item.materialName,
                   specification: item.specification ?? '',
@@ -191,6 +192,7 @@ export function PurchasingPoWorkspace({
       taxPercent: draft.taxPercent,
       lines: draft.lines.map((line) => ({
         materialRequestItemId: line.materialRequestItemId,
+        budgetFpbItemId: line.budgetFpbItemId,
         materialMasterId: line.materialMasterId,
         materialName: line.materialName,
         specification: line.specification || null,

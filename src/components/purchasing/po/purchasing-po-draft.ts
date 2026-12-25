@@ -5,6 +5,7 @@ export type PurchasingBudgetKind = 'KONTRAK' | 'ADDENDUM' | 'OVERBUDGET';
 export interface PurchasingPoDraftLine {
   key: string;
   materialRequestItemId: string | null;
+  budgetFpbItemId: string | null;
   materialMasterId: string | null;
   materialName: string;
   specification: string;
@@ -44,6 +45,7 @@ export function newDraftLine(overrides: Partial<PurchasingPoDraftLine> = {}): Pu
   return {
     key: `line-${lineCounter}`,
     materialRequestItemId: null,
+    budgetFpbItemId: null,
     materialMasterId: null,
     materialName: '',
     specification: '',
@@ -99,6 +101,7 @@ export function draftFromPurchasingPo(po: PurchasingPoDTO): PurchasingPoDraft {
     lines: po.lines.map((line) =>
       newDraftLine({
         materialRequestItemId: line.materialRequestItemId,
+        budgetFpbItemId: line.budgetFpbItemId,
         materialMasterId: line.materialMasterId,
         materialName: line.materialName,
         specification: line.specification ?? '',

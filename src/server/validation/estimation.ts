@@ -17,10 +17,14 @@ const decimalInput = (label: string, maxDecimals: number) =>
   z
     .union([z.string(), z.number()])
     .transform((value) => String(value).trim())
-    .transform((value) => (value === '' ? '0' : value))
+    .refine((value) => value !== '', `${label} wajib diisi dan minimal 1.`)
     .refine(
       (value) => /^\d{1,15}(\.\d+)?$/.test(value),
       `${label} harus berupa angka non-negatif.`,
+    )
+    .refine(
+      (value) => new Decimal(value).greaterThanOrEqualTo(1),
+      `${label} wajib diisi dan minimal 1.`,
     )
     .refine(
       (value) => new Decimal(value).decimalPlaces() <= maxDecimals,

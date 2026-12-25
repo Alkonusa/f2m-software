@@ -45,7 +45,7 @@ export const MASTER_DATA_ROLES: Role[] = ['ADMIN', 'ESTIMATOR'];
 
 /**
  * Role yang boleh membuka modul Estimasi (Budget Proyek).
- * Hanya ADMIN yang mengubah/mengajukan; ESTIMATOR & QS membaca, DIREKSI memutuskan.
+ * ADMIN & ESTIMATOR mengisi/mengubah/mengajukan; QS membaca, DIREKSI memutuskan.
  */
 export const ESTIMATION_ROLES: Role[] = ['ADMIN', 'DIREKSI', 'ESTIMATOR', 'QS'];
 

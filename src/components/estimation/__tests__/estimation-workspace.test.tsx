@@ -217,6 +217,36 @@ describe('Tab Divisi Estimasi', () => {
     expect(await screen.findByText('Pekerjaan I.A berhasil disimpan.')).toBeInTheDocument();
   });
 
+  it('menolak Simpan Pekerjaan bila QTY kosong atau di bawah 1', async () => {
+    const { user } = renderWorkspace();
+    const qty = screen.getByLabelText('QTY item I.A.1');
+
+    await user.clear(qty);
+    await user.click(screen.getByRole('button', { name: 'Simpan Pekerjaan' }));
+
+    expect(apiRequestMock).not.toHaveBeenCalled();
+    expect(screen.getAllByText('Item I.A.1 (I.A): QTY wajib diisi minimal 1.').length).toBeGreaterThan(0);
+
+    await user.type(qty, '0');
+    await user.click(screen.getByRole('button', { name: 'Simpan Pekerjaan' }));
+
+    expect(apiRequestMock).not.toHaveBeenCalled();
+  });
+
+  it('menolak Simpan Semua bila harga satuan 0', async () => {
+    const { user } = renderWorkspace();
+    const harga = screen.getByLabelText('Harga satuan item I.A.1');
+
+    await user.clear(harga);
+    await user.type(harga, '0');
+    await user.click(screen.getByRole('button', { name: 'Simpan Semua' }));
+
+    expect(apiRequestMock).not.toHaveBeenCalled();
+    expect(
+      screen.getAllByText('Item I.A.1 (I.A): Harga satuan wajib diisi minimal 1.').length,
+    ).toBeGreaterThan(0);
+  });
+
   it('menambah kode budget baru dengan kode otomatis dari server', async () => {
     apiRequestMock.mockImplementation((url: string, init?: RequestInit) => {
       if (url === '/api/estimation/budget/project-1/headers' && init?.method === 'POST') {

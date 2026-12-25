@@ -87,6 +87,23 @@ function cloneHeaders(
   }));
 }
 
+/** QTY & harga satuan wajib terisi angka minimal 1 — dicek sebelum simpan. */
+function validateItemNumbers(
+  headers: readonly EstimationBudgetHeaderDTO[],
+): string | null {
+  for (const header of headers) {
+    for (const item of header.items) {
+      if (!item.qty.trim() || Number(item.qty) < 1) {
+        return `Item ${item.no} (${header.kodeBudget}): QTY wajib diisi minimal 1.`;
+      }
+      if (!item.hargaSatuan.trim() || Number(item.hargaSatuan) < 1) {
+        return `Item ${item.no} (${header.kodeBudget}): Harga satuan wajib diisi minimal 1.`;
+      }
+    }
+  }
+  return null;
+}
+
 /** Hanya field yang boleh ditulis pengguna yang dikirim ke server. */
 function serializeItems(items: readonly EstimationBudgetItemDTO[]): Record<string, unknown>[] {
   return items.map((item) => ({
@@ -245,6 +262,12 @@ export function EstimationWorkspace({
     }
 
     const header = activeHeader;
+    const invalid = validateItemNumbers([header]);
+    if (invalid) {
+      setActionError(invalid);
+      toast('danger', invalid);
+      return;
+    }
     setSaving('save-header');
     setActionError(null);
 
@@ -276,6 +299,12 @@ export function EstimationWorkspace({
       return;
     }
 
+    const invalid = validateItemNumbers(headers);
+    if (invalid) {
+      setActionError(invalid);
+      toast('danger', invalid);
+      return;
+    }
     setSaving('save-all');
     setActionError(null);
 
@@ -336,7 +365,7 @@ export function EstimationWorkspace({
           ? 'Budget Estimasi berhasil diajukan ke Direksi.'
           : action === 'approve'
             ? 'Budget Estimasi berhasil disetujui.'
-            : 'Budget Estimasi ditolak. ADMIN dapat memperbaikinya lalu mengajukan ulang.',
+            : 'Budget Estimasi ditolak. ADMIN/Estimator dapat memperbaikinya lalu mengajukan ulang.',
       );
     } catch (error) {
       const message = errorMessage(error);
@@ -460,8 +489,8 @@ export function EstimationWorkspace({
       {readOnly ? (
         <Alert tone="info" title="Mode baca">
           {approval.status === 'DIAJUKAN' || approval.status === 'DISETUJUI'
-            ? 'Budget Estimasi terkunci karena sudah diajukan/disetujui Direksi. Hanya ADMIN yang dapat mengubah budget pada status Draft/Ditolak.'
-            : 'Hanya Administrator yang dapat mengubah dan mengajukan budget. Estimator dan QS hanya dapat melihat.'}
+            ? 'Budget Estimasi terkunci karena sudah diajukan/disetujui Direksi. Hanya ADMIN/Estimator yang dapat mengubah budget pada status Draft/Ditolak.'
+            : 'Hanya Administrator dan Estimator yang dapat mengubah dan mengajukan budget. QS hanya dapat melihat.'}
         </Alert>
       ) : null}
 
@@ -795,7 +824,7 @@ export function EstimationWorkspace({
                       <td className="border border-slate-200 px-2 py-2">
                         <Input
                           type="number"
-                          min={0}
+                          min={1}
                           step="any"
                           inputMode="decimal"
                           className="text-right"
@@ -822,7 +851,7 @@ export function EstimationWorkspace({
                       <td className="border border-slate-200 px-2 py-2">
                         <Input
                           type="number"
-                          min={0}
+                          min={1}
                           step="any"
                           inputMode="decimal"
                           className="text-right"
@@ -1080,7 +1109,7 @@ export function EstimationWorkspace({
         open={decisionOpen === 'reject'}
         onClose={() => setDecisionOpen(null)}
         title="Tolak Budget Estimasi"
-        description="Alasan wajib diisi. ADMIN dapat memperbaiki budget lalu mengajukan ulang."
+        description="Alasan wajib diisi. ADMIN/Estimator dapat memperbaiki budget lalu mengajukan ulang."
         size="sm"
         footer={
           <>

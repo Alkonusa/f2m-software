@@ -106,6 +106,7 @@ export const ENTITY_FIELDS: Readonly<Record<AuditEntity, readonly string[]>> = O
   ],
   PurchaseOrderLine: [
     'materialRequestItemId',
+    'budgetFpbItemId',
     'materialMasterId',
     'materialName',
     'specification',
@@ -290,6 +291,8 @@ export const ROLE_FIELD_POLICIES: Readonly<Record<SystemRole, Readonly<Record<st
       Supplier: [...ENTITY_FIELDS.Supplier],
       MaterialMaster: [...ENTITY_FIELDS.MaterialMaster],
       Subcontractor: [...ENTITY_FIELDS.Subcontractor],
+      EstimationBudgetHeader: [...ENTITY_FIELDS.EstimationBudgetHeader],
+      EstimationBudgetItem: [...ENTITY_FIELDS.EstimationBudgetItem],
     }),
     [SystemRole.PIC_PROYEK]: FIELD_TEAM_FIELD_POLICY,
     [SystemRole.QS]: Object.freeze({}),
@@ -330,6 +333,7 @@ export const ROLE_FIELD_POLICIES: Readonly<Record<SystemRole, Readonly<Record<st
       ],
       PurchaseOrderLine: [
         'materialRequestItemId',
+        'budgetFpbItemId',
         'materialMasterId',
         'materialName',
         'specification',
@@ -404,6 +408,8 @@ export const ROLE_ACTION_POLICIES: Readonly<
     Supplier: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
     MaterialMaster: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
     Subcontractor: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
+    EstimationBudgetHeader: typeSafeActions('CREATE', 'DELETE'),
+    EstimationBudgetItem: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
   }),
   [SystemRole.PIC_PROYEK]: Object.freeze({
     ...FIELD_TEAM_ACTION_POLICY,

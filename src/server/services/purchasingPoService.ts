@@ -34,6 +34,7 @@ export const PURCHASING_PO_WRITE_ROLES = ['ADMIN', 'PURCHASING'] as const;
 export interface PurchasingPoLineDTO {
   id: string;
   materialRequestItemId: string | null;
+  budgetFpbItemId: string | null;
   materialMasterId: string | null;
   materialName: string;
   specification: string | null;
@@ -94,8 +95,12 @@ export interface PurchasingPoPageDTO {
 }
 
 export interface FpbSourceItemDTO {
-  materialRequestId: string;
-  materialRequestItemId: string;
+  sourceKey: string;
+  sourceType: 'MATERIAL_REQUEST' | 'BUDGET_FPB';
+  materialRequestId: string | null;
+  materialRequestItemId: string | null;
+  budgetFpbId: string | null;
+  budgetFpbItemId: string | null;
   requestNumber: string;
   materialMasterId: string | null;
   materialName: string;
@@ -151,6 +156,7 @@ function mapLine(line: PoWithRelations['lines'][number]): PurchasingPoLineDTO {
   return {
     id: line.id,
     materialRequestItemId: line.materialRequestItemId,
+    budgetFpbItemId: line.budgetFpbItemId,
     materialMasterId: line.materialMasterId,
     materialName: line.materialName,
     specification: line.specification,
@@ -234,6 +240,12 @@ async function assertFpbQuantities(
   lines: readonly PurchasingPoLineInput[],
   excludePurchaseOrderId?: string,
 ): Promise<void> {
+  for (const line of lines) {
+    if (line.materialRequestItemId && line.budgetFpbItemId) {
+      throw new ValidationError('Baris PO hanya boleh menautkan satu sumber FPB.');
+    }
+  }
+
   const sourceIds = [
     ...new Set(
       lines
@@ -241,69 +253,113 @@ async function assertFpbQuantities(
         .filter((value): value is string => Boolean(value)),
     ),
   ];
+  const budgetSourceIds = [
+    ...new Set(
+      lines
+        .map((line) => line.budgetFpbItemId)
+        .filter((value): value is string => Boolean(value)),
+    ),
+  ];
 
-  if (sourceIds.length === 0) {
-    return;
-  }
+  if (sourceIds.length > 0) {
+    const sources = await client.materialRequestItem.findMany({
+      where: { id: { in: sourceIds } },
+      select: {
+        id: true,
+        qtyRequested: true,
+        materialRequest: { select: { projectId: true, status: true } },
+      },
+    });
+    const sourceMap = new Map(sources.map((source) => [source.id, source]));
 
-  const sources = await client.materialRequestItem.findMany({
-    where: { id: { in: sourceIds } },
-    select: {
-      id: true,
-      qtyRequested: true,
-      materialRequest: { select: { projectId: true, status: true } },
-    },
-  });
-  const sourceMap = new Map(sources.map((source) => [source.id, source]));
+    const usedLines = await client.purchaseOrderLine.findMany({
+      where: {
+        materialRequestItemId: { in: sourceIds },
+        ...(excludePurchaseOrderId ? { purchaseOrderId: { not: excludePurchaseOrderId } } : {}),
+      },
+      select: {
+        materialRequestItemId: true,
+        qty: true,
+        purchaseOrder: { select: { status: true } },
+      },
+    });
 
-  const usedLines = await client.purchaseOrderLine.findMany({
-    where: {
-      materialRequestItemId: { in: sourceIds },
-      ...(excludePurchaseOrderId ? { purchaseOrderId: { not: excludePurchaseOrderId } } : {}),
-    },
-    select: {
-      materialRequestItemId: true,
-      qty: true,
-      purchaseOrder: { select: { status: true } },
-    },
-  });
-
-  const usedMap = new Map<string, number>();
-
-  for (const used of usedLines) {
-    if (!used.materialRequestItemId || used.purchaseOrder.status === 'DITOLAK') {
-      continue;
-    }
-
-    usedMap.set(
-      used.materialRequestItemId,
-      (usedMap.get(used.materialRequestItemId) ?? 0) + Number(used.qty),
-    );
-  }
-
-  for (const line of lines) {
-    if (!line.materialRequestItemId) {
-      continue;
-    }
-
-    const source = sourceMap.get(line.materialRequestItemId);
-
-    if (!source) {
-      throw new NotFoundError('Item FPB sumber tidak ditemukan.');
-    }
-    if (source.materialRequest.status !== 'DISETUJUI') {
-      throw new ConflictError('FPB sumber harus berstatus DISETUJUI sebelum dijadikan PO.');
-    }
-    if (!source.materialRequest.projectId || source.materialRequest.projectId !== projectId) {
-      throw new ValidationError('Item FPB berasal dari proyek yang berbeda.');
-    }
-
-    const used = usedMap.get(source.id) ?? 0;
-
-    if (!isQtyWithinFpb(line.qty, source.qtyRequested.toString(), used)) {
-      throw new ValidationError(
-        `Qty ${line.materialName} melebihi sisa FPB (disetujui ${source.qtyRequested.toString()}, terpakai ${used}).`,
+    const usedMap = new Map<string, number>();
+    for (const used of usedLines) {
+      if (!used.materialRequestItemId || used.purchaseOrder.status === 'DITOLAK') continue;
+      usedMap.set(
+        used.materialRequestItemId,
+        (usedMap.get(used.materialRequestItemId) ?? 0) + Number(used.qty),
       );
+    }
+
+    for (const line of lines) {
+      if (!line.materialRequestItemId) continue;
+      const source = sourceMap.get(line.materialRequestItemId);
+      if (!source) throw new NotFoundError('Item FPB sumber tidak ditemukan.');
+      if (source.materialRequest.status !== 'DISETUJUI') {
+        throw new ConflictError('FPB sumber harus berstatus DISETUJUI sebelum dijadikan PO.');
+      }
+      if (!source.materialRequest.projectId || source.materialRequest.projectId !== projectId) {
+        throw new ValidationError('Item FPB berasal dari proyek yang berbeda.');
+      }
+      const used = usedMap.get(source.id) ?? 0;
+      if (!isQtyWithinFpb(line.qty, source.qtyRequested.toString(), used)) {
+        throw new ValidationError(
+          `Qty ${line.materialName} melebihi sisa FPB (disetujui ${source.qtyRequested.toString()}, terpakai ${used}).`,
+        );
+      }
+    }
+  }
+
+  if (budgetSourceIds.length > 0) {
+    const sources = await client.budgetFpbItem.findMany({
+      where: { id: { in: budgetSourceIds } },
+      select: {
+        id: true,
+        qtyRequested: true,
+        budgetFpb: { select: { projectId: true, status: true } },
+      },
+    });
+    const sourceMap = new Map(sources.map((source) => [source.id, source]));
+
+    const usedLines = await client.purchaseOrderLine.findMany({
+      where: {
+        budgetFpbItemId: { in: budgetSourceIds },
+        ...(excludePurchaseOrderId ? { purchaseOrderId: { not: excludePurchaseOrderId } } : {}),
+      },
+      select: {
+        budgetFpbItemId: true,
+        qty: true,
+        purchaseOrder: { select: { status: true } },
+      },
+    });
+
+    const usedMap = new Map<string, number>();
+    for (const used of usedLines) {
+      if (!used.budgetFpbItemId || used.purchaseOrder.status === 'DITOLAK') continue;
+      usedMap.set(
+        used.budgetFpbItemId,
+        (usedMap.get(used.budgetFpbItemId) ?? 0) + Number(used.qty),
+      );
+    }
+
+    for (const line of lines) {
+      if (!line.budgetFpbItemId) continue;
+      const source = sourceMap.get(line.budgetFpbItemId);
+      if (!source) throw new NotFoundError('Item FPB Addendum/Overbudget sumber tidak ditemukan.');
+      if (source.budgetFpb.status !== 'DISETUJUI') {
+        throw new ConflictError('FPB Addendum/Overbudget sumber harus berstatus DISETUJUI sebelum dijadikan PO.');
+      }
+      if (source.budgetFpb.projectId !== projectId) {
+        throw new ValidationError('Item FPB Addendum/Overbudget berasal dari proyek yang berbeda.');
+      }
+      const used = usedMap.get(source.id) ?? 0;
+      if (!isQtyWithinFpb(line.qty, source.qtyRequested.toString(), used)) {
+        throw new ValidationError(
+          `Qty ${line.materialName} melebihi sisa FPB (disetujui ${source.qtyRequested.toString()}, terpakai ${used}).`,
+        );
+      }
     }
   }
 }
@@ -319,6 +375,7 @@ function buildLineCreateData(line: PurchasingPoLineInput, sortOrder: number) {
 
   return {
     materialRequestItemId: line.materialRequestItemId ?? null,
+    budgetFpbItemId: line.budgetFpbItemId ?? null,
     materialMasterId: line.materialMasterId ?? null,
     materialName: line.materialName,
     specification: line.specification ?? null,
@@ -455,6 +512,7 @@ export async function createPurchasingPo(
         'PurchaseOrderLine',
         {
           materialRequestItemId: line.materialRequestItemId,
+          budgetFpbItemId: line.budgetFpbItemId,
           materialMasterId: line.materialMasterId,
           materialName: line.materialName,
           specification: line.specification,
@@ -823,7 +881,7 @@ export async function listFpbSourceItems(
     );
   }
 
-  return requests.flatMap((request) =>
+  const materialRequestItems: FpbSourceItemDTO[] = requests.flatMap((request) =>
     request.items
       .map((item) => {
         const used = usedMap.get(item.id) ?? 0;
@@ -832,8 +890,12 @@ export async function listFpbSourceItems(
           request.budgetPool ?? item.estimationBudgetItem?.header.budgetKind ?? null;
 
         return {
+          sourceKey: `mr:${item.id}`,
+          sourceType: 'MATERIAL_REQUEST' as const,
           materialRequestId: request.id,
           materialRequestItemId: item.id,
+          budgetFpbId: null,
+          budgetFpbItemId: null,
           requestNumber: request.requestNumber,
           materialMasterId: item.materialMasterId,
           materialName: item.materialName,
@@ -848,6 +910,72 @@ export async function listFpbSourceItems(
       })
       .filter((item) => Number(item.remainingQty) > 0),
   );
+
+  if (poType !== 'PROJECT') {
+    return materialRequestItems;
+  }
+
+  const budgetRequests = await db.budgetFpb.findMany({
+    where: { projectId, status: 'DISETUJUI', kind: { in: ['ADDENDUM', 'OVERBUDGET'] } },
+    include: {
+      items: { orderBy: { sortOrder: 'asc' } },
+    },
+    orderBy: { createdAt: 'desc' },
+  });
+
+  const budgetItemIds = budgetRequests.flatMap((request) => request.items.map((item) => item.id));
+  const budgetUsedLines =
+    budgetItemIds.length === 0
+      ? []
+      : await db.purchaseOrderLine.findMany({
+          where: { budgetFpbItemId: { in: budgetItemIds } },
+          select: {
+            budgetFpbItemId: true,
+            qty: true,
+            purchaseOrder: { select: { status: true } },
+          },
+        });
+  const budgetUsedMap = new Map<string, number>();
+
+  for (const used of budgetUsedLines) {
+    if (!used.budgetFpbItemId || used.purchaseOrder.status === 'DITOLAK') {
+      continue;
+    }
+    budgetUsedMap.set(
+      used.budgetFpbItemId,
+      (budgetUsedMap.get(used.budgetFpbItemId) ?? 0) + Number(used.qty),
+    );
+  }
+
+  const budgetItems: FpbSourceItemDTO[] = budgetRequests.flatMap((request) =>
+    request.items
+      .map((item) => {
+        const used = budgetUsedMap.get(item.id) ?? 0;
+        const remaining = Math.max(Number(item.qtyRequested) - used, 0);
+
+        return {
+          sourceKey: `bf:${item.id}`,
+          sourceType: 'BUDGET_FPB' as const,
+          materialRequestId: null,
+          materialRequestItemId: null,
+          budgetFpbId: request.id,
+          budgetFpbItemId: item.id,
+          requestNumber: request.requestNumber,
+          materialMasterId: item.materialMasterId,
+          materialName: item.materialName,
+          specification: item.specification,
+          uom: item.uom,
+          approvedQty: item.qtyRequested.toString(),
+          usedQty: String(used),
+          remainingQty: String(remaining),
+          budgetUnitPrice: null,
+          budgetKind: request.kind,
+        } satisfies FpbSourceItemDTO;
+      })
+      .filter((item) => Number(item.remainingQty) > 0),
+  );
+
+  return [...materialRequestItems, ...budgetItems];
 }
 
 export async function listPurchasingProjectOptions(
