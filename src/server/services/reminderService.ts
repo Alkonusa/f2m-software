@@ -108,7 +108,11 @@ export interface ReminderPlanItem {
   amount: string;
 }
 
-export type NotificationKind = 'PAYMENT_OVERDUE' | 'BILLING_DUE' | 'FPB_APPROVAL';
+export type NotificationKind =
+  | 'PAYMENT_OVERDUE'
+  | 'BILLING_DUE'
+  | 'FPB_APPROVAL'
+  | 'ESTIMATION_APPROVAL';
 
 export interface NotificationDTO {
   id: string;
@@ -128,6 +132,8 @@ export interface NotificationDTO {
   invoiceNumber: string | null;
   /** ID FPB Addendum/Overbudget untuk notifikasi approval. */
   budgetFpbId: string | null;
+  /** ID approval Budget Estimasi untuk notifikasi approval estimasi. */
+  estimationBudgetApprovalId: string | null;
   approvalStep: number | null;
   fpbKind: 'ADDENDUM' | 'OVERBUDGET' | null;
   daysOverdue: number;
@@ -424,6 +430,7 @@ function planToDTO(
     billingId: null,
     invoiceNumber: null,
     budgetFpbId: null,
+    estimationBudgetApprovalId: null,
     approvalStep: null,
     fpbKind: null,
     daysOverdue: item.daysOverdue,
@@ -455,6 +462,7 @@ function billingPlanToDTO(
     billingId: item.billingId,
     invoiceNumber: item.invoiceNumber,
     budgetFpbId: null,
+    estimationBudgetApprovalId: null,
     approvalStep: null,
     fpbKind: null,
     daysOverdue: item.daysOverdue,
@@ -848,6 +856,7 @@ function mapNotificationRow(row: {
   overdueCycle: number;
   contractBillingId: string | null;
   budgetFpbId: string | null;
+  estimationBudgetApprovalId: string | null;
   approvalStep: number | null;
   title: string;
   message: string;
@@ -863,9 +872,11 @@ function mapNotificationRow(row: {
 }): NotificationDTO {
   const kind: NotificationKind = row.budgetFpbId
     ? 'FPB_APPROVAL'
-    : row.contractBillingId === null
-      ? 'PAYMENT_OVERDUE'
-      : 'BILLING_DUE';
+    : row.estimationBudgetApprovalId
+      ? 'ESTIMATION_APPROVAL'
+      : row.contractBillingId === null
+        ? 'PAYMENT_OVERDUE'
+        : 'BILLING_DUE';
 
   return {
     id: row.id,
@@ -882,6 +893,7 @@ function mapNotificationRow(row: {
     billingId: row.contractBillingId,
     invoiceNumber: row.contractBilling?.invoiceNumber ?? null,
     budgetFpbId: row.budgetFpbId ?? null,
+    estimationBudgetApprovalId: row.estimationBudgetApprovalId ?? null,
     approvalStep: row.approvalStep ?? null,
     fpbKind: row.budgetFpb?.kind ?? null,
     daysOverdue: computeOverdueCycle(row.dueDate).daysOverdue,
@@ -922,13 +934,14 @@ export async function listNotifications(
     // tahap approval-nya benar-benar menunggu keputusan. Setelah disetujui,
     // ditolak, dibatalkan, atau diklarifikasi, notifikasi lama tidak ditampilkan.
     OR: [
-      { budgetFpbId: null },
+      { AND: [{ budgetFpbId: null }, { estimationBudgetApprovalId: null }] },
       {
         budgetFpb: {
           status: 'DIAJUKAN',
           approvals: { some: { status: 'MENUNGGU' } },
         },
       },
+      { estimationBudgetApproval: { status: 'DIAJUKAN' } },
     ],
   };
 

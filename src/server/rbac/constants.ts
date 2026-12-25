@@ -20,6 +20,7 @@ export const AUDIT_ENTITIES = [
   'Subcontractor',
   'EstimationBudgetHeader',
   'EstimationBudgetItem',
+  'EstimationBudgetApproval',
   'MaterialRequest',
   'MaterialRequestItem',
   'MaterialRequestApproval',
@@ -173,6 +174,7 @@ export const ENTITY_FIELDS: Readonly<Record<AuditEntity, readonly string[]>> = O
     'uom',
     'hargaSatuan',
   ],
+  EstimationBudgetApproval: ['status', 'rejectedReason'],
   MaterialRequest: ['type', 'formNumber', 'notes', 'rejectedReason'],
   MaterialRequestItem: [
     'estimationBudgetItemId',
@@ -288,15 +290,6 @@ export const ROLE_FIELD_POLICIES: Readonly<Record<SystemRole, Readonly<Record<st
       Supplier: [...ENTITY_FIELDS.Supplier],
       MaterialMaster: [...ENTITY_FIELDS.MaterialMaster],
       Subcontractor: [...ENTITY_FIELDS.Subcontractor],
-      EstimationBudgetHeader: ['namaPekerjaan', 'budgetKind', 'sourceReference'],
-      EstimationBudgetItem: [
-        'materialMasterId',
-        'specification',
-        'deskripsiTarikan',
-        'qty',
-        'uom',
-        'hargaSatuan',
-      ],
     }),
     [SystemRole.PIC_PROYEK]: FIELD_TEAM_FIELD_POLICY,
     [SystemRole.QS]: Object.freeze({}),
@@ -403,6 +396,7 @@ export const ROLE_ACTION_POLICIES: Readonly<
     MaterialRequestApproval: typeSafeActions('UPDATE'),
     BudgetFpbApproval: typeSafeActions('UPDATE'),
     PurchaseOrder: typeSafeActions('UPDATE'),
+    EstimationBudgetApproval: typeSafeActions('UPDATE'),
   }),
   [SystemRole.ESTIMATOR]: Object.freeze({
     Project: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
@@ -410,8 +404,6 @@ export const ROLE_ACTION_POLICIES: Readonly<
     Supplier: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
     MaterialMaster: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
     Subcontractor: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
-    EstimationBudgetHeader: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
-    EstimationBudgetItem: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
   }),
   [SystemRole.PIC_PROYEK]: Object.freeze({
     ...FIELD_TEAM_ACTION_POLICY,

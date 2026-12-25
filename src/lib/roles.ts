@@ -45,9 +45,9 @@ export const MASTER_DATA_ROLES: Role[] = ['ADMIN', 'ESTIMATOR'];
 
 /**
  * Role yang boleh membuka modul Estimasi (Budget Proyek).
- * Estimator mengisi budget; QS hanya membaca dan tetap meng-approve FPB Addendum.
+ * Hanya ADMIN yang mengubah/mengajukan; ESTIMATOR & QS membaca, DIREKSI memutuskan.
  */
-export const ESTIMATION_ROLES: Role[] = ['ADMIN', 'ESTIMATOR', 'QS'];
+export const ESTIMATION_ROLES: Role[] = ['ADMIN', 'DIREKSI', 'ESTIMATOR', 'QS'];
 
 /**
  * Role yang boleh membuka modul Operasional Kantor (FPB).

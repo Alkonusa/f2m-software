@@ -32,6 +32,7 @@ function fakeClient(overrides: Record<string, unknown> = {}): DbClient {
       ] satisfies StepRow[]),
     },
     purchaseOrder: { count: vi.fn().mockResolvedValue(3) },
+    estimationBudgetApproval: { count: vi.fn().mockResolvedValue(2) },
     budgetFpb: {
       findUnique: vi.fn().mockResolvedValue({
         id: 'fpb-1',
@@ -108,8 +109,11 @@ describe('approvalInboxService', () => {
     });
     const counts = await countPendingApprovals('direksi-1', 'DIREKSI', { client });
 
-    expect(counts).toEqual({ total: 5, fpb: 1, addendum: 1, overbudget: 0, purchaseOrder: 3 });
+    expect(counts).toEqual({ total: 7, fpb: 1, addendum: 1, overbudget: 0, purchaseOrder: 3, estimationBudget: 2 });
     expect(client.purchaseOrder.count).toHaveBeenCalledWith({
+      where: { status: 'DIAJUKAN' },
+    });
+    expect(client.estimationBudgetApproval.count).toHaveBeenCalledWith({
       where: { status: 'DIAJUKAN' },
     });
   });
@@ -127,8 +131,9 @@ describe('approvalInboxService', () => {
     });
     const counts = await countPendingApprovals('qs-1', 'QS', { client });
 
-    expect(counts).toEqual({ total: 3, fpb: 1, addendum: 2, overbudget: 0, purchaseOrder: 0 });
+    expect(counts).toEqual({ total: 3, fpb: 1, addendum: 2, overbudget: 0, purchaseOrder: 0, estimationBudget: 0 });
     expect(client.purchaseOrder.count).not.toHaveBeenCalled();
+    expect(client.estimationBudgetApproval.count).not.toHaveBeenCalled();
   });
 
   it('membuat notifikasi untuk seluruh Direksi aktif saat tahap Direksi aktif', async () => {

@@ -4,6 +4,7 @@ import { Calculator, Layers, Package, Wallet } from 'lucide-react';
 
 import { AppShell } from '@/components/layout/app-shell';
 import { Alert, EmptyState } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { KpiCard } from '@/components/ui/kpi-card';
 import { formatRupiah } from '@/core/engine';
@@ -18,6 +19,20 @@ export const metadata: Metadata = {
 
 export const instant = false;
 
+const APPROVAL_LABELS: Record<string, string> = {
+  DRAFT: 'Draft',
+  DIAJUKAN: 'Diajukan ke Direksi',
+  DISETUJUI: 'Disetujui Direksi',
+  DITOLAK: 'Ditolak Direksi',
+};
+
+const APPROVAL_TONES: Record<string, 'neutral' | 'info' | 'success' | 'danger'> = {
+  DRAFT: 'neutral',
+  DIAJUKAN: 'info',
+  DISETUJUI: 'success',
+  DITOLAK: 'danger',
+};
+
 export default async function EstimationBudgetListPage() {
   const user = await requireAuth();
 
@@ -26,7 +41,7 @@ export default async function EstimationBudgetListPage() {
       <AppShell user={user}>
         <div className="mx-auto max-w-lg space-y-3 py-16 text-center">
           <Alert tone="danger" title="Akses ditolak">
-            Halaman Estimasi Budget hanya dapat diakses oleh ADMIN, Estimator, dan QS.
+            Halaman Estimasi Budget hanya dapat diakses oleh ADMIN, Direksi, Estimator, dan QS.
           </Alert>
           <Link href="/">
             <Button type="button" variant="outline">
@@ -111,6 +126,7 @@ export default async function EstimationBudgetListPage() {
                     <th scope="col" className="border-b border-slate-200 px-3 py-2.5">Proyek</th>
                     <th scope="col" className="border-b border-slate-200 px-3 py-2.5">Lokasi</th>
                     <th scope="col" className="border-b border-slate-200 px-3 py-2.5">Status</th>
+                    <th scope="col" className="border-b border-slate-200 px-3 py-2.5">Approval</th>
                     <th scope="col" className="border-b border-slate-200 px-3 py-2.5 text-right">
                       Kode Budget
                     </th>
@@ -137,6 +153,11 @@ export default async function EstimationBudgetListPage() {
                       </td>
                       <td className="border-b border-slate-200 px-3 py-2.5 text-slate-700">
                         {PROJECT_STATUS_LABELS[row.project.status] ?? row.project.status}
+                      </td>
+                      <td className="border-b border-slate-200 px-3 py-2.5 text-slate-700">
+                        <Badge tone={APPROVAL_TONES[row.approvalStatus] ?? 'neutral'}>
+                          {APPROVAL_LABELS[row.approvalStatus] ?? row.approvalStatus}
+                        </Badge>
                       </td>
                       <td className="border-b border-slate-200 px-3 py-2.5 text-right tabular-nums text-slate-700">
                         {row.headerCount}

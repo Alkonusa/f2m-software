@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  estimationBudgetActionSchema,
   estimationHeaderCreateSchema,
   estimationItemInputSchema,
   saveEstimationBudgetSchema,
@@ -16,6 +17,17 @@ const validItem = {
 };
 
 describe('Validasi estimasi budget', () => {
+  it('aksi approval: reject wajib alasan, submit/approve tanpa alasan', () => {
+    expect(estimationBudgetActionSchema.parse({ action: 'submit' }).action).toBe('submit');
+    expect(estimationBudgetActionSchema.parse({ action: 'approve' }).action).toBe('approve');
+    expect(() => estimationBudgetActionSchema.parse({ action: 'reject' })).toThrow();
+    expect(() => estimationBudgetActionSchema.parse({ action: 'reject', reason: '  ' })).toThrow();
+    expect(
+      estimationBudgetActionSchema.parse({ action: 'reject', reason: 'Harga belum sesuai' })
+        .reason,
+    ).toBe('Harga belum sesuai');
+  });
+
   it('menerima item valid dan mengisi deskripsi tarikan kosong', () => {
     const parsed = estimationItemInputSchema.parse(validItem);
 

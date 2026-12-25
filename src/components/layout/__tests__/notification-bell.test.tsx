@@ -44,6 +44,7 @@ function makeNotification(overrides: Partial<NotificationDTO> = {}): Notificatio
     billingId: null,
     invoiceNumber: null,
     budgetFpbId: null,
+    estimationBudgetApprovalId: null,
     approvalStep: null,
     fpbKind: null,
     daysOverdue: 14,

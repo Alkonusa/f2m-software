@@ -150,3 +150,12 @@ dalam transaksi yang sama, sehingga tampil di halaman Activity Log (superadmin).
 - Dipakai oleh login demo (`src/app/login/actions.ts`), login reguler (`src/components/auth/login-form.tsx`), fallback form tanpa JavaScript (`src/app/api/auth/login/route.ts`), dan halaman `/login` saat sesi sudah aktif.
 - `src/app/page.tsx`: `ESTIMATOR` yang membuka `/` langsung dialihkan ke `/estimasi/budget` agar bookmark/URL lama tetap konsisten.
 - Verifikasi 2026-12-23: `npx tsc --noEmit` lulus; `npx vitest run` 63 file / 551 test lulus; `npx next build` sukses.
+
+## 14. Approval Direksi Budget Estimasi (Ditambahkan 2026-12-25)
+
+- Status approval per proyek (`EstimationBudgetApproval`, 1:1 dengan proyek): `DRAFT` → `DIAJUKAN` → `DISETUJUI`/`DITOLAK`. Proyek lama tanpa record dianggap `DRAFT`.
+- `POST /api/estimation/budget/[projectId]/action`: `submit` (hanya ADMIN, status DRAFT/DITOLAK, budget minimal 1 item), `approve`/`reject` (hanya DIREKSI, status DIAJUKAN; reject wajib alasan).
+- Edit (tambah/ubah/hapus header & item) hanya untuk ADMIN saat `DRAFT`/`DITOLAK`; `DIAJUKAN`/`DISETUJUI` terkunci di service (`409`). ESTIMATOR & QS read-only.
+- UI: badge status + tombol Ajukan ke Direksi (nonaktif bila perubahan belum disimpan); DIREKSI melihat Setujui/Tolak; badge sidebar pada menu Budget Proyek menghitung budget `DIAJUKAN`.
+- Notifikasi: submit membuat notifikasi in-app untuk seluruh DIREKSI aktif (`Notification.estimationBudgetApprovalId`, unik per siklus pengajuan via `approvalStep`); approve/reject menandai notifikasi belum dibaca menjadi dibaca. Panel lonceng hanya menampilkan notifikasi estimasi saat status masih `DIAJUKAN` dan menaut ke halaman budget proyek.
+- Riwayat pengajuan per proyek ditampilkan di workspace, diambil dari `ActivityLog` entitas `EstimationBudgetApproval` (status, aktor, alasan, waktu) — tidak ada tabel riwayat terpisah.

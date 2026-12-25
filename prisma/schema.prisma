@@ -156,6 +156,9 @@ model User {
   materialReceipts MaterialReceipt[] @relation("MaterialReceiptReceiver")
   materialIssues   MaterialIssue[]   @relation("MaterialIssueIssuer")
 
+  submittedEstimationBudgets EstimationBudgetApproval[] @relation("EstimationBudgetSubmitter")
+  approvedEstimationBudgets  EstimationBudgetApproval[] @relation("EstimationBudgetApprover")
+
   @@map("users")
 }
 
@@ -179,6 +182,7 @@ model Project {
   divisions               Division[]
   budgetItems             MaterialBudgetItem[]
   estimationBudgetHeaders EstimationBudgetHeader[]
+  estimationBudgetApproval  EstimationBudgetApproval?
   budgetPools             BudgetPool[]
   materialRequests        MaterialRequest[]
   budgetFpbs              BudgetFpb[]
@@ -529,6 +533,7 @@ model Notification {
   contractBillingId String?
   billingCycle      Int?
   budgetFpbId       String?
+  estimationBudgetApprovalId String?
   approvalStep      Int?
   title             String
   message           String
@@ -543,10 +548,12 @@ model Notification {
   paymentTerm       PoPaymentTerm?     @relation(fields: [paymentTermId], references: [id], onDelete: Cascade)
   contractBilling   ContractBilling?   @relation(fields: [contractBillingId], references: [id], onDelete: Cascade)
   budgetFpb         BudgetFpb?         @relation(fields: [budgetFpbId], references: [id], onDelete: Cascade)
+  estimationBudgetApproval EstimationBudgetApproval? @relation(fields: [estimationBudgetApprovalId], references: [id], onDelete: Cascade)
 
   @@unique([userId, paymentTermId, overdueCycle])
   @@unique([userId, contractBillingId, billingCycle])
   @@unique([userId, budgetFpbId, approvalStep])
+  @@unique([userId, estimationBudgetApprovalId, approvalStep])
   @@index([userId, isRead])
   @@index([projectId])
   @@index([createdAt])
@@ -747,6 +754,38 @@ model EstimationBudgetItem {
   @@index([headerId, sortOrder])
   @@index([materialMasterId])
   @@map("estimation_budget_items")
+}
+
+/// Status approval Budget Estimasi per proyek: draft, diajukan, disetujui, ditolak.
+enum EstimationBudgetApprovalStatus {
+  DRAFT
+  DIAJUKAN
+  DISETUJUI
+  DITOLAK
+}
+
+/// Approval Budget Estimasi per proyek (seluruh Kode Budget sekaligus).
+/// Terkunci sejak DIAJUKAN; hanya boleh diubah saat DRAFT/DITOLAK.
+model EstimationBudgetApproval {
+  id             String                          @id @default(cuid())
+  projectId      String                          @unique
+  status         EstimationBudgetApprovalStatus  @default(DRAFT)
+  submittedAt    DateTime?
+  submittedById  String?
+  approvedAt     DateTime?
+  approvedById   String?
+  rejectedReason String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project     Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  submittedBy User?   @relation("EstimationBudgetSubmitter", fields: [submittedById], references: [id], onDelete: SetNull)
+  approvedBy  User?   @relation("EstimationBudgetApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  notifications Notification[]
+
+  @@index([status])
+  @@map("estimation_budget_approvals")
 }
 
 /// Identitas pool budget per proyek (KONTRAK / ADDENDUM-KT / OVERBUDGET).

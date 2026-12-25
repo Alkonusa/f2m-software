@@ -34,6 +34,8 @@ export interface PendingApprovalsDTO {
   overbudget: number;
   /** PO Master berstatus DIAJUKAN (hanya Direksi). */
   purchaseOrder: number;
+  /** Budget Estimasi berstatus DIAJUKAN (hanya Direksi). */
+  estimationBudget: number;
 }
 
 const EMPTY_COUNTS: PendingApprovalCountsDTO = Object.freeze({
@@ -48,6 +50,7 @@ const EMPTY_PENDING_APPROVALS: PendingApprovalsDTO = Object.freeze({
   addendum: 0,
   overbudget: 0,
   purchaseOrder: 0,
+  estimationBudget: 0,
 });
 
 export function isBudgetFpbApprover(role: SystemRole): boolean {
@@ -300,19 +303,23 @@ export async function countPendingApprovals(
   const projectIds = await approverProjectIds(client, userId, role);
   if (projectIds?.length === 0) return EMPTY_PENDING_APPROVALS;
 
-  const [budget, fpb, purchaseOrder] = await Promise.all([
+  const [budget, fpb, purchaseOrder, estimationBudget] = await Promise.all([
     countActiveBudgetFpb(client, role, projectIds),
     countActiveMaterialRequests(client, role, projectIds),
     role === SystemRole.DIREKSI
       ? client.purchaseOrder.count({ where: { status: 'DIAJUKAN' } })
       : Promise.resolve(0),
+    role === SystemRole.DIREKSI
+      ? client.estimationBudgetApproval.count({ where: { status: 'DIAJUKAN' } })
+      : Promise.resolve(0),
   ]);
 
   return {
-    total: budget.total + fpb + purchaseOrder,
+    total: budget.total + fpb + purchaseOrder + estimationBudget,
     fpb,
     addendum: budget.addendum,
     overbudget: budget.overbudget,
     purchaseOrder,
+    estimationBudget,
   };
 }

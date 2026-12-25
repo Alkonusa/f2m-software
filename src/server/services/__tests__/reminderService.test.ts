@@ -453,13 +453,14 @@ describe('listNotifications', () => {
     const expectedFilter = {
       userId: 'direksi-1',
       OR: [
-        { budgetFpbId: null },
+        { AND: [{ budgetFpbId: null }, { estimationBudgetApprovalId: null }] },
         {
           budgetFpb: {
             status: 'DIAJUKAN',
             approvals: { some: { status: 'MENUNGGU' } },
           },
         },
+        { estimationBudgetApproval: { status: 'DIAJUKAN' } },
       ],
     };
 

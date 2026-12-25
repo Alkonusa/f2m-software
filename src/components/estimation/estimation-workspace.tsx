@@ -1,6 +1,6 @@
 'use client';
 
-import { Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
+import { CheckCircle2, Plus, RotateCcw, Save, Send, Trash2, XCircle } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 import {
@@ -14,9 +14,12 @@ import {
 } from '@/core/engine';
 import { apiRequest, errorMessage } from '@/lib/api';
 import type {
+  EstimationBudgetApprovalDTO,
+  EstimationBudgetApprovalStatusDTO,
   EstimationBudgetDTO,
   EstimationBudgetHeaderDTO,
   EstimationBudgetItemDTO,
+  EstimationBudgetPermissionsDTO,
   MaterialOptionDTO,
 } from '@/lib/dto';
 import { Alert } from '@/components/ui/alert';
@@ -27,7 +30,29 @@ import { Modal } from '@/components/ui/modal';
 import { useToast } from '@/components/ui/toast';
 import { MaterialPickerModal } from './material-picker-modal';
 
-type SavingScope = 'create-header' | 'delete-header' | 'save-header' | 'save-all';
+type SavingScope =
+  | 'create-header'
+  | 'delete-header'
+  | 'save-header'
+  | 'save-all'
+  | 'approval';
+
+export const ESTIMATION_APPROVAL_LABELS: Record<EstimationBudgetApprovalStatusDTO, string> = {
+  DRAFT: 'Draft',
+  DIAJUKAN: 'Diajukan ke Direksi',
+  DISETUJUI: 'Disetujui Direksi',
+  DITOLAK: 'Ditolak Direksi',
+};
+
+const ESTIMATION_APPROVAL_TONES: Record<
+  EstimationBudgetApprovalStatusDTO,
+  'neutral' | 'info' | 'success' | 'danger'
+> = {
+  DRAFT: 'neutral',
+  DIAJUKAN: 'info',
+  DISETUJUI: 'success',
+  DITOLAK: 'danger',
+};
 
 const BUDGET_KIND_LABELS: Record<string, string> = {
   KONTRAK: 'Kontrak',
@@ -77,13 +102,19 @@ function serializeItems(items: readonly EstimationBudgetItemDTO[]): Record<strin
 
 export function EstimationWorkspace({
   initialBudget,
-  readOnly = false,
 }: {
   initialBudget: EstimationBudgetDTO;
-  readOnly?: boolean;
 }) {
   const { toast } = useToast();
   const project = initialBudget.project;
+
+  const [approval, setApproval] = useState<EstimationBudgetApprovalDTO>(initialBudget.approval);
+  const [permissions, setPermissions] = useState<EstimationBudgetPermissionsDTO>(
+    initialBudget.permissions,
+  );
+  const [approvalHistory, setApprovalHistory] = useState(initialBudget.approvalHistory);
+  const [decisionOpen, setDecisionOpen] = useState<'approve' | 'reject' | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
 
   const [headers, setHeaders] = useState<EstimationBudgetHeaderDTO[]>(initialBudget.headers);
   const [savedHeaders, setSavedHeaders] = useState<EstimationBudgetHeaderDTO[]>(() =>
@@ -107,6 +138,8 @@ export function EstimationWorkspace({
   const activeHeader =
     headers.find((header) => header.id === selectedHeaderId) ?? headers[0] ?? null;
   const busy = saving !== null;
+  const canEdit = permissions.canEdit;
+  const readOnly = !canEdit;
 
   const grandTotal = useMemo(
     () => calculateGrandTotal(headers.flatMap((header) => header.items)),
@@ -270,6 +303,50 @@ export function EstimationWorkspace({
     }
   }
 
+  async function handleApprovalAction(
+    action: 'submit' | 'approve' | 'reject',
+    reason?: string,
+  ): Promise<void> {
+    if (busy) {
+      return;
+    }
+    setSaving('approval');
+    setActionError(null);
+
+    try {
+      const response = await apiRequest<{ budget: EstimationBudgetDTO }>(
+        `/api/estimation/budget/${project.id}/action`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ action, ...(reason ? { reason } : {}) }),
+        },
+      );
+
+      setHeaders(response.budget.headers);
+      setSavedHeaders(cloneHeaders(response.budget.headers));
+      setApproval(response.budget.approval);
+      setPermissions(response.budget.permissions);
+      setApprovalHistory(response.budget.approvalHistory);
+      setDecisionOpen(null);
+      setRejectReason('');
+      window.dispatchEvent(new Event('f2m:approvals-changed'));
+      toast(
+        'success',
+        action === 'submit'
+          ? 'Budget Estimasi berhasil diajukan ke Direksi.'
+          : action === 'approve'
+            ? 'Budget Estimasi berhasil disetujui.'
+            : 'Budget Estimasi ditolak. ADMIN dapat memperbaikinya lalu mengajukan ulang.',
+      );
+    } catch (error) {
+      const message = errorMessage(error);
+      setActionError(message);
+      toast('danger', message);
+    } finally {
+      setSaving(null);
+    }
+  }
+
   function openCreateHeader(): void {
     setNewHeaderName('');
     setNewHeaderKind('KONTRAK');
@@ -382,24 +459,119 @@ export function EstimationWorkspace({
 
       {readOnly ? (
         <Alert tone="info" title="Mode baca">
-          Role QS hanya dapat melihat budget. Input, ubah, dan hapus budget dilakukan oleh
-          Estimator atau Administrator.
+          {approval.status === 'DIAJUKAN' || approval.status === 'DISETUJUI'
+            ? 'Budget Estimasi terkunci karena sudah diajukan/disetujui Direksi. Hanya ADMIN yang dapat mengubah budget pada status Draft/Ditolak.'
+            : 'Hanya Administrator yang dapat mengubah dan mengajukan budget. Estimator dan QS hanya dapat melihat.'}
         </Alert>
+      ) : null}
+
+      {approval.status === 'DITOLAK' ? (
+        <Alert tone="danger" title="Budget Estimasi ditolak Direksi">
+          {approval.rejectedReason || 'Alasan penolakan tidak dicatat.'} Perbaiki budget lalu
+          ajukan ulang.
+        </Alert>
+      ) : null}
+
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2">
+        <Badge tone={ESTIMATION_APPROVAL_TONES[approval.status]}>
+          {ESTIMATION_APPROVAL_LABELS[approval.status]}
+        </Badge>
+        {approval.submittedBy ? (
+          <span className="text-xs text-slate-500">
+            Diajukan oleh {approval.submittedBy.name}
+            {approval.submittedAt ? ` • ${new Date(approval.submittedAt).toLocaleString('id-ID')}` : ''}
+          </span>
+        ) : null}
+        {approval.approvedBy ? (
+          <span className="text-xs text-slate-500">
+            Disetujui oleh {approval.approvedBy.name}
+            {approval.approvedAt ? ` • ${new Date(approval.approvedAt).toLocaleString('id-ID')}` : ''}
+          </span>
+        ) : null}
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {permissions.canSubmit ? (
+            <>
+              {isDirty ? (
+                <span className="text-xs text-slate-500">
+                  Simpan semua perubahan sebelum mengajukan.
+                </span>
+              ) : null}
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                leadingIcon={<Send aria-hidden className="size-4" />}
+                onClick={() => void handleApprovalAction('submit')}
+                loading={saving === 'approval'}
+                disabled={
+                  busy || isDirty || headers.every((header) => header.items.length === 0)
+                }
+              >
+                Ajukan ke Direksi
+              </Button>
+            </>
+          ) : null}
+          {permissions.canDecide ? (
+            <>
+              <Button
+                type="button"
+                size="sm"
+                variant="success"
+                leadingIcon={<CheckCircle2 aria-hidden className="size-4" />}
+                onClick={() => setDecisionOpen('approve')}
+                disabled={busy}
+              >
+                Setujui
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="danger"
+                leadingIcon={<XCircle aria-hidden className="size-4" />}
+                onClick={() => setDecisionOpen('reject')}
+                disabled={busy}
+              >
+                Tolak
+              </Button>
+            </>
+          ) : null}
+        </div>
+      </div>
+
+      {approvalHistory.length > 0 ? (
+        <section className="rounded-lg border border-slate-200 bg-white px-3 py-2">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Riwayat Pengajuan
+          </h2>
+          <ul className="mt-1.5 space-y-1 text-sm text-slate-700">
+            {approvalHistory.map((entry, index) => (
+              <li key={`${entry.at}-${index}`}>
+                <Badge tone={ESTIMATION_APPROVAL_TONES[entry.status]}>
+                  {ESTIMATION_APPROVAL_LABELS[entry.status]}
+                </Badge>{' '}
+                {entry.actor.name} • {new Date(entry.at).toLocaleString('id-ID')}
+                {entry.reason ? ` • ${entry.reason}` : ''}
+              </li>
+            ))}
+          </ul>
+        </section>
       ) : null}
 
       <section className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-slate-900">Kode Budget / Jenis Pekerjaan</h2>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            leadingIcon={<Plus aria-hidden className="size-4" />}
-            onClick={openCreateHeader}
-            disabled={busy || readOnly}
-          >
-            Tambah Kode Budget
-          </Button>
+          {canEdit ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              leadingIcon={<Plus aria-hidden className="size-4" />}
+              onClick={openCreateHeader}
+              disabled={busy}
+            >
+              Tambah Kode Budget
+            </Button>
+          ) : null}
         </div>
 
         <div className="max-h-[200px] overflow-y-auto rounded-lg border border-slate-200 bg-white">
@@ -478,18 +650,20 @@ export function EstimationWorkspace({
                           >
                             {selected ? 'Dipilih' : 'Select'}
                           </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            aria-label={`Hapus kode budget ${header.kodeBudget}`}
-                            leadingIcon={<Trash2 aria-hidden className="size-4" />}
-                            onClick={() => {
-                              setActionError(null);
-                              setDeleteTarget(header);
-                            }}
-                            disabled={busy || readOnly}
-                          />
+                          {canEdit ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              aria-label={`Hapus kode budget ${header.kodeBudget}`}
+                              leadingIcon={<Trash2 aria-hidden className="size-4" />}
+                              onClick={() => {
+                                setActionError(null);
+                                setDeleteTarget(header);
+                              }}
+                              disabled={busy}
+                            />
+                          ) : null}
                         </div>
                       </td>
                     </tr>
@@ -522,26 +696,30 @@ export function EstimationWorkspace({
             ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              leadingIcon={<Plus aria-hidden className="size-4" />}
-              onClick={() => setPickerOpen(true)}
-              disabled={!activeHeader || busy || readOnly}
-            >
-              Tambah Item
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              leadingIcon={<Save aria-hidden className="size-4" />}
-              onClick={() => void handleSaveHeader()}
-              loading={saving === 'save-header'}
-              disabled={!activeHeader || busy || readOnly}
-            >
-              Simpan Pekerjaan
-            </Button>
+          {canEdit ? (
+            <>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                leadingIcon={<Plus aria-hidden className="size-4" />}
+                onClick={() => setPickerOpen(true)}
+                disabled={!activeHeader || busy}
+              >
+                Tambah Item
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                leadingIcon={<Save aria-hidden className="size-4" />}
+                onClick={() => void handleSaveHeader()}
+                loading={saving === 'save-header'}
+                disabled={!activeHeader || busy}
+              >
+                Simpan Pekerjaan
+              </Button>
+            </>
+          ) : null}
           </div>
         </div>
 
@@ -665,15 +843,17 @@ export function EstimationWorkspace({
                         </output>
                       </td>
                       <td className="border border-slate-200 px-2 py-2 text-center">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          aria-label={`Hapus item ${item.no}`}
-                          leadingIcon={<Trash2 aria-hidden className="size-4" />}
-                          onClick={() => removeItem(item.id)}
-                          disabled={busy || readOnly}
-                        />
+                        {canEdit ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            aria-label={`Hapus item ${item.no}`}
+                            leadingIcon={<Trash2 aria-hidden className="size-4" />}
+                            onClick={() => removeItem(item.id)}
+                            disabled={busy}
+                          />
+                        ) : null}
                       </td>
                     </tr>
                   );
@@ -697,26 +877,28 @@ export function EstimationWorkspace({
           </table>
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            leadingIcon={<RotateCcw aria-hidden className="size-4" />}
-            onClick={handleCancel}
-            disabled={busy || readOnly}
-          >
-            Cancel
-          </Button>
-          <Button
-            type="button"
-            leadingIcon={<Save aria-hidden className="size-4" />}
-            onClick={() => void handleSaveAll()}
-            loading={saving === 'save-all'}
-            disabled={headers.length === 0 || busy || readOnly}
-          >
-            Simpan Semua
-          </Button>
-        </div>
+        {canEdit ? (
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              leadingIcon={<RotateCcw aria-hidden className="size-4" />}
+              onClick={handleCancel}
+              disabled={busy}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              leadingIcon={<Save aria-hidden className="size-4" />}
+              onClick={() => void handleSaveAll()}
+              loading={saving === 'save-all'}
+              disabled={headers.length === 0 || busy}
+            >
+              Simpan Semua
+            </Button>
+          </div>
+        ) : null}
       </section>
 
       <MaterialPickerModal
@@ -856,6 +1038,86 @@ export function EstimationWorkspace({
               ? `${deleteTarget.namaPekerjaan} memiliki ${deleteTarget.items.length} item. Data yang sudah tersimpan tidak dapat dikembalikan.`
               : ''}
           </Alert>
+        </div>
+      </Modal>
+
+      <Modal
+        open={decisionOpen === 'approve'}
+        onClose={() => setDecisionOpen(null)}
+        title="Setujui Budget Estimasi?"
+        description="Budget Estimasi proyek ini akan terkunci permanen dan tidak dapat diubah."
+        size="sm"
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDecisionOpen(null)}
+              disabled={busy}
+            >
+              Batal
+            </Button>
+            <Button
+              type="button"
+              variant="success"
+              onClick={() => void handleApprovalAction('approve')}
+              loading={saving === 'approval'}
+              disabled={busy}
+            >
+              Ya, Setujui
+            </Button>
+          </>
+        }
+      >
+        {actionError ? (
+          <Alert tone="danger" title="Gagal menyetujui budget">
+            {actionError}
+          </Alert>
+        ) : null}
+      </Modal>
+
+      <Modal
+        open={decisionOpen === 'reject'}
+        onClose={() => setDecisionOpen(null)}
+        title="Tolak Budget Estimasi"
+        description="Alasan wajib diisi. ADMIN dapat memperbaiki budget lalu mengajukan ulang."
+        size="sm"
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDecisionOpen(null)}
+              disabled={busy}
+            >
+              Batal
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              onClick={() => void handleApprovalAction('reject', rejectReason.trim())}
+              loading={saving === 'approval'}
+              disabled={busy || !rejectReason.trim()}
+            >
+              Ya, Tolak
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          {actionError ? (
+            <Alert tone="danger" title="Gagal menolak budget">
+              {actionError}
+            </Alert>
+          ) : null}
+          <Field label="Alasan penolakan" required>
+            <Input
+              value={rejectReason}
+              onChange={(event) => setRejectReason(event.target.value)}
+              placeholder="Contoh: harga satuan belum sesuai penawaran"
+              maxLength={500}
+            />
+          </Field>
         </div>
       </Modal>
     </div>

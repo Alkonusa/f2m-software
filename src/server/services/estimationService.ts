@@ -1,4 +1,7 @@
+import { Prisma } from '@prisma/client';
 import type {
+  EstimationBudgetApproval,
+  EstimationBudgetApprovalStatus,
   EstimationBudgetHeader,
   EstimationBudgetItem,
   EstimationBudgetKind,
@@ -15,7 +18,7 @@ import {
   nextItemNo,
 } from '@/core/engine';
 import { db, withTransaction, type DbClient } from '../db';
-import { NotFoundError, ValidationError } from '../errors';
+import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import {
   assertFieldPermissions,
   authorizeGlobalAccess,
@@ -25,20 +28,22 @@ import {
 } from '../rbac';
 import { decimalToMoneyString, decimalToString } from '../serializers';
 import {
+  estimationBudgetActionSchema,
   estimationHeaderCreateSchema,
   saveEstimationBudgetSchema,
   saveEstimationHeaderSchema,
+  type EstimationBudgetActionInput,
   type EstimationHeaderCreateInput,
   type EstimationItemInput,
   type SaveEstimationBudgetInput,
   type SaveEstimationHeaderInput,
 } from '../validation';
 
-/** Role yang boleh membaca modul Estimasi; QS hanya membaca. */
-const ESTIMATION_READ_ROLES = ['ADMIN', 'ESTIMATOR', 'QS'] as const;
+/** Role yang boleh membaca modul Estimasi. */
+const ESTIMATION_READ_ROLES = ['ADMIN', 'DIREKSI', 'ESTIMATOR', 'QS'] as const;
 
-/** Role yang boleh mengubah budget Estimasi. */
-const ESTIMATION_WRITE_ROLES = ['ADMIN', 'ESTIMATOR'] as const;
+/** Hanya ADMIN yang boleh mengubah dan mengajukan budget Estimasi. */
+const ESTIMATION_WRITE_ROLES = ['ADMIN'] as const;
 
 // ---------------------------------------------------------------------------
 // DTO
@@ -78,9 +83,36 @@ export interface EstimationBudgetProjectDTO {
   status: string;
 }
 
+export type EstimationBudgetApprovalStatusDTO = EstimationBudgetApprovalStatus;
+
+export interface EstimationBudgetApprovalDTO {
+  status: EstimationBudgetApprovalStatusDTO;
+  submittedAt: string | null;
+  submittedBy: { id: string; name: string } | null;
+  approvedAt: string | null;
+  approvedBy: { id: string; name: string } | null;
+  rejectedReason: string | null;
+}
+
+export interface EstimationBudgetApprovalHistoryDTO {
+  status: EstimationBudgetApprovalStatusDTO;
+  actor: { id: string; name: string };
+  reason: string | null;
+  at: string;
+}
+
+export interface EstimationBudgetPermissionsDTO {
+  canEdit: boolean;
+  canSubmit: boolean;
+  canDecide: boolean;
+}
+
 export interface EstimationBudgetDTO {
   project: EstimationBudgetProjectDTO;
   headers: EstimationBudgetHeaderDTO[];
+  approval: EstimationBudgetApprovalDTO;
+  approvalHistory: EstimationBudgetApprovalHistoryDTO[];
+  permissions: EstimationBudgetPermissionsDTO;
   totals: {
     totalEstimasi: string;
     headerCount: number;
@@ -90,6 +122,7 @@ export interface EstimationBudgetDTO {
 
 export interface EstimationProjectRowDTO {
   project: EstimationBudgetProjectDTO;
+  approvalStatus: EstimationBudgetApprovalStatusDTO;
   headerCount: number;
   itemCount: number;
   totalEstimasi: string;
@@ -176,13 +209,60 @@ function toHeaderDto(row: HeaderWithItems): EstimationBudgetHeaderDTO {
   };
 }
 
-function toBudgetDto(project: Project, headers: readonly HeaderWithItems[]): EstimationBudgetDTO {
+type ApprovalWithActors = EstimationBudgetApproval & {
+  submittedBy: { id: string; name: string } | null;
+  approvedBy: { id: string; name: string } | null;
+};
+
+function toApprovalDto(row: ApprovalWithActors | null): EstimationBudgetApprovalDTO {
+  return {
+    status: row?.status ?? 'DRAFT',
+    submittedAt: row?.submittedAt?.toISOString() ?? null,
+    submittedBy: row?.submittedBy ?? null,
+    approvedAt: row?.approvedAt?.toISOString() ?? null,
+    approvedBy: row?.approvedBy ?? null,
+    rejectedReason: row?.rejectedReason ?? null,
+  };
+}
+
+function toPermissions(
+  role: SystemRole,
+  status: EstimationBudgetApprovalStatus,
+): EstimationBudgetPermissionsDTO {
+  const editable = status === 'DRAFT' || status === 'DITOLAK';
+  return {
+    canEdit: role === 'ADMIN' && editable,
+    canSubmit: role === 'ADMIN' && editable,
+    canDecide: role === 'DIREKSI' && status === 'DIAJUKAN',
+  };
+}
+
+/** Kunci baris proyek lalu pastikan budget masih boleh diubah (DRAFT/DITOLAK). */
+async function assertEstimationEditable(tx: DbClient, projectId: string): Promise<void> {
+  await tx.$queryRaw`SELECT id FROM projects WHERE id = ${projectId} FOR UPDATE`;
+  const approval = await tx.estimationBudgetApproval.findUnique({ where: { projectId } });
+  if (approval && approval.status !== 'DRAFT' && approval.status !== 'DITOLAK') {
+    throw new ConflictError('Budget Estimasi sudah diajukan atau disetujui Direksi dan tidak dapat diubah.');
+  }
+}
+
+function toBudgetDto(
+  project: Project,
+  headers: readonly HeaderWithItems[],
+  approval: ApprovalWithActors | null,
+  actorRole: SystemRole,
+  approvalHistory: EstimationBudgetApprovalHistoryDTO[] = [],
+): EstimationBudgetDTO {
   const headerDtos = headers.map(toHeaderDto);
   const allItems = headers.flatMap((header) => header.items);
+  const approvalDto = toApprovalDto(approval);
 
   return {
     project: toProjectDto(project),
     headers: headerDtos,
+    approval: approvalDto,
+    approvalHistory,
+    permissions: toPermissions(actorRole, approvalDto.status),
     totals: {
       totalEstimasi: decimalToMoneyString(calculateGrandTotal(allItems.map(amountOf))),
       headerCount: headerDtos.length,
@@ -231,16 +311,20 @@ function itemPermissionPayload(item: EstimationItemInput): Record<string, unknow
 // Baca
 // ---------------------------------------------------------------------------
 
-/** Daftar proyek beserta ringkasan estimasi (ADMIN, ESTIMATOR, QS). */
+/** Daftar proyek beserta ringkasan estimasi (ADMIN, DIREKSI, ESTIMATOR, QS). */
 export async function listEstimationProjects(
   actorId: string,
 ): Promise<EstimationProjectListDTO> {
   const actor = await authorizeGlobalAccess(actorId, ESTIMATION_READ_ROLES);
 
   const projects = await db.project.findMany({
-    where: actor.role === 'ADMIN' ? {} : { members: { some: { userId: actorId } } },
+    where:
+      actor.role === 'ADMIN' || actor.role === 'DIREKSI'
+        ? {}
+        : { members: { some: { userId: actorId } } },
     orderBy: [{ name: 'asc' }],
     include: {
+      estimationBudgetApproval: { select: { status: true } },
       estimationBudgetHeaders: {
         include: {
           items: { select: { qty: true, hargaSatuan: true } },
@@ -256,6 +340,7 @@ export async function listEstimationProjects(
 
     return {
       project: toProjectDto(project),
+      approvalStatus: project.estimationBudgetApproval?.status ?? 'DRAFT',
       headerCount: headers.length,
       itemCount: items.length,
       totalEstimasi: decimalToMoneyString(total),
@@ -292,7 +377,43 @@ export async function getEstimationBudget(
     include: { items: true },
   });
 
-  return toBudgetDto(access.project, headers);
+  const approval = await db.estimationBudgetApproval.findUnique({
+    where: { projectId },
+    include: {
+      submittedBy: { select: { id: true, name: true } },
+      approvedBy: { select: { id: true, name: true } },
+    },
+  });
+
+  const historyRows = approval
+    ? await db.activityLog.findMany({
+        where: { entityName: 'EstimationBudgetApproval', entityId: approval.id },
+        orderBy: { createdAt: 'desc' },
+        take: 20,
+        include: { user: { select: { id: true, name: true } } },
+      })
+    : [];
+  const approvalHistory: EstimationBudgetApprovalHistoryDTO[] = historyRows.flatMap((row) => {
+    const value = row.newValue as { status?: unknown; reason?: unknown } | null;
+    const statuses: EstimationBudgetApprovalStatusDTO[] = [
+      'DRAFT',
+      'DIAJUKAN',
+      'DISETUJUI',
+      'DITOLAK',
+    ];
+    return value && statuses.includes(value.status as EstimationBudgetApprovalStatusDTO)
+      ? [
+          {
+            status: value.status as EstimationBudgetApprovalStatusDTO,
+            actor: row.user,
+            reason: typeof value.reason === 'string' ? value.reason : null,
+            at: row.createdAt.toISOString(),
+          },
+        ]
+      : [];
+  });
+
+  return toBudgetDto(access.project, headers, approval, access.user.role, approvalHistory);
 }
 
 // ---------------------------------------------------------------------------
@@ -319,6 +440,7 @@ export async function createEstimationHeader(
   );
 
   const created = await withTransaction(async (tx) => {
+    await assertEstimationEditable(tx, projectId);
     const existing = await tx.estimationBudgetHeader.findMany({
       where: { projectId },
       select: { kodeBudget: true, sortOrder: true },
@@ -373,6 +495,7 @@ export async function deleteEstimationHeader(
   }
 
   await withTransaction(async (tx) => {
+    await assertEstimationEditable(tx, projectId);
     await tx.estimationBudgetHeader.delete({ where: { id: header.id } });
     await logActivity(
       {
@@ -550,6 +673,7 @@ export async function saveEstimationHeaderItems(
   const parsed = saveEstimationHeaderSchema.parse(input);
 
   const saved = await withTransaction(async (tx) => {
+    await assertEstimationEditable(tx, projectId);
     const header = await tx.estimationBudgetHeader.findFirst({
       where: { id: headerId, projectId },
     });
@@ -574,6 +698,7 @@ export async function saveEstimationBudget(
   const parsed = saveEstimationBudgetSchema.parse(input);
 
   await withTransaction(async (tx) => {
+    await assertEstimationEditable(tx, projectId);
     const headers = await tx.estimationBudgetHeader.findMany({ where: { projectId } });
     const byId = new Map(headers.map((header) => [header.id, header]));
 
@@ -585,6 +710,145 @@ export async function saveEstimationBudget(
       }
 
       await persistHeaderItems(tx, actorId, access.effectiveRole, header, entry.items);
+    }
+  });
+
+  return getEstimationBudget(actorId, projectId);
+}
+
+// ---------------------------------------------------------------------------
+// Approval Direksi (per proyek, seluruh budget)
+// ---------------------------------------------------------------------------
+
+/** Ajukan (ADMIN) atau setujui/tolak (DIREKSI) Budget Estimasi satu proyek. */
+export async function actOnEstimationBudget(
+  actorId: string,
+  projectId: string,
+  input: unknown,
+): Promise<EstimationBudgetDTO> {
+  const parsed: EstimationBudgetActionInput = estimationBudgetActionSchema.parse(input);
+  const isDecision = parsed.action === 'approve' || parsed.action === 'reject';
+
+  await authorizeProjectAccess(
+    actorId,
+    projectId,
+    isDecision ? ['DIREKSI'] : ESTIMATION_WRITE_ROLES,
+    { mode: isDecision ? 'read' : 'write', allowDireksiWrite: isDecision },
+  );
+
+  await withTransaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM projects WHERE id = ${projectId} FOR UPDATE`;
+    const existing = await tx.estimationBudgetApproval.findUnique({ where: { projectId } });
+    const status: EstimationBudgetApprovalStatus = existing?.status ?? 'DRAFT';
+    const now = new Date();
+    let data: {
+      status: EstimationBudgetApprovalStatus;
+      submittedAt?: Date | null;
+      submittedById?: string | null;
+      approvedAt?: Date | null;
+      approvedById?: string | null;
+      rejectedReason?: string | null;
+    };
+
+    if (parsed.action === 'submit') {
+      if (status !== 'DRAFT' && status !== 'DITOLAK') {
+        throw new ConflictError('Hanya budget Estimasi DRAFT/DITOLAK yang dapat diajukan.');
+      }
+      const itemCount = await tx.estimationBudgetItem.count({
+        where: { header: { projectId } },
+      });
+      if (itemCount === 0) {
+        throw new ValidationError('Budget Estimasi minimal memiliki satu item sebelum diajukan.');
+      }
+      data = {
+        status: 'DIAJUKAN',
+        submittedAt: now,
+        submittedById: actorId,
+        approvedAt: null,
+        approvedById: null,
+        rejectedReason: null,
+      };
+    } else if (parsed.action === 'approve') {
+      if (status !== 'DIAJUKAN') {
+        throw new ConflictError('Hanya budget Estimasi DIAJUKAN yang dapat disetujui.');
+      }
+      data = {
+        status: 'DISETUJUI',
+        approvedAt: now,
+        approvedById: actorId,
+        rejectedReason: null,
+      };
+    } else {
+      if (status !== 'DIAJUKAN') {
+        throw new ConflictError('Hanya budget Estimasi DIAJUKAN yang dapat ditolak.');
+      }
+      data = {
+        status: 'DITOLAK',
+        approvedAt: null,
+        approvedById: null,
+        rejectedReason: parsed.reason?.trim() ?? null,
+      };
+    }
+
+    const approval = await tx.estimationBudgetApproval.upsert({
+      where: { projectId },
+      create: { projectId, ...data },
+      update: data,
+    });
+
+    // Siklus notifikasi = jumlah pengajuan sebelumnya + 1 (unik per pengajuan ulang).
+    const cycle =
+      parsed.action === 'submit'
+        ? (await tx.activityLog.count({
+            where: { entityName: 'EstimationBudgetApproval', entityId: approval.id },
+          })) + 1
+        : 0;
+
+    await logActivity(
+      {
+        userId: actorId,
+        action: 'UPDATE',
+        entityName: 'EstimationBudgetApproval',
+        entityId: approval.id,
+        oldValue: { status },
+        newValue: { status: approval.status, reason: parsed.reason?.trim() ?? null },
+      },
+      tx,
+    );
+
+    if (parsed.action === 'submit') {
+      const [recipients, project] = await Promise.all([
+        tx.user.findMany({
+          where: { role: 'DIREKSI', isActive: true },
+          select: { id: true },
+        }),
+        tx.project.findUnique({
+          where: { id: projectId },
+          select: { code: true, name: true },
+        }),
+      ]);
+
+      if (recipients.length > 0 && project) {
+        await tx.notification.createMany({
+          data: recipients.map((user) => ({
+            userId: user.id,
+            projectId,
+            estimationBudgetApprovalId: approval.id,
+            approvalStep: cycle,
+            installmentType: 'ESTIMATION_BUDGET_APPROVAL',
+            title: 'Approval Budget Estimasi menunggu keputusan',
+            message: `${project.code} ${project.name} · Budget Estimasi diajukan ke Direksi`,
+            dueDate: now,
+            amount: new Prisma.Decimal(0),
+          })),
+          skipDuplicates: true,
+        });
+      }
+    } else {
+      await tx.notification.updateMany({
+        where: { estimationBudgetApprovalId: approval.id, isRead: false },
+        data: { isRead: true },
+      });
     }
   });
 

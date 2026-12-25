@@ -76,13 +76,23 @@ const initialBudget: EstimationBudgetDTO = {
     },
   ],
   totals: { totalEstimasi: '10950000.00', headerCount: 2, itemCount: 2 },
+  approval: {
+    status: 'DRAFT',
+    submittedAt: null,
+    submittedBy: null,
+    approvedAt: null,
+    approvedBy: null,
+    rejectedReason: null,
+  },
+  permissions: { canEdit: true, canSubmit: true, canDecide: false },
+  approvalHistory: [],
 };
 
-function renderWorkspace() {
+function renderWorkspace(budget: EstimationBudgetDTO = initialBudget) {
   const user = userEvent.setup();
   render(
     <ToastProvider>
-      <EstimationWorkspace initialBudget={initialBudget} />
+      <EstimationWorkspace initialBudget={budget} />
     </ToastProvider>,
   );
 
@@ -254,5 +264,82 @@ describe('Tab Divisi Estimasi', () => {
       'aria-pressed',
       'true',
     );
+  });
+
+  it('non-ADMIN tidak melihat tombol edit sama sekali', () => {
+    renderWorkspace({
+      ...initialBudget,
+      permissions: { canEdit: false, canSubmit: false, canDecide: false },
+    });
+
+    expect(screen.queryByRole('button', { name: 'Tambah Kode Budget' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Tambah Item' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Simpan Semua' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Hapus item I.A.1' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('QTY item I.A.1')).toBeDisabled();
+  });
+
+  it('ADMIN pada budget DISETUJUI tidak melihat tombol edit/ajukan', () => {
+    renderWorkspace({
+      ...initialBudget,
+      approval: { ...initialBudget.approval, status: 'DISETUJUI' },
+      permissions: { canEdit: false, canSubmit: false, canDecide: false },
+    });
+
+    expect(screen.getByText('Disetujui Direksi')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ajukan ke Direksi' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Simpan Semua' })).not.toBeInTheDocument();
+  });
+
+  it('Direksi melihat Setujui/Tolak hanya saat DIAJUKAN dan reject butuh alasan', async () => {
+    const { user } = renderWorkspace({
+      ...initialBudget,
+      approval: { ...initialBudget.approval, status: 'DIAJUKAN' },
+      permissions: { canEdit: false, canSubmit: false, canDecide: true },
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Tolak' }));
+    expect(screen.getByRole('button', { name: 'Ya, Tolak' })).toBeDisabled();
+    await user.type(
+      screen.getByPlaceholderText('Contoh: harga satuan belum sesuai penawaran'),
+      'Harga belum sesuai',
+    );
+    expect(screen.getByRole('button', { name: 'Ya, Tolak' })).toBeEnabled();
+  });
+
+  it('menampilkan riwayat pengajuan', () => {
+    renderWorkspace({
+      ...initialBudget,
+      approval: { ...initialBudget.approval, status: 'DITOLAK', rejectedReason: 'Harga belum sesuai' },
+      approvalHistory: [
+        {
+          status: 'DITOLAK',
+          actor: { id: 'direksi-1', name: 'Direksi Satu' },
+          reason: 'Harga belum sesuai',
+          at: '2026-12-25T10:00:00.000Z',
+        },
+        {
+          status: 'DIAJUKAN',
+          actor: { id: 'admin-1', name: 'Admin Satu' },
+          reason: null,
+          at: '2026-12-25T09:00:00.000Z',
+        },
+      ],
+      permissions: { canEdit: true, canSubmit: true, canDecide: false },
+    });
+
+    expect(screen.getByText('Riwayat Pengajuan')).toBeInTheDocument();
+    expect(screen.getByText(/Direksi Satu/)).toBeInTheDocument();
+    expect(screen.getByText(/Admin Satu/)).toBeInTheDocument();
+  });
+
+  it('Ajukan ke Direksi nonaktif selama perubahan belum disimpan', async () => {
+    const { user } = renderWorkspace();
+
+    expect(screen.getByRole('button', { name: 'Ajukan ke Direksi' })).toBeEnabled();
+    await user.clear(screen.getByLabelText('QTY item I.A.1'));
+    await user.type(screen.getByLabelText('QTY item I.A.1'), '200');
+
+    expect(screen.getByRole('button', { name: 'Ajukan ke Direksi' })).toBeDisabled();
   });
 });

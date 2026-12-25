@@ -53,6 +53,9 @@ function installmentLabel(type: NotificationDTO['installmentType']): string {
 }
 
 function notificationHref(notification: NotificationDTO): string {
+  if (notification.kind === 'ESTIMATION_APPROVAL') {
+    return `/estimasi/budget/${notification.projectId}`;
+  }
   if (notification.kind === 'FPB_APPROVAL') {
     return notification.fpbKind === 'OVERBUDGET'
       ? '/operasional/fpb/overbudget'
@@ -343,13 +346,16 @@ export function NotificationBell({ role, userId }: { role: Role; userId: string 
                           </span>
                           <span className="mt-0.5 block text-xs text-slate-600">
                             {notification.projectName} ·{' '}
-                            {notification.kind === 'FPB_APPROVAL'
-                              ? `FPB ${notification.fpbKind === 'OVERBUDGET' ? 'Overbudget' : 'Addendum'} · ${installmentLabel(notification.installmentType)}`
-                              : notification.kind === 'BILLING_DUE'
-                                ? `Tagihan ${notification.invoiceNumber ?? 'tanpa nomor'}`
-                                : `${notification.poNumber ?? 'Tanpa No. PO'} · ${installmentLabel(notification.installmentType)}`}
+                            {notification.kind === 'ESTIMATION_APPROVAL'
+                              ? 'Budget Estimasi · menunggu keputusan Direksi'
+                              : notification.kind === 'FPB_APPROVAL'
+                                ? `FPB ${notification.fpbKind === 'OVERBUDGET' ? 'Overbudget' : 'Addendum'} · ${installmentLabel(notification.installmentType)}`
+                                : notification.kind === 'BILLING_DUE'
+                                  ? `Tagihan ${notification.invoiceNumber ?? 'tanpa nomor'}`
+                                  : `${notification.poNumber ?? 'Tanpa No. PO'} · ${installmentLabel(notification.installmentType)}`}
                           </span>
-                          {notification.kind === 'FPB_APPROVAL' ? (
+                          {notification.kind === 'FPB_APPROVAL' ||
+                          notification.kind === 'ESTIMATION_APPROVAL' ? (
                             <span className="mt-0.5 block text-xs font-medium text-indigo-700">
                               {notification.message}
                             </span>

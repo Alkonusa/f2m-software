@@ -132,17 +132,18 @@ export function Sidebar({ user }: { user: AuthUser }) {
   const pathname = usePathname() ?? '/';
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [pending, setPending] = useState({ fpb: 0, purchaseOrder: 0 });
+  const [pending, setPending] = useState({ fpb: 0, purchaseOrder: 0, estimationBudget: 0 });
   const triggerRef = useRef<HTMLButtonElement>(null);
 
   const groups = visibleNavigationFor(user.role);
   const badges: Record<string, number> = {};
   if (pending.fpb > 0) badges['/operasional/fpb'] = pending.fpb;
   if (pending.purchaseOrder > 0) badges['/purchasing/po'] = pending.purchaseOrder;
+  if (pending.estimationBudget > 0) badges['/estimasi/budget'] = pending.estimationBudget;
 
   useEffect(() => {
     if (!OPERASIONAL_APPROVER_ROLES.includes(user.role)) {
-      setPending({ fpb: 0, purchaseOrder: 0 });
+      setPending({ fpb: 0, purchaseOrder: 0, estimationBudget: 0 });
       return;
     }
 
@@ -150,15 +151,20 @@ export function Sidebar({ user }: { user: AuthUser }) {
 
     const loadPending = () => {
       void Promise.resolve(
-        apiRequest<{ fpb: number; addendum: number; overbudget: number; purchaseOrder: number }>(
-          '/api/approvals/pending-count',
-        ),
+        apiRequest<{
+          fpb: number;
+          addendum: number;
+          overbudget: number;
+          purchaseOrder: number;
+          estimationBudget: number;
+        }>('/api/approvals/pending-count'),
       )
         .then((result) => {
           if (!cancelled && result) {
             setPending({
               fpb: (result.fpb ?? 0) + (result.addendum ?? 0) + (result.overbudget ?? 0),
               purchaseOrder: result.purchaseOrder ?? 0,
+              estimationBudget: result.estimationBudget ?? 0,
             });
           }
         })

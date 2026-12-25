@@ -106,9 +106,13 @@ export type {
 } from '@/server/services';
 
 export type {
+  EstimationBudgetApprovalDTO,
+  EstimationBudgetApprovalHistoryDTO,
+  EstimationBudgetApprovalStatusDTO,
   EstimationBudgetDTO,
   EstimationBudgetHeaderDTO,
   EstimationBudgetItemDTO,
+  EstimationBudgetPermissionsDTO,
   EstimationBudgetProjectDTO,
   EstimationProjectListDTO,
   EstimationProjectRowDTO,

@@ -100,3 +100,26 @@ export const estimationHeaderCreateSchema = z.object({
 });
 
 export type EstimationHeaderCreateInput = z.infer<typeof estimationHeaderCreateSchema>;
+
+/** Aksi approval budget per proyek; alasan wajib saat menolak. */
+export const estimationBudgetActionSchema = z
+  .object({
+    action: z.enum(['submit', 'approve', 'reject']),
+    reason: z
+      .string()
+      .trim()
+      .min(1, 'Alasan penolakan wajib diisi.')
+      .max(500, 'Alasan penolakan maksimal 500 karakter.')
+      .optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.action === 'reject' && !value.reason) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Alasan penolakan wajib diisi.',
+        path: ['reason'],
+      });
+    }
+  });
+
+export type EstimationBudgetActionInput = z.infer<typeof estimationBudgetActionSchema>;
