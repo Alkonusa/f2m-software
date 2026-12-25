@@ -94,6 +94,21 @@ describe('RBAC field-level: matriks 5 role', () => {
     },
   );
 
+  it.each([SystemRole.PIC_PROYEK, SystemRole.PM_PROYEK])(
+    '%s tidak boleh menulis logistik (TTM/FPMP), PIC tetap boleh approval FPB',
+    (role) => {
+      for (const entity of ['MaterialReceipt', 'MaterialIssue'] as const) {
+        expect(() => assertActionAllowed(role, entity, 'CREATE')).toThrow(ForbiddenError);
+        expect(() => assertActionAllowed(role, entity, 'DELETE')).toThrow(ForbiddenError);
+      }
+      expect(canWriteField(role, 'MaterialReceipt', 'formNumber')).toBe(false);
+      if (role === SystemRole.PIC_PROYEK) {
+        expect(canPerformAction(role, 'BudgetFpbApproval', 'UPDATE')).toBe(true);
+        expect(canPerformAction(role, 'MaterialRequestApproval', 'UPDATE')).toBe(true);
+      }
+    },
+  );
+
   it('PIC_PROYEK dan PM_PROYEK memiliki hak akses identik untuk sementara', () => {
     for (const entity of Object.keys(ENTITY_FIELDS) as Array<keyof typeof ENTITY_FIELDS>) {
       for (const field of ENTITY_FIELDS[entity]) {

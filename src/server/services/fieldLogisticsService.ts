@@ -53,7 +53,7 @@ const READ_ROLES: readonly SystemRole[] = [
   'PURCHASING',
 ];
 
-const WRITE_ROLES: readonly SystemRole[] = ['ADMIN', 'PIC_PROYEK', 'PM_PROYEK'];
+const WRITE_ROLES: readonly SystemRole[] = ['ADMIN'];
 
 // ---------------------------------------------------------------------------
 // DTO

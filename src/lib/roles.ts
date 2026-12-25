@@ -60,7 +60,7 @@ export const OPERASIONAL_APPROVER_ROLES: Role[] = ['DIREKSI', 'QS', 'PIC_PROYEK'
 
 /**
  * Role yang boleh membuka tab Logistik Lapangan (TTM, Gudang Proyek, FPMP).
- * Tulis dibatasi ke ADMIN/PIC Proyek/PM Proyek; sisanya read-only.
+ * Tulis hanya ADMIN; PIC/PM dan role lain read-only.
  */
 export const LOGISTICS_ROLES: Role[] = [
   'ADMIN',
@@ -71,7 +71,7 @@ export const LOGISTICS_ROLES: Role[] = [
   'PURCHASING',
 ];
 
-export const LOGISTICS_WRITE_ROLES: Role[] = ['ADMIN', 'PIC_PROYEK', 'PM_PROYEK'];
+export const LOGISTICS_WRITE_ROLES: Role[] = ['ADMIN'];
 
 /** Hanya ADMIN yang boleh membuat, mengubah, dan menghapus FPB. */
 export function canManageMaterialRequest(role: string): boolean {
@@ -119,9 +119,9 @@ export const ROLE_DESCRIPTIONS: Record<Role, string> = {
   ADMIN: 'Akses penuh seluruh proyek dan konfigurasi sistem.',
   DIREKSI: 'Akses baca (read-only) seluruh proyek dan laporan.',
   ESTIMATOR: 'Mengisi dan mengubah budget estimasi material pada proyek yang ditugaskan.',
-  PIC_PROYEK: 'Mengubah tanggal MOS pada proyek yang ditugaskan (sementara setara PM Proyek).',
+  PIC_PROYEK: 'Mengubah tanggal MOS dan menyetujui FPB pada proyek yang ditugaskan.',
   QS: 'Memverifikasi kuantitas, harga, dan addendum; menyetujui FPB pool Addendum.',
-  PM_PROYEK: 'Mengubah tanggal MOS pada proyek yang ditugaskan (sementara setara PIC Proyek).',
+  PM_PROYEK: 'Mengubah tanggal MOS pada proyek yang ditugaskan.',
   PURCHASING: 'Mengelola pengadaan, termin pembayaran PO, dan nilai anggaran.',
   KEUANGAN: 'Mengelola progres rencana, verifikasi bayar, dan tutup periode.',
 };

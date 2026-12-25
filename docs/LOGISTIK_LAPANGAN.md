@@ -56,10 +56,10 @@ Semua endpoint memakai prefix `/api`.
 ## RBAC
 
 - Baca: `ADMIN`, `DIREKSI`, `PIC_PROYEK`, `PM_PROYEK`, `KEUANGAN`, `PURCHASING`.
-- Tulis (TTM/FPMP): `ADMIN`, `PIC_PROYEK`, `PM_PROYEK`.
+- Tulis (TTM/FPMP): hanya `ADMIN`. PIC/PM Proyek read-only (hanya boleh mengisi MOS di tab pengadaan proyek).
 - Role non-global wajib menjadi anggota proyek (`ProjectMember`). `DIREKSI` read-only.
 
-Hak akses ini belum ditetapkan eksplisit oleh pengguna; dapat diubah di `fieldLogisticsService.ts` (`READ_ROLES`/`WRITE_ROLES`) dan di `src/server/rbac/constants.ts`.
+Penegakan: `WRITE_ROLES` di `fieldLogisticsService.ts`, policy di `src/server/rbac/constants.ts`, dan `LOGISTICS_WRITE_ROLES` di `src/lib/roles.ts`.
 
 ## Engine murni
 
@@ -81,7 +81,7 @@ Halaman mandiri `/lapangan` (grup sidebar **Lapangan**), setara Finance, Purchas
 - `src/app/lapangan/page.tsx` + `src/components/lapangan/logistics-workspace.tsx` — pemilih proyek lalu tiga sub-tab: **TTM**, **Gudang Proyek**, dan **FPMP**.
 - `src/components/projects/logistics-tab.tsx` — inti tampilan sub-tab; memuat data dari API di atas.
 - `src/components/projects/logistics-dialogs.tsx` — dialog buat TTM (pilih PO + qty per baris), buat FPMP (pilih stok + qty keluar), detail dokumen, dan konfirmasi hapus.
-- Halaman hanya dapat diakses role `LOGISTICS_ROLES` di `src/lib/roles.ts`; tombol tulis hanya untuk `ADMIN`, `PIC_PROYEK`, dan `PM_PROYEK`.
+- Halaman hanya dapat diakses role `LOGISTICS_ROLES` di `src/lib/roles.ts`; tombol tulis hanya untuk `ADMIN`.
 - Semua aksi async memakai guard klik ganda, state loading di `finally`, toast sukses, serta `Alert` error di dalam modal.
 - Tab logistik di workspace proyek sudah dipindahkan ke halaman mandiri ini.
 

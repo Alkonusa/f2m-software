@@ -272,32 +272,9 @@ function adminActions(): Readonly<Record<AuditEntity, readonly PermissionAction[
   >;
 }
 
-/**
- * Tim lapangan dipecah menjadi PIC Proyek dan PM Proyek. Untuk saat ini
- * kebijakan keduanya identik (setara LAPANGAN sebelumnya); pisahkan konstanta
- * ini saat hak akses masing-masing role ditetapkan.
- */
+/** PIC/PM Proyek: hanya mengisi tanggal MOS; halaman lain read-only. */
 const FIELD_TEAM_FIELD_POLICY = Object.freeze({
   PurchaseOrderItem: ['mosTargetDate'],
-  MaterialReceipt: ['purchaseOrderId', 'formNumber', 'receivedDate', 'notes'],
-  MaterialReceiptItem: [
-    'purchaseOrderLineId',
-    'materialMasterId',
-    'materialName',
-    'specification',
-    'uom',
-    'qtyReceived',
-    'sortOrder',
-  ],
-  MaterialIssue: ['formNumber', 'issueDate', 'notes'],
-  MaterialIssueItem: [
-    'projectStockId',
-    'materialMasterId',
-    'materialName',
-    'uom',
-    'qtyIssued',
-    'sortOrder',
-  ],
 });
 
 /** Kebijakan field yang boleh ditulis per role. */
@@ -412,13 +389,9 @@ function typeSafeActions(...values: PermissionAction[]): readonly PermissionActi
   return values;
 }
 
-/** Aksi tim lapangan sementara: sama untuk PIC Proyek dan PM Proyek. */
+/** PIC/PM: hanya UPDATE MOS. PIC tambahan approval FPB (Opsi A, dipertahankan). */
 const FIELD_TEAM_ACTION_POLICY = Object.freeze({
   PurchaseOrderItem: typeSafeActions('UPDATE'),
-  MaterialReceipt: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
-  MaterialReceiptItem: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
-  MaterialIssue: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
-  MaterialIssueItem: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
 });
 
 /** Aksi (CREATE/UPDATE/DELETE) yang diizinkan per role per entitas. */
