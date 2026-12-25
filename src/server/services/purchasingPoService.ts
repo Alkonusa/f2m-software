@@ -28,7 +28,7 @@ import {
   type PurchasingPoListQueryInput,
 } from '../validation';
 
-export const PURCHASING_PO_READ_ROLES = ['ADMIN', 'DIREKSI', 'PURCHASING', 'KEUANGAN'] as const;
+export const PURCHASING_PO_READ_ROLES = ['ADMIN', 'DIREKSI', 'PURCHASING'] as const;
 export const PURCHASING_PO_WRITE_ROLES = ['ADMIN', 'PURCHASING'] as const;
 
 export interface PurchasingPoLineDTO {
@@ -869,7 +869,7 @@ export async function listApprovedPurchaseOrderOptions(
   actorId: string,
   projectId: string,
 ): Promise<ApprovedPurchaseOrderOptionDTO[]> {
-  await authorizeProjectAccess(actorId, projectId, undefined, { mode: 'read' });
+  await authorizeProjectAccess(actorId, projectId, PURCHASING_PO_READ_ROLES, { mode: 'read' });
 
   const records = await db.purchaseOrder.findMany({
     where: { projectId, status: 'DISETUJUI', f2mItem: null },

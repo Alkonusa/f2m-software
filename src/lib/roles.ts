@@ -26,6 +26,12 @@ export const ROLE_LABELS: Record<Role, string> = {
 export const FINANCE_PO_ROLES: Role[] = ['ADMIN', 'DIREKSI', 'KEUANGAN', 'PURCHASING'];
 
 /**
+ * Role yang boleh membuka tab Purchasing (PO Purchasing, `/purchasing/po`).
+ * KEUANGAN tidak termasuk: aksesnya hanya lewat Finance > Semua PO.
+ */
+export const PURCHASING_PO_ROLES: Role[] = ['ADMIN', 'DIREKSI', 'PURCHASING'];
+
+/**
  * Role yang boleh membuka halaman Finance → Semua Tagihan.
  * PIC Proyek hanya melihat tagihan proyek tempat ia menjadi anggota.
  */

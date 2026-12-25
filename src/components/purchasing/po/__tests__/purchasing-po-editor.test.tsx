@@ -77,7 +77,7 @@ describe('PurchasingPoEditor', () => {
   });
 
   it('menyembunyikan aksi tulis untuk role pembaca', () => {
-    renderEditor('KEUANGAN');
+    renderEditor('DIREKSI');
     expect(screen.queryByRole('button', { name: 'Simpan' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Hapus' })).not.toBeInTheDocument();
   });

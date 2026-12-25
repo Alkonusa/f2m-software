@@ -91,6 +91,14 @@ describe('Navigasi RBAC Sidebar & AppHeader', () => {
       expect(screen.queryByRole('link', { name: 'Semua PO' })).not.toBeInTheDocument();
     }
 
+    const canSeePurchasing = ['ADMIN', 'DIREKSI', 'PURCHASING'].includes(role);
+
+    if (canSeePurchasing) {
+      expect(screen.getAllByRole('link', { name: 'PO Purchasing' }).length).toBeGreaterThan(0);
+    } else {
+      expect(screen.queryByRole('link', { name: 'PO Purchasing' })).not.toBeInTheDocument();
+    }
+
     const canSeeBilling = ['ADMIN', 'DIREKSI', 'KEUANGAN', 'PIC_PROYEK'].includes(role);
 
     if (canSeeBilling) {

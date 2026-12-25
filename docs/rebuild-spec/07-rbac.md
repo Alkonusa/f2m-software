@@ -28,7 +28,8 @@ roleEfektif = membership.projectRole ?? user.role
 | Portfolio Eksekutif (`/`) | semua role **kecuali** `ESTIMATOR` |
 | Kelola Anggota (`/admin/users`) | `ADMIN` |
 | Activity Log (`/admin/activity-logs`) | `ADMIN` |
-| Semua PO (`/finance/po`), PO Purchasing (`/purchasing/po`) | `ADMIN`, `DIREKSI`, `KEUANGAN`, `PURCHASING` |
+| Semua PO (`/finance/po`) | `ADMIN`, `DIREKSI`, `KEUANGAN`, `PURCHASING` |
+| PO Purchasing (`/purchasing/po`) | `ADMIN`, `DIREKSI`, `PURCHASING` |
 | Semua Tagihan (`/finance/tagihan`) | `ADMIN`, `DIREKSI`, `KEUANGAN`, `PIC_PROYEK` |
 | Budget Proyek (`/estimasi/budget`) | `ADMIN`, `ESTIMATOR`, `QS` |
 | Permintaan Barang (`/operasional/fpb`) | `ADMIN`, `DIREKSI`, `QS`, `PIC_PROYEK` |
@@ -98,7 +99,7 @@ Aturan tambahan: field sistem (`SYSTEM_MANAGED_FIELDS`, mis. `id`, `createdAt`, 
 | Opsi material | `ADMIN`, `ESTIMATOR` |
 | Estimasi Budget | `ADMIN`, `ESTIMATOR`, `QS`; non-ADMIN discoping |
 | FPB / Budget FPB | `ADMIN`, `DIREKSI`, `QS`, `PIC_PROYEK` |
-| PO Purchasing | `ADMIN`, `DIREKSI`, `PURCHASING`, `KEUANGAN` |
+| PO Purchasing | `ADMIN`, `DIREKSI`, `PURCHASING` |
 | Admin users/activity logs | `ADMIN` |
 | Notifikasi | semua login (ADMIN melihat semua, lainnya milik sendiri) |
 | Sinkron notifikasi | `KEUANGAN` |

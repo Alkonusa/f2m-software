@@ -5,6 +5,7 @@ import {
   LOGISTICS_ROLES,
   MASTER_DATA_ROLES,
   OPERASIONAL_ROLES,
+  PURCHASING_PO_ROLES,
   type Role,
 } from './roles';
 
@@ -101,7 +102,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         href: '/purchasing/po',
         label: 'PO Purchasing',
         description: 'PO Master per proyek dengan approval Direksi dan penautan ke item PO F2M.',
-        roles: FINANCE_PO_ROLES,
+        roles: PURCHASING_PO_ROLES,
       },
     ],
   },

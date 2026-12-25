@@ -5,7 +5,7 @@ import { AppShell } from '@/components/layout/app-shell';
 import { PurchasingPoWorkspace } from '@/components/purchasing/po/purchasing-po-workspace';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { FINANCE_PO_ROLES } from '@/lib/roles';
+import { PURCHASING_PO_ROLES } from '@/lib/roles';
 import { requireAuth } from '@/server/auth';
 import { listPurchasingPos, listPurchasingProjectOptions } from '@/server/services';
 
@@ -19,13 +19,12 @@ export const instant = false;
 export default async function PurchasingPurchaseOrdersPage() {
   const user = await requireAuth();
 
-  if (!FINANCE_PO_ROLES.includes(user.role)) {
+  if (!PURCHASING_PO_ROLES.includes(user.role)) {
     return (
       <AppShell user={user}>
         <div className="mx-auto max-w-lg space-y-3 py-16 text-center">
           <Alert tone="danger" title="Akses ditolak">
-            Halaman Purchase Order hanya dapat diakses oleh ADMIN, DIREKSI, KEUANGAN, dan
-            PURCHASING.
+            Halaman Purchase Order hanya dapat diakses oleh ADMIN, DIREKSI, dan PURCHASING.
           </Alert>
           <Link href="/">
             <Button variant="outline">Kembali ke Portfolio Dashboard</Button>
