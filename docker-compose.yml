@@ -18,31 +18,29 @@ services:
     ports:
       - "${DB_PORT:-5432}:5432"
 
-  # app:
-  #   build:
-  #     context: .
-  #     dockerfile: Dockerfile
-  #   container_name: f2m-mos-app
-  #   restart: unless-stopped
-  #   depends_on:
-  #     db:
-  #       condition: service_healthy
-  #   # Semua variabel aplikasi dibaca dari `.env` (salin dari `.env.example`).
-  #   env_file:
-  #     - .env
-  #   environment:
-  #     # Override runtime container.
-  #     NODE_ENV: production
-  #     PORT: 3000
-  #     HOSTNAME: 0.0.0.0
-  #     # Selalu arahkan ke service PostgreSQL internal Docker, bukan localhost.
-  #     # Password tidak di-hardcode; diambil dari `.env`.
-  #     DATABASE_URL: postgresql://${POSTGRES_USER:?POSTGRES_USER wajib diisi}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD wajib diisi}@db:5432/${POSTGRES_DB:?POSTGRES_DB wajib diisi}?schema=public
-  #     # Validasi fail-fast untuk secret wajib.
-  #     AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET wajib diisi (minimal 16 karakter)}
-  #     ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD wajib diisi (minimal 8 karakter)}
-  #   ports:
-  #     - "${APP_PORT:-3000}:3000"
+  app:
+    image: alkonusa/software:latest
+    container_name: alkonusa_app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    # Semua variabel aplikasi dibaca dari `.env` (salin dari `.env.example`).
+    env_file:
+      - .env
+    environment:
+      # Override runtime container.
+      NODE_ENV: production
+      PORT: 3000
+      HOSTNAME: 0.0.0.0
+      # Selalu arahkan ke service PostgreSQL internal Docker, bukan localhost.
+      # Password tidak di-hardcode; diambil dari `.env`.
+      DATABASE_URL: postgresql://${POSTGRES_USER:?POSTGRES_USER wajib diisi}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD wajib diisi}@db:5432/${POSTGRES_DB:?POSTGRES_DB wajib diisi}?schema=public
+      # Validasi fail-fast untuk secret wajib.
+      AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET wajib diisi (minimal 16 karakter)}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD wajib diisi (minimal 8 karakter)}
+    ports:
+      - "${APP_PORT:-3000}:3000"
 
 volumes:
   db_data:

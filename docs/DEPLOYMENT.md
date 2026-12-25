@@ -71,9 +71,9 @@ Akses aplikasi di `http://localhost:${APP_PORT:-3000}`.
 `CMD` pada `Dockerfile` menjalankan urutan berikut:
 
 ```sh
-./node_modules/.bin/prisma db push --skip-generate   # 1. sinkronisasi skema
-node prisma/seed.js                                   # 2. akun ADMIN awal
-exec node server.js                                   # 3. server Next.js
+node ./node_modules/prisma/build/index.js db push --skip-generate --accept-data-loss   # 1. sinkronisasi skema (terima peringatan kehilangan data)
+node prisma/seed.js                                                # 2. akun ADMIN awal
+exec node server.js                                                # 3. server Next.js
 ```
 
 1. **`prisma db push`** dipakai karena folder `prisma/migrations` belum memuat
