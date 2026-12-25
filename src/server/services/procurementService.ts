@@ -627,6 +627,9 @@ async function upsertPurchaseOrderInTransaction(
       await tx.poPaymentTerm.deleteMany({ where: { id: { in: removeIds } } });
     }
 
+    const toCreate: Prisma.PoPaymentTermCreateManyInput[] = [];
+    const updates: { id: string; data: Prisma.PoPaymentTermUpdateInput }[] = [];
+
     for (const term of resolvedTerms) {
       const data = {
         label: term.label,
@@ -644,13 +647,17 @@ async function upsertPurchaseOrderInTransaction(
         notes: term.notes,
       };
 
-      if (term.id) {
-        await tx.poPaymentTerm.update({ where: { id: term.id }, data });
-      } else {
-        await tx.poPaymentTerm.create({
-          data: { ...data, purchaseOrderItemId },
-        });
-      }
+      if (term.id) updates.push({ id: term.id, data });
+      else toCreate.push({ ...data, purchaseOrderItemId });
+    }
+
+    if (toCreate.length > 0) {
+      await tx.poPaymentTerm.createMany({ data: toCreate });
+    }
+    if (updates.length > 0) {
+      await Promise.all(
+        updates.map((u) => tx.poPaymentTerm.update({ where: { id: u.id }, data: u.data })),
+      );
     }
   } else if (existingTerms.length === 0) {
     // Setiap PO wajib memiliki minimal satu termin. PO baru otomatis mendapat
@@ -701,13 +708,16 @@ async function upsertPurchaseOrderInTransaction(
       );
     }
 
-    for (const term of rebalanced) {
-      if (term.id === null) continue;
-
-      await tx.poPaymentTerm.update({
-        where: { id: term.id },
-        data: { amount: term.amount.toFixed(2) },
-      });
+    const rebalancedUpdates = rebalanced.filter((term) => term.id !== null);
+    if (rebalancedUpdates.length > 0) {
+      await Promise.all(
+        rebalancedUpdates.map((term) =>
+          tx.poPaymentTerm.update({
+            where: { id: term.id as string },
+            data: { amount: term.amount.toFixed(2) },
+          }),
+        ),
+      );
     }
   }
 

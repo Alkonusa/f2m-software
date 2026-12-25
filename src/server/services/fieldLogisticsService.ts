@@ -665,7 +665,9 @@ export async function createMaterialReceipt(
       include: RECEIPT_INCLUDE,
     });
 
+    const movementData: Prisma.ProjectStockMovementCreateManyInput[] = [];
     for (const item of header.items) {
+      // eslint-disable-next-line prisma-n1/no-n1-loop -- sequential upsert: needs stock row result and per-key atomic increment
       const stock = await tx.projectStock.upsert({
         where: {
           projectId_materialMasterId_uom: {
@@ -689,19 +691,20 @@ export async function createMaterialReceipt(
         },
       });
 
-      await tx.projectStockMovement.create({
-        data: {
-          projectId,
-          materialMasterId: stock.materialMasterId,
-          materialName: stock.materialName,
-          uom: stock.uom,
-          qty: item.qtyReceived,
-          source: 'TTM',
-          sourceId: header.id,
-          sourceNumber: header.formNumber ?? header.receiptNumber,
-          movementDate: header.receivedDate,
-        },
+      movementData.push({
+        projectId,
+        materialMasterId: stock.materialMasterId,
+        materialName: stock.materialName,
+        uom: stock.uom,
+        qty: item.qtyReceived,
+        source: 'TTM',
+        sourceId: header.id,
+        sourceNumber: header.formNumber ?? header.receiptNumber,
+        movementDate: header.receivedDate,
       });
+    }
+    if (movementData.length > 0) {
+      await tx.projectStockMovement.createMany({ data: movementData });
     }
 
     await logActivity(
@@ -740,6 +743,26 @@ export async function deleteMaterialReceipt(
       throw new NotFoundError('TTM tidak ditemukan pada proyek ini.');
     }
 
+    const stockKeys = Array.from(
+      new Map(
+        header.items
+          .filter((item) => item.materialMasterId)
+          .map((item) => [
+            `${item.materialMasterId}\0${item.uom}`,
+            { materialMasterId: item.materialMasterId as string, uom: item.uom },
+          ]),
+      ).values(),
+    );
+    const stocks = stockKeys.length
+      ? await tx.projectStock.findMany({
+          where: { projectId, OR: stockKeys },
+        })
+      : [];
+    const stockMap = new Map(
+      stocks.map((stock) => [`${stock.materialMasterId}\0${stock.uom}`, stock]),
+    );
+
+    const stockUpdates: { id: string; qtyReceived: Decimal }[] = [];
     for (const item of header.items) {
       if (!item.materialMasterId) {
         throw new ConflictError(
@@ -747,16 +770,7 @@ export async function deleteMaterialReceipt(
         );
       }
 
-      const stock = await tx.projectStock.findUnique({
-        where: {
-          projectId_materialMasterId_uom: {
-            projectId,
-            materialMasterId: item.materialMasterId,
-            uom: item.uom,
-          },
-        },
-      });
-
+      const stock = stockMap.get(`${item.materialMasterId}\0${item.uom}`);
       if (!stock) {
         throw new ConflictError('Saldo gudang untuk material TTM ini tidak ditemukan.');
       }
@@ -764,20 +778,27 @@ export async function deleteMaterialReceipt(
       await lockRow(tx, 'project_stocks', stock.id);
 
       const remaining = stock.qtyOnHand.minus(item.qtyReceived);
-
       if (remaining.lt(0)) {
         throw new ConflictError(
           `TTM tidak dapat dihapus: material "${item.materialName}" sudah keluar lewat FPMP. Batalkan FPMP terkait lebih dulu.`,
         );
       }
 
-      await tx.projectStock.update({
-        where: { id: stock.id },
-        data: {
-          qtyOnHand: { decrement: item.qtyReceived },
-          qtyIn: { decrement: item.qtyReceived },
-        },
-      });
+      stockUpdates.push({ id: stock.id, qtyReceived: item.qtyReceived });
+    }
+
+    if (stockUpdates.length > 0) {
+      await Promise.all(
+        stockUpdates.map((u) =>
+          tx.projectStock.update({
+            where: { id: u.id },
+            data: {
+              qtyOnHand: { decrement: u.qtyReceived },
+              qtyIn: { decrement: u.qtyReceived },
+            },
+          }),
+        ),
+      );
     }
 
     await tx.projectStockMovement.deleteMany({
@@ -1008,30 +1029,32 @@ export async function createMaterialIssue(
       include: ISSUE_INCLUDE,
     });
 
-    for (const item of header.items) {
+    const issueMovements: Prisma.ProjectStockMovementCreateManyInput[] = [];
+    const stockDecrements = header.items.map((item) => {
       const stock = stockById.get(item.projectStockId)!;
-
-      await tx.projectStock.update({
+      issueMovements.push({
+        projectId,
+        materialMasterId: stock.materialMasterId,
+        materialName: stock.materialName,
+        uom: stock.uom,
+        qty: item.qtyIssued.negated(),
+        source: 'FPMP',
+        sourceId: header.id,
+        sourceNumber: header.formNumber ?? header.issueNumber,
+        movementDate: header.issueDate,
+      });
+      return tx.projectStock.update({
         where: { id: stock.id },
         data: {
           qtyOnHand: { decrement: item.qtyIssued },
           qtyOut: { increment: item.qtyIssued },
         },
       });
+    });
 
-      await tx.projectStockMovement.create({
-        data: {
-          projectId,
-          materialMasterId: stock.materialMasterId,
-          materialName: stock.materialName,
-          uom: stock.uom,
-          qty: item.qtyIssued.negated(),
-          source: 'FPMP',
-          sourceId: header.id,
-          sourceNumber: header.formNumber ?? header.issueNumber,
-          movementDate: header.issueDate,
-        },
-      });
+    if (stockDecrements.length > 0) await Promise.all(stockDecrements);
+    if (issueMovements.length > 0) {
+      await tx.projectStockMovement.createMany({ data: issueMovements });
     }
 
     await logActivity(
@@ -1070,16 +1093,20 @@ export async function deleteMaterialIssue(
       throw new NotFoundError('FPMP tidak ditemukan pada proyek ini.');
     }
 
+    const stockRestores: { id: string; qtyIssued: Decimal }[] = [];
     for (const item of header.items) {
       await lockRow(tx, 'project_stocks', item.projectStockId);
-
-      await tx.projectStock.update({
-        where: { id: item.projectStockId },
-        data: {
-          qtyOnHand: { increment: item.qtyIssued },
-          qtyOut: { decrement: item.qtyIssued },
-        },
-      });
+      stockRestores.push({ id: item.projectStockId, qtyIssued: item.qtyIssued });
+    }
+    if (stockRestores.length > 0) {
+      await Promise.all(
+        stockRestores.map((u) =>
+          tx.projectStock.update({
+            where: { id: u.id },
+            data: { qtyOnHand: { increment: u.qtyIssued }, qtyOut: { decrement: u.qtyIssued } },
+          }),
+        ),
+      );
     }
 
     await tx.projectStockMovement.deleteMany({

@@ -1071,6 +1071,7 @@ async function saveProgressRows(
       }
     }
 
+    const upserts: Promise<unknown>[] = [];
     for (const plan of parsed.plans) {
       const existing = existingByKey.get(
         `${plan.periodYear}-${String(plan.periodMonth).padStart(2, "0")}`,
@@ -1104,19 +1105,24 @@ async function saveProgressRows(
       };
 
       if (target === "PLAN") {
-        await tx.monthlyProgressPlan.upsert({
-          where,
-          create: data,
-          update: { cumulativeProgress: plan.cumulativeProgress },
-        });
+        upserts.push(
+          tx.monthlyProgressPlan.upsert({
+            where,
+            create: data,
+            update: { cumulativeProgress: plan.cumulativeProgress },
+          }),
+        );
       } else {
-        await tx.monthlyProgressRealization.upsert({
-          where,
-          create: data,
-          update: { cumulativeProgress: plan.cumulativeProgress },
-        });
+        upserts.push(
+          tx.monthlyProgressRealization.upsert({
+            where,
+            create: data,
+            update: { cumulativeProgress: plan.cumulativeProgress },
+          }),
+        );
       }
     }
+    if (upserts.length > 0) await Promise.all(upserts);
 
     await logActivity(
       {
