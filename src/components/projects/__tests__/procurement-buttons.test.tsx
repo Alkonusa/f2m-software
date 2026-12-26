@@ -454,6 +454,30 @@ describe('BudgetItemDialog', () => {
     expect(screen.getByRole('button', { name: 'Simpan Item' })).toBeEnabled();
     expect(onClose).not.toHaveBeenCalled();
   });
+
+  it('tanpa divisi: tombol Simpan nonaktif dan tidak mengirim divisionId kosong', async () => {
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <BudgetItemDialog
+        open
+        onClose={onClose}
+        projectId="project-1"
+        divisions={[]}
+        onSaved={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Divisi pekerjaan belum tersedia',
+    );
+    const submit = screen.getByRole('button', { name: 'Simpan Item' });
+    expect(submit).toBeDisabled();
+
+    await user.click(submit);
+    expect(apiRequestMock).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
 });
 
 describe('ProcurementTab', () => {
@@ -534,5 +558,20 @@ describe('ProcurementTab', () => {
     expect(screen.queryByRole('button', { name: 'Split PO' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Ubah' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Hapus' })).not.toBeInTheDocument();
+  });
+
+  it('proyek tanpa divisi menampilkan peringatan divisi belum tersedia', () => {
+    render(
+      <ProcurementTab
+        project={makeProject({ divisions: [], divisionCount: 0 })}
+        procurement={makeProcurement({ items: [] })}
+        effectiveRole="ADMIN"
+        notify={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Divisi pekerjaan belum tersedia',
+    );
   });
 });

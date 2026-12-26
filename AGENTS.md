@@ -15,10 +15,14 @@
 
 ## Architecture & Boundaries
 
+- **Hemat Request:** Jangan scan seluruh repo; baca hanya file/doc yang disebut di prompt atau benar-benar terdampak langsung oleh tugas.
+
+## Architecture & Boundaries
+
 - `src/core/engine/`: TypeScript murni (DILARANG mengimpor `react`, `next`, atau `@prisma/client`).
 - `src/server/`: Prisma `db.ts`, auth, RBAC, mutasi transaksional, audit logger (`ActivityLog`).
 - `src/app/`: Halaman & komponen UI App Router.
-- **Schema & Engine:** Jangan ubah `prisma/schema.prisma` secara sepihak; baca `docs/DOKUMENTASI_DAN_BLUEPRINT_F2M_MOS_CASHFLOW.md` dulu.
+- **Schema & Engine:** Jangan ubah `prisma/schema.prisma` secara sepihak
 
 ## Core Domain Rules (Current)
 

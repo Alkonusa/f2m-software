@@ -1,6 +1,6 @@
 import { Prisma, type ProjectStatus, type SystemRole } from "@prisma/client";
 
-import { db, withTransaction } from "../db";
+import { db, withTransaction, type DbClient } from "../db";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import {
   assertFieldPermissions,
@@ -162,7 +162,7 @@ export async function getProjectDetail(
 ): Promise<ProjectDetailDTO> {
   await authorizeProjectAccess(userId, projectId, undefined, { mode: "read" });
 
-  return loadProjectDetail(projectId);
+  return loadProjectDetail(userId, projectId);
 }
 
 /**
@@ -175,10 +175,13 @@ export async function getProjectMasterDetail(
 ): Promise<ProjectDetailDTO> {
   await authorizeGlobalAccess(userId, ["ADMIN", "ESTIMATOR"]);
 
-  return loadProjectDetail(projectId);
+  return loadProjectDetail(userId, projectId);
 }
 
-async function loadProjectDetail(projectId: string): Promise<ProjectDetailDTO> {
+async function loadProjectDetail(
+  userId: string,
+  projectId: string,
+): Promise<ProjectDetailDTO> {
   const project = await db.project.findUnique({
     where: { id: projectId },
     include: {
@@ -212,6 +215,16 @@ async function loadProjectDetail(projectId: string): Promise<ProjectDetailDTO> {
     throw new NotFoundError("Proyek tidak ditemukan.");
   }
 
+  // Self-heal: pastikan 5 divisi pekerjaan standar (A–E) tersedia agar tab
+  // Pengadaan tidak kosong karena divisionId bermasalah/tidak ada.
+  await backfillStandardDivisions(db, userId, projectId);
+
+  const divisions = await db.division.findMany({
+    where: { projectId },
+    orderBy: { sortOrder: "asc" },
+    include: { _count: { select: { budgetItems: true } } },
+  });
+
   const purchaseOrderCount = await db.purchaseOrderItem.count({
     where: { budgetItem: { projectId } },
   });
@@ -234,7 +247,7 @@ async function loadProjectDetail(projectId: string): Promise<ProjectDetailDTO> {
       retentionPeriodMonths: contract.retentionPeriodMonths,
       progressPlanCount: contract._count.progressPlans,
     })),
-    divisions: project.divisions.map((division) => ({
+    divisions: divisions.map((division) => ({
       id: division.id,
       code: division.code,
       name: division.name,
@@ -256,20 +269,50 @@ async function loadProjectDetail(projectId: string): Promise<ProjectDetailDTO> {
   };
 }
 
-/** Memastikan 5 divisi pekerjaan standar tersedia (idempoten). */
-export async function ensureStandardDivisions(
-  tx: Prisma.TransactionClient,
+/** Menyisipkan dan mencatat divisi pekerjaan standar yang hilang pada proyek. */
+export async function backfillStandardDivisions(
+  tx: DbClient,
+  userId: string,
   projectId: string,
-): Promise<void> {
-  await tx.division.createMany({
-    data: STANDARD_DIVISIONS.map((division) => ({
-      projectId,
-      code: division.code,
-      name: division.name,
-      sortOrder: division.sortOrder,
-    })),
-    skipDuplicates: true,
+): Promise<{ created: Array<{ code: string; name: string; id: string }> }> {
+  const existing = await tx.division.findMany({
+    where: { projectId },
+    select: { code: true, id: true },
   });
+  const existingCodes = new Set(existing.map((row) => row.code));
+
+  const missing = STANDARD_DIVISIONS.filter(
+    (division) => !existingCodes.has(division.code),
+  );
+
+  if (missing.length === 0) return { created: [] };
+
+  const created: Array<{ code: string; name: string; id: string }> = [];
+  for (const division of missing) {
+    const row = await tx.division.create({
+      data: {
+        projectId,
+        code: division.code,
+        name: division.name,
+        sortOrder: division.sortOrder,
+      },
+    });
+
+    created.push({ code: row.code, name: row.name, id: row.id });
+
+    await logActivity(
+      {
+        userId,
+        action: "CREATE",
+        entityName: "Division",
+        entityId: row.id,
+        newValue: { projectId, code: row.code, name: row.name },
+      },
+      tx,
+    );
+  }
+
+  return { created };
 }
 
 /** Membuat proyek baru (1 Master = 1 Proyek) beserta 5 divisi standar dan kontraknya. */
@@ -346,27 +389,7 @@ export async function createProject(
       tx,
     );
 
-    for (const division of STANDARD_DIVISIONS) {
-      const created = await tx.division.create({
-        data: {
-          projectId: project.id,
-          code: division.code,
-          name: division.name,
-          sortOrder: division.sortOrder,
-        },
-      });
-
-      await logActivity(
-        {
-          userId,
-          action: "CREATE",
-          entityName: "Division",
-          entityId: created.id,
-          newValue: { code: created.code, name: created.name },
-        },
-        tx,
-      );
-    }
+    await backfillStandardDivisions(tx, userId, project.id);
 
     for (const contract of contracts) {
       const createdContract = await tx.contract.create({

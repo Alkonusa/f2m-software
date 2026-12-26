@@ -65,6 +65,9 @@ vi.mock('../db', () => {
       }),
     },
     division: {
+      findMany: vi.fn(async () =>
+        state.divisions.map((division) => ({ ...division, code: division.code })),
+      ),
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         const division = {
           id: `division-${state.divisions.length + 1}`,
@@ -116,6 +119,18 @@ vi.mock('../db', () => {
       },
       // Estimator TIDAK menjadi anggota proyek baru (dialog tidak mengirim members).
       projectMember: { findUnique: vi.fn(async () => null) },
+      division: {
+        findMany: vi.fn(async () => state.divisions.map((division) => ({ ...division }))),
+        create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+          const division = {
+            id: `division-${state.divisions.length + 1}`,
+            ...data,
+            _count: { budgetItems: 0 },
+          };
+          state.divisions.push(division);
+          return division;
+        }),
+      },
       purchaseOrderItem: { count: vi.fn(async () => 0) },
       activityLog: { create: vi.fn(async () => ({})) },
       $transaction: vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
@@ -127,7 +142,10 @@ vi.mock('../db', () => {
   };
 });
 
-import { createProject } from '../services/projectService';
+import {
+  createProject,
+  getProjectMasterDetail,
+} from '../services/projectService';
 
 const INPUT = {
   code: 'F2M-EST-001',
@@ -182,5 +200,43 @@ describe('createProject (Simpan Proyek) — role ESTIMATOR', () => {
       status: 401,
     });
     expect(state.project).toBeNull();
+  });
+
+  it('proyek lama tanpa divisi otomatis dipulihkan dengan 5 divisi standar (self-heal)', async () => {
+    // Simulasi proyek lama yang datanya rusak: 0 divisi.
+    state.project = {
+      id: 'project-1',
+      code: 'F2M-OLD-001',
+      name: 'Proyek Lama Tanpa Divisi',
+      status: 'AKTIF',
+      location: null,
+      ownerName: null,
+      startDate: null,
+      cashFlowStartYear: 2026,
+      cashFlowStartMonth: 1,
+      cashFlowEndYear: 2027,
+      cashFlowEndMonth: 12,
+      createdAt: new Date('2026-01-05T00:00:00.000Z'),
+      updatedAt: new Date('2026-01-05T00:00:00.000Z'),
+      contracts: [],
+      members: [],
+      _count: { divisions: 0, budgetItems: 0 },
+    } as unknown as Record<string, unknown>;
+
+    const first = await getProjectMasterDetail(ESTIMATOR.id, 'project-1');
+
+    expect(first.divisions).toHaveLength(5);
+    expect(first.divisions.map((division) => division.code)).toEqual([
+      'A',
+      'B',
+      'C',
+      'D',
+      'E',
+    ]);
+    expect(state.divisions).toHaveLength(5);
+
+    // Idempoten: panggilan kedua tidak menambah divisi.
+    await getProjectMasterDetail(ESTIMATOR.id, 'project-1');
+    expect(state.divisions).toHaveLength(5);
   });
 });

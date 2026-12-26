@@ -46,10 +46,26 @@ export function BudgetItemDialog({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
+  // Opsi divisi: daftar divisi proyek, ditambah divisi item saat mode ubah
+  // agar item lama tetap tampil meski divisinya tidak ada di daftar.
+  const divisionOptions =
+    budgetItem && !divisions.some((division) => division.id === budgetItem.divisionId)
+      ? [
+          ...divisions,
+          {
+            id: budgetItem.divisionId,
+            code: budgetItem.divisionCode,
+            name: budgetItem.divisionName,
+            sortOrder: 0,
+            itemCount: 0,
+          },
+        ]
+      : divisions;
+
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (loading) {
+    if (loading || !divisionId) {
       return;
     }
 
@@ -109,14 +125,25 @@ export function BudgetItemDialog({
           </Alert>
         ) : null}
 
+        {divisionOptions.length === 0 ? (
+          <Alert tone="warning" title="Divisi pekerjaan belum tersedia">
+            Proyek ini belum memiliki divisi pekerjaan. Muat ulang halaman —
+            divisi standar A–E dibuat otomatis saat detail proyek dibuka.
+          </Alert>
+        ) : null}
+
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Divisi Pekerjaan" required>
+          <Field
+            label="Divisi Pekerjaan"
+            required
+            error={fieldErrorMessage(error, 'divisionId')}
+          >
             <Select
               value={divisionId}
               onChange={(event) => setDivisionId(event.target.value)}
-              disabled={budgetItem !== undefined}
+              disabled={budgetItem !== undefined || divisionOptions.length === 0}
             >
-              {divisions.map((division) => (
+              {divisionOptions.map((division) => (
                 <option key={division.id} value={division.id}>
                   {division.code} — {division.name}
                 </option>
@@ -186,7 +213,7 @@ export function BudgetItemDialog({
           <Button type="button" variant="outline" onClick={onClose} disabled={loading}>
             Batal
           </Button>
-          <Button type="submit" loading={loading}>
+          <Button type="submit" loading={loading} disabled={!divisionId}>
             Simpan Item
           </Button>
         </div>
