@@ -69,7 +69,7 @@ export const OPERASIONAL_APPROVER_ROLES: Role[] = ['DIREKSI', 'QS', 'PIC_PROYEK'
 
 /**
  * Role yang boleh membuka tab Logistik Lapangan (TTM, Gudang Proyek, FPMP).
- * Tulis hanya ADMIN; PIC/PM dan role lain read-only.
+ * Tulis: ADMIN, PIC/PM Proyek. Role lain read-only.
  */
 export const LOGISTICS_ROLES: Role[] = [
   'ADMIN',
@@ -80,7 +80,7 @@ export const LOGISTICS_ROLES: Role[] = [
   'PURCHASING',
 ];
 
-export const LOGISTICS_WRITE_ROLES: Role[] = ['PIC_PROYEK', 'PM_PROYEK'];
+export const LOGISTICS_WRITE_ROLES: Role[] = ['ADMIN', 'PIC_PROYEK', 'PM_PROYEK'];
 
 /**
  * Role yang boleh membuka modul Laporan (rekap perbandingan lintas proyek).

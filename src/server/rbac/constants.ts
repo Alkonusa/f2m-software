@@ -383,7 +383,7 @@ export const ROLE_FIELD_POLICIES: Readonly<Record<SystemRole, Readonly<Record<st
       PeriodSnapshot: ['snapshotName', 'periodYear', 'periodMonth'],
     }),
     [SystemRole.ACCOUNTING]: Object.freeze({
-      PurchaseInvoice: typeSafeActions('CREATE'),
+      PurchaseInvoice: ['invoiceNumber', 'invoiceDate', 'paymentDeadline', 'notes', 'status', 'voidReason'],
     }),
   });
 
@@ -442,7 +442,7 @@ export const ROLE_ACTION_POLICIES: Readonly<
     PeriodSnapshot: typeSafeActions('CREATE'),
   }),
   [SystemRole.ACCOUNTING]: Object.freeze({
-    PurchaseInvoice: typeSafeActions('CREATE'),
+    PurchaseInvoice: typeSafeActions('CREATE', 'UPDATE'),
   }),
 });
 

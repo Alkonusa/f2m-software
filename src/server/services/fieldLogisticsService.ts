@@ -24,12 +24,14 @@ import { formatDatabaseDate, toDatabaseDate } from '../validation/dates';
 import {
   LOGISTICS_PAGE_SIZE,
   logisticsDocumentActionSchema,
+  fpmpSourceQuerySchema,
   materialIssueCreateSchema,
   materialIssueListQuerySchema,
   materialReceiptCreateSchema,
   materialReceiptListQuerySchema,
   projectStockQuerySchema,
   type LogisticsDocumentActionInput,
+  type FpmpSourceQuery,
   type MaterialIssueCreateInput,
   type MaterialIssueListQuery,
   type MaterialReceiptCreateInput,
@@ -56,7 +58,7 @@ const READ_ROLES: readonly SystemRole[] = [
 ];
 
 /** Pemilik dokumen logistik: membuat, mengajukan, dan memposting TTM/FPMP. */
-const WRITE_ROLES: readonly SystemRole[] = ['PIC_PROYEK', 'PM_PROYEK'];
+const WRITE_ROLES: readonly SystemRole[] = ['ADMIN', 'PIC_PROYEK', 'PM_PROYEK'];
 const POST_ROLES: readonly SystemRole[] = WRITE_ROLES;
 
 // ---------------------------------------------------------------------------
@@ -188,6 +190,24 @@ export interface MaterialIssueDTO extends MaterialIssueSummaryDTO {
 
 export interface MaterialIssueListDTO {
   issues: MaterialIssueSummaryDTO[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
+export interface FpmpSourceItemDTO {
+  projectStockId: string;
+  materialMasterId: string;
+  materialName: string;
+  uom: string;
+  qtyOnHand: string;
+  ttmNumbers: string[];
+  ttmSoftware: string[];
+  ttmManual: string[];
+}
+export interface FpmpSourceListDTO {
+  items: FpmpSourceItemDTO[];
   total: number;
   page: number;
   pageSize: number;
@@ -926,9 +946,10 @@ export async function actOnMaterialReceipt(
     }
 
     if (parsed.action === 'post') {
-      if (header.status !== 'DISETUJUI') {
-        throw new ConflictError('Hanya TTM DISETUJUI yang dapat diposting.');
+      if (header.status !== 'DRAFT' && header.status !== 'DIAJUKAN' && header.status !== 'DISETUJUI') {
+        throw new ConflictError('Hanya TTM DRAFT yang dapat diposting.');
       }
+      if (header.items.length === 0) throw new ValidationError('TTM minimal memiliki satu item.');
       const order = await tx.purchaseOrder.findFirst({
         where: { id: header.purchaseOrderId, projectId },
         include: { lines: true },
@@ -1226,6 +1247,97 @@ export async function getMaterialIssue(
   return toIssueDto(row);
 }
 
+export async function listFpmpSourceItems(
+  actorId: string,
+  projectId: string,
+  query: Partial<FpmpSourceQuery> = {},
+): Promise<FpmpSourceListDTO> {
+  await authorizeProjectAccess(actorId, projectId, READ_ROLES, { mode: 'read' });
+  const parsed = fpmpSourceQuerySchema.parse(query);
+  const mode = parsed.mode ?? 'all';
+  const where: Prisma.ProjectStockWhereInput = { projectId, qtyOnHand: { gt: 0 } };
+
+  const ttmFilter = async () => {
+    const receiptWhere: Prisma.MaterialReceiptWhereInput = { projectId, status: 'DIPOSTING' };
+    if (mode === 'ttm_software') receiptWhere.formNumber = null;
+    if (mode === 'ttm_manual') receiptWhere.formNumber = { not: null };
+    if (parsed.q && mode !== 'material')
+      receiptWhere.OR = [
+        { receiptNumber: { contains: parsed.q, mode: 'insensitive' } },
+        { formNumber: { contains: parsed.q, mode: 'insensitive' } },
+      ];
+    const receipts = await db.materialReceipt.findMany({ where: receiptWhere, select: { id: true } });
+    if (!receipts.length) return false;
+    const movements = await db.projectStockMovement.findMany({
+      where: { projectId, source: 'TTM', sourceId: { in: receipts.map((r) => r.id) } },
+      select: { materialMasterId: true, uom: true },
+      distinct: ['materialMasterId', 'uom'],
+    });
+    if (!movements.length) return false;
+    where.AND = [
+      {
+        OR: movements.map((m) => ({ materialMasterId: m.materialMasterId, uom: m.uom })),
+      },
+    ];
+    return true;
+  };
+
+  if (mode === 'ttm_software' || mode === 'ttm_manual') {
+    if (!(await ttmFilter())) return { items: [], total: 0, page: 1, pageSize: parsed.pageSize ?? LOGISTICS_PAGE_SIZE, totalPages: 1 };
+  } else if (parsed.q) {
+    // 'all'/'material': cari nama material/uom; bila tak ada hasil, coba nomor TTM
+    const matWhere: Prisma.ProjectStockWhereInput = {
+      ...where,
+      OR: [
+        { materialName: { contains: parsed.q, mode: 'insensitive' } },
+        { uom: { contains: parsed.q, mode: 'insensitive' } },
+      ],
+    };
+    if ((await db.projectStock.count({ where: matWhere })) === 0 && mode === 'all') {
+      if (!(await ttmFilter())) return { items: [], total: 0, page: 1, pageSize: parsed.pageSize ?? LOGISTICS_PAGE_SIZE, totalPages: 1 };
+    } else where.OR = matWhere.OR;
+  }
+
+  const total = await db.projectStock.count({ where });
+  const pageInfo = resolvePage(parsed.page, parsed.pageSize, total);
+  const rows = await db.projectStock.findMany({
+    where,
+    orderBy: [{ materialName: 'asc' }, { uom: 'asc' }],
+    skip: pageInfo.skip,
+    take: pageInfo.pageSize,
+  });
+  if (!rows.length) return { items: [], total, page: pageInfo.page, pageSize: pageInfo.pageSize, totalPages: pageInfo.totalPages };
+
+  const movements = await db.projectStockMovement.findMany({
+    where: { projectId, source: 'TTM', materialMasterId: { in: rows.map((r) => r.materialMasterId) } },
+    select: { id: true, materialMasterId: true, uom: true, sourceId: true, sourceNumber: true, reversalOfId: true },
+  });
+  const reversed = new Set(movements.map((m) => m.reversalOfId).filter(Boolean) as string[]);
+  const active = movements.filter((m) => !m.reversalOfId && !reversed.has(m.id));
+  const receiptIds = [...new Set(active.map((m) => m.sourceId))];
+  const receipts = receiptIds.length
+    ? await db.materialReceipt.findMany({ where: { id: { in: receiptIds } }, select: { id: true, formNumber: true, receiptNumber: true } })
+    : [];
+  const receiptById = new Map(receipts.map((r) => [r.id, r]));
+  const byKey = new Map<string, FpmpSourceItemDTO>();
+  for (const row of rows) {
+    byKey.set(`${row.materialMasterId}\0${row.uom}`, {
+      projectStockId: row.id, materialMasterId: row.materialMasterId, materialName: row.materialName,
+      uom: row.uom, qtyOnHand: row.qtyOnHand.toString(), ttmNumbers: [], ttmSoftware: [], ttmManual: [],
+    });
+  }
+  for (const m of active) {
+    const dto = byKey.get(`${m.materialMasterId}\0${m.uom}`);
+    const receipt = receiptById.get(m.sourceId);
+    if (!dto || !receipt) continue;
+    if (!dto.ttmNumbers.includes(m.sourceNumber)) dto.ttmNumbers.push(m.sourceNumber);
+    const isManual = Boolean(receipt.formNumber);
+    const arr = isManual ? dto.ttmManual : dto.ttmSoftware;
+    if (!arr.includes(m.sourceNumber)) arr.push(m.sourceNumber);
+  }
+  return { items: rows.map((r) => byKey.get(`${r.materialMasterId}\0${r.uom}`)!), total, page: pageInfo.page, pageSize: pageInfo.pageSize, totalPages: pageInfo.totalPages };
+}
+
 export async function createMaterialIssue(
   actorId: string,
   projectId: string,
@@ -1411,9 +1523,10 @@ export async function actOnMaterialIssue(
     }
 
     if (parsed.action === 'post') {
-      if (header.status !== 'DISETUJUI') {
-        throw new ConflictError('Hanya FPMP DISETUJUI yang dapat diposting.');
+      if (header.status !== 'DRAFT' && header.status !== 'DIAJUKAN' && header.status !== 'DISETUJUI') {
+        throw new ConflictError('Hanya FPMP DRAFT yang dapat diposting.');
       }
+      if (header.items.length === 0) throw new ValidationError('FPMP minimal memiliki satu item.');
       const stockIds = [...new Set(header.items.map((item) => item.projectStockId))].sort();
       for (const stockId of stockIds) await lockRow(tx, 'project_stocks', stockId);
       const stocks = await tx.projectStock.findMany({ where: { id: { in: stockIds }, projectId } });

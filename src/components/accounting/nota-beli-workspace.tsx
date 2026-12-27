@@ -13,10 +13,9 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 
 import { Alert } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
-import { Field, Input } from '@/components/ui/field';
+import { Field, Input, Textarea } from '@/components/ui/field';
 import { Modal } from '@/components/ui/modal';
 import { useToast } from '@/components/ui/toast';
 import { apiRequest, errorMessage } from '@/lib/api';
@@ -24,37 +23,34 @@ import { formatDate, formatDateTimeWib } from '@/lib/format';
 import type {
   NotaBeliCandidateDTO,
   NotaBeliProjectDetailDTO,
+  PurchaseInvoiceDTO,
 } from '@/server/services/accountingNotaBeliService';
 
 const PAGE_SIZE = 50;
 
 interface InvoiceDraft {
   candidateId: string;
+  invoiceId: string | null;
   invoiceNumber: string;
   invoiceDate: string;
   paymentDeadline: string;
 }
 
-type Row = NotaBeliCandidateDTO & {
-  invoiceNumber: string | null;
-  invoiceDate: string | null;
-  paymentDeadline: string | null;
-};
+type Row = NotaBeliCandidateDTO;
 
 function dayOf(value: string): string {
   return value.slice(0, 10);
 }
 
-export function NotaBeliWorkspace({ data }: { data: NotaBeliProjectDetailDTO }) {
+export function NotaBeliWorkspace({
+  data,
+  canWrite,
+}: {
+  data: NotaBeliProjectDetailDTO;
+  canWrite: boolean;
+}) {
   const { toast } = useToast();
-  const [rows, setRows] = useState<Row[]>(
-    data.candidates.map((candidate) => ({
-      ...candidate,
-      invoiceNumber: null,
-      invoiceDate: null,
-      paymentDeadline: null,
-    })),
-  );
+  const [rows, setRows] = useState<Row[]>(data.candidates);
   const [poNumber, setPoNumber] = useState('');
   const [receiptNumber, setReceiptNumber] = useState('');
   const [createdFrom, setCreatedFrom] = useState('');
@@ -66,6 +62,10 @@ export function NotaBeliWorkspace({ data }: { data: NotaBeliProjectDetailDTO }) 
   const [draft, setDraft] = useState<InvoiceDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [voidCandidateId, setVoidCandidateId] = useState<string | null>(null);
+  const [voidReason, setVoidReason] = useState('');
+  const [voidError, setVoidError] = useState<string | null>(null);
+  const [voiding, setVoiding] = useState(false);
 
   const filtered = useMemo(() => {
     const keyword = q.trim().toLowerCase();
@@ -113,6 +113,7 @@ export function NotaBeliWorkspace({ data }: { data: NotaBeliProjectDetailDTO }) 
     setFormError(null);
     setDraft({
       candidateId: row.id,
+      invoiceId: row.invoiceId,
       invoiceNumber: row.invoiceNumber ?? '',
       invoiceDate: row.invoiceDate ?? dayOf(new Date().toISOString()),
       paymentDeadline: row.paymentDeadline ?? '',
@@ -142,37 +143,45 @@ export function NotaBeliWorkspace({ data }: { data: NotaBeliProjectDetailDTO }) 
           row.invoiceNumber?.trim().toUpperCase() === invoiceNumber.toUpperCase(),
       );
       if (duplicate) {
-        setFormError('Nomor invoice sudah dipakai pada proyek ini (mockup).');
+        setFormError('Nomor invoice sudah dipakai pada proyek ini.');
         return;
       }
-      if (draft.candidateId.startsWith('dummy-')) {
-        setFormError('Baris dummy tidak dapat disimpan. Buat TTM terposting lebih dulu.');
-        return;
-      }
-      await apiRequest(`/api/accounting/nota-beli/${data.project.id}`, {
-        method: 'POST',
-        body: JSON.stringify({
-          invoiceNumber,
-          invoiceDate: draft.invoiceDate,
-          paymentDeadline: draft.paymentDeadline,
-          receiptIds: [draft.candidateId],
-        }),
-      });
+      const payload = {
+        invoiceNumber,
+        invoiceDate: draft.invoiceDate,
+        paymentDeadline: draft.paymentDeadline,
+      };
+      const response = draft.invoiceId
+        ? await apiRequest<{ purchaseInvoice: PurchaseInvoiceDTO }>(
+            `/api/accounting/nota-beli/${data.project.id}/${draft.invoiceId}`,
+            { method: 'PATCH', body: JSON.stringify(payload) },
+          )
+        : await apiRequest<{ purchaseInvoice: PurchaseInvoiceDTO }>(
+            `/api/accounting/nota-beli/${data.project.id}`,
+            { method: 'POST', body: JSON.stringify({ ...payload, receiptIds: [draft.candidateId] }) },
+          );
+      const saved = response.purchaseInvoice;
       setRows((current) =>
         current.map((row) =>
           row.id === draft.candidateId
             ? {
                 ...row,
-                invoiceNumber,
-                invoiceDate: draft.invoiceDate,
-                paymentDeadline: draft.paymentDeadline,
-                transactionAt: new Date().toISOString(),
+                invoiceId: saved.id,
+                invoiceNumber: saved.invoiceNumber,
+                invoiceDate: saved.invoiceDate,
+                paymentDeadline: saved.paymentDeadline,
+                transactionAt: saved.transactionAt,
               }
             : row,
         ),
       );
       setDraft(null);
-      toast('success', 'Nota Beli disimpan. TTM terkait kini terkunci dari revisi.');
+      toast(
+        'success',
+        draft.invoiceId
+          ? 'Nota Beli diperbarui.'
+          : 'Nota Beli disimpan. TTM terkait kini terkunci dari revisi.',
+      );
     } catch (saveError) {
       setFormError(errorMessage(saveError));
     } finally {
@@ -180,6 +189,45 @@ export function NotaBeliWorkspace({ data }: { data: NotaBeliProjectDetailDTO }) 
     }
   }
 
+  async function confirmVoid() {
+    if (!voidCandidateId || voiding) return;
+    const row = rows.find((candidate) => candidate.id === voidCandidateId);
+    if (!row?.invoiceId) return;
+    if (!voidReason.trim()) {
+      setVoidError('Alasan pembatalan wajib diisi.');
+      return;
+    }
+    setVoiding(true);
+    try {
+      await apiRequest(`/api/accounting/nota-beli/${data.project.id}/${row.invoiceId}/void`, {
+        method: 'POST',
+        body: JSON.stringify({ reason: voidReason.trim() }),
+      });
+      setRows((current) =>
+        current.map((candidate) =>
+          candidate.id === row.id
+            ? {
+                ...candidate,
+                invoiceId: null,
+                invoiceNumber: null,
+                invoiceDate: null,
+                paymentDeadline: null,
+                transactionAt: candidate.receivedDate,
+              }
+            : candidate,
+        ),
+      );
+      setVoidCandidateId(null);
+      setVoidReason('');
+      toast('success', 'Nota Beli dibatalkan. TTM bebas ditagihkan ulang.');
+    } catch (voidFailure) {
+      setVoidError(errorMessage(voidFailure));
+    } finally {
+      setVoiding(false);
+    }
+  }
+
+  const voidRow = voidCandidateId ? rows.find((row) => row.id === voidCandidateId) : null;
   const activeRow = draft ? rows.find((row) => row.id === draft.candidateId) : null;
 
   return (
@@ -196,13 +244,11 @@ export function NotaBeliWorkspace({ data }: { data: NotaBeliProjectDetailDTO }) 
             {data.project.code} · Data yang akan dijadikan Nota Beli (TTM)
           </p>
         </div>
-        {data.isDummy ? <Badge tone="warning">Data dummy</Badge> : null}
       </div>
 
-      <Alert tone="info" title="Mockup Nota Beli">
-        Baris berasal dari TTM existing
-        {data.isDummy ? ' (proyek ini belum punya TTM, ditampilkan dummy berbentuk skema TTM)' : ''}.
-        Input invoice hanya disimpan di halaman ini, belum ke database.
+      <Alert tone="info" title="Nota Beli">
+        Baris berasal dari TTM DIPOSTING. Nota Beli tersimpan di database; TTM ber-Nota Beli
+        AKTIF terkunci dari revisi sampai notanya diubah atau dibatalkan di sini.
       </Alert>
 
       <Card>
@@ -274,7 +320,6 @@ export function NotaBeliWorkspace({ data }: { data: NotaBeliProjectDetailDTO }) 
                     <td className="px-4 py-3">
                       <p className="font-medium text-slate-900">{row.poNumber}</p>
                       <p className="text-xs text-slate-500">{row.receiptNumber}</p>
-                      {row.isDummy ? <Badge tone="warning">Dummy</Badge> : null}
                     </td>
                     <td className="px-4 py-3">
                       <p>PO: {row.poNumber}</p>
@@ -287,10 +332,26 @@ export function NotaBeliWorkspace({ data }: { data: NotaBeliProjectDetailDTO }) 
                     <td className="px-4 py-3">{row.invoiceDate ? formatDate(row.invoiceDate) : '—'}</td>
                     <td className="px-4 py-3">{row.paymentDeadline ? formatDate(row.paymentDeadline) : '—'}</td>
                     <td className="px-4 py-3">
-                      <Button type="button" size="sm" variant={row.invoiceNumber ? 'outline' : 'primary'} onClick={() => openDraft(row)}>
-                        {row.invoiceNumber ? <Pencil className="size-3.5" /> : <Plus className="size-3.5" />}
-                        {row.invoiceNumber ? 'Edit' : 'Input Invoice'}
-                      </Button>
+                      {!canWrite ? (
+                        <span className="text-slate-400">—</span>
+                      ) : (
+                        <div className="flex gap-2">
+                          <Button type="button" size="sm" variant={row.invoiceNumber ? 'outline' : 'primary'} onClick={() => openDraft(row)}>
+                            {row.invoiceNumber ? <Pencil className="size-3.5" /> : <Plus className="size-3.5" />}
+                            {row.invoiceNumber ? 'Edit' : 'Input Invoice'}
+                          </Button>
+                          {row.invoiceId ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => { setVoidError(null); setVoidReason(''); setVoidCandidateId(row.id); }}
+                            >
+                              Void
+                            </Button>
+                          ) : null}
+                        </div>
+                      )}
                     </td>
                   </tr>
                 ))
@@ -319,7 +380,7 @@ export function NotaBeliWorkspace({ data }: { data: NotaBeliProjectDetailDTO }) 
         footer={
           <>
             <Button type="button" variant="outline" onClick={() => setDraft(null)} disabled={saving}>Batal</Button>
-            <Button type="button" onClick={saveDraft} disabled={saving}>Simpan (Mockup)</Button>
+            <Button type="button" onClick={saveDraft} disabled={saving}>Simpan</Button>
           </>
         }
       >
@@ -342,6 +403,26 @@ export function NotaBeliWorkspace({ data }: { data: NotaBeliProjectDetailDTO }) 
             </p>
           </div>
         ) : null}
+      </Modal>
+
+      <Modal
+        open={voidCandidateId !== null}
+        onClose={() => setVoidCandidateId(null)}
+        title="Batalkan Nota Beli"
+        description={voidRow ? `${voidRow.invoiceNumber ?? ''} · ${voidRow.receiptNumber}` : undefined}
+        footer={
+          <>
+            <Button type="button" variant="outline" onClick={() => setVoidCandidateId(null)} disabled={voiding}>Kembali</Button>
+            <Button type="button" variant="danger" onClick={confirmVoid} disabled={voiding}>Batalkan Nota</Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          {voidError ? <Alert tone="danger" title="Gagal membatalkan">{voidError}</Alert> : null}
+          <Field label="Alasan pembatalan" required>
+            <Textarea value={voidReason} onChange={(e) => setVoidReason(e.target.value)} placeholder="cth. Nomor invoice salah input" autoFocus />
+          </Field>
+        </div>
       </Modal>
     </div>
   );

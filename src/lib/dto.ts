@@ -51,6 +51,8 @@ export type {
   MaterialReceiptDTO,
   MaterialReceiptListDTO,
   MaterialReceiptSummaryDTO,
+  FpmpSourceItemDTO,
+  FpmpSourceListDTO,
   ProjectStockDTO,
   ProjectStockMovementDTO,
   ProjectWarehouseDTO,

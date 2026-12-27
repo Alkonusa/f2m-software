@@ -81,7 +81,6 @@ function LogisticsActionButtons({
   id,
   status,
   canWrite,
-  isDireksi,
   isAdmin,
   acting,
   onAction,
@@ -91,7 +90,6 @@ function LogisticsActionButtons({
   id: string;
   status: string;
   canWrite: boolean;
-  isDireksi: boolean;
   isAdmin: boolean;
   acting: boolean;
   onAction: (kind: 'ttm' | 'fpmp', id: string, action: LogisticsAction) => void;
@@ -111,21 +109,12 @@ function LogisticsActionButtons({
   );
   return (
     <>
-      {canWrite && (status === 'DRAFT' || status === 'DITOLAK') ? (
-        <>
-          <Button type="button" variant="ghost" size="sm" disabled={acting} onClick={() => onEdit(kind, id)}>
-            Edit
-          </Button>
-          {btn('Ajukan', 'submit')}
-        </>
+      {canWrite && status === 'DRAFT' ? (
+        <Button type="button" variant="ghost" size="sm" disabled={acting} onClick={() => onEdit(kind, id)}>
+          Edit
+        </Button>
       ) : null}
-      {isDireksi && status === 'DIAJUKAN' ? (
-        <>
-          {btn('Setujui', 'approve')}
-          {btn('Tolak', 'reject')}
-        </>
-      ) : null}
-      {canWrite && status === 'DISETUJUI' ? btn('Posting', 'post') : null}
+      {canWrite && (status === 'DRAFT' || status === 'DIAJUKAN' || status === 'DISETUJUI') ? btn('Posting', 'post') : null}
       {isAdmin && (status === 'DISETUJUI' || status === 'DIPOSTING') ? (
         <Button
           type="button"
@@ -174,7 +163,10 @@ export function LogisticsTab({
   const [editingReceipt, setEditingReceipt] = useState<MaterialReceiptDTO | null>(null);
   const [editingIssue, setEditingIssue] = useState<MaterialIssueDTO | null>(null);
   const [actingId, setActingId] = useState<string | null>(null);
-  const isDireksi = effectiveRole === 'DIREKSI';
+  const [stockVersion, setStockVersion] = useState(0);
+  const bumpStock = () => setStockVersion((v) => v + 1);
+  const [receiptPage, setReceiptPage] = useState(1);
+  const [issuePage, setIssuePage] = useState(1);
   const isAdmin = effectiveRole === 'ADMIN';
 
   // shortcut: alasan reject/reset via prompt; upgrade ke dialog bila volume aksi membesar.
@@ -211,6 +203,7 @@ export function LogisticsTab({
         body: JSON.stringify({ action, reason }),
       });
       notify('success', `Aksi ${action} berhasil dijalankan.`);
+      bumpStock();
       void loadReceipts();
       void loadIssues();
       void loadWarehouse();
@@ -226,26 +219,26 @@ export function LogisticsTab({
     setError(null);
 
     try {
-      setReceipts(await apiRequest<MaterialReceiptListDTO>(`/api/lapangan/ttm/${project.id}`));
+      setReceipts(await apiRequest<MaterialReceiptListDTO>(`/api/lapangan/ttm/${project.id}?page=${receiptPage}&pageSize=10`));
     } catch (loadError) {
       setError(loadError);
     } finally {
       setLoading(false);
     }
-  }, [project.id]);
+  }, [project.id, receiptPage]);
 
   const loadIssues = useCallback(async () => {
     setLoading(true);
     setError(null);
 
     try {
-      setIssues(await apiRequest<MaterialIssueListDTO>(`/api/lapangan/fpmp/${project.id}`));
+      setIssues(await apiRequest<MaterialIssueListDTO>(`/api/lapangan/fpmp/${project.id}?page=${issuePage}&pageSize=10`));
     } catch (loadError) {
       setError(loadError);
     } finally {
       setLoading(false);
     }
-  }, [project.id]);
+  }, [project.id, issuePage]);
 
   const loadWarehouse = useCallback(async () => {
     setLoading(true);
@@ -344,6 +337,7 @@ export function LogisticsTab({
         `${deleteTarget.kind === 'ttm' ? 'TTM' : 'FPMP'} ${deleteTarget.number} berhasil dihapus.`,
       );
       setDeleteTarget(null);
+      bumpStock();
       void loadReceipts();
       void loadIssues();
       void loadWarehouse();
@@ -354,6 +348,9 @@ export function LogisticsTab({
     }
   };
 
+  const pager = (page: number, totalPages: number, set: (n: number) => void) => (
+    <div className="flex items-center justify-between text-sm text-slate-600"><span>Halaman {page}/{totalPages}</span><span className="flex gap-2"><Button type="button" variant="outline" size="sm" disabled={page <= 1} onClick={() => set(page - 1)}>Sebelumnya</Button><Button type="button" variant="outline" size="sm" disabled={page >= totalPages} onClick={() => set(page + 1)}>Berikutnya</Button></span></div>
+  );
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 p-1.5">
@@ -482,7 +479,7 @@ export function LogisticsTab({
                             id={receipt.id}
                             status={receipt.status}
                             canWrite={canWrite}
-                            isDireksi={isDireksi}
+                            
                             isAdmin={isAdmin}
                             acting={actingId === receipt.id}
                             onAction={(k, i, a) => void runLogisticsAction(k, i, a)}
@@ -513,6 +510,7 @@ export function LogisticsTab({
               </table>
             </div>
           )}
+          {receipts ? pager(receipts.page, receipts.totalPages, setReceiptPage) : null}
         </section>
       ) : null}
 
@@ -723,7 +721,7 @@ export function LogisticsTab({
                             id={issue.id}
                             status={issue.status}
                             canWrite={canWrite}
-                            isDireksi={isDireksi}
+                            
                             isAdmin={isAdmin}
                             acting={actingId === issue.id}
                             onAction={(k, i, a) => void runLogisticsAction(k, i, a)}
@@ -754,6 +752,7 @@ export function LogisticsTab({
               </table>
             </div>
           )}
+          {issues ? pager(issues.page, issues.totalPages, setIssuePage) : null}
         </section>
       ) : null}
 
@@ -780,7 +779,9 @@ export function LogisticsTab({
           setEditingIssue(null);
         }}
         projectId={project.id}
+        refreshKey={stockVersion}
         onSaved={() => {
+          bumpStock();
           notify('success', 'FPMP berhasil disimpan sebagai draft. Stok bergerak setelah diposting.');
           void loadIssues();
           void loadWarehouse();

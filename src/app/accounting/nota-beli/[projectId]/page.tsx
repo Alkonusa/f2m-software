@@ -53,7 +53,7 @@ export default async function AccountingNotaBeliProjectPage({
 
   return (
     <AppShell user={user}>
-      <NotaBeliWorkspace data={data} />
+      <NotaBeliWorkspace data={data} canWrite={user.role !== 'DIREKSI'} />
     </AppShell>
   );
 }

@@ -56,7 +56,7 @@ Semua endpoint memakai prefix `/api`.
 ## RBAC
 
 - Baca: `ADMIN`, `DIREKSI`, `PIC_PROYEK`, `PM_PROYEK`, `KEUANGAN`, `PURCHASING`.
-- Tulis (TTM/FPMP): hanya `ADMIN`. PIC/PM Proyek read-only (hanya boleh mengisi MOS di tab pengadaan proyek).
+- Tulis & posting mandiri (TTM/FPMP): `ADMIN`, `PIC_PROYEK`, `PM_PROYEK` (lapangan/admin). Tanpa approval Direksi: dokumen `DRAFT` langsung dapat diposting; stok bergerak saat `DIPOSTING`. Role lain read-only.
 - Role non-global wajib menjadi anggota proyek (`ProjectMember`). `DIREKSI` read-only.
 
 Penegakan: `WRITE_ROLES` di `fieldLogisticsService.ts`, policy di `src/server/rbac/constants.ts`, dan `LOGISTICS_WRITE_ROLES` di `src/lib/roles.ts`.
@@ -87,7 +87,7 @@ Halaman mandiri `/lapangan` (grup sidebar **Lapangan**), setara Finance, Purchas
 
 ## Catatan
 
-- Belum ada approval FPMP.
+- TTM/FPMP tidak melewati approval Direksi; posting mandiri oleh lapangan/admin dari `DRAFT`. Pemilih PO pada form TTM menampilkan PO `DISETUJUI` dengan sisa qty > 0 (termasuk PO yang sudah pernah diterima sebagian).
 - Penghapusan TTM/FPMP akan menghapus mutasi ledger terkait dan menyesuaikan saldo; jejak keputusan tetap tersimpan di `ActivityLog`.
 
 ## Nomor Formulir Manual TTM & FPMP (Ditambahkan 2026-12-23)

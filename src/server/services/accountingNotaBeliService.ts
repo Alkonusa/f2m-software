@@ -1,21 +1,23 @@
 import { db, withTransaction } from '../db';
-import { ConflictError, NotFoundError } from '../errors';
+import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import { authorizeProjectAccess, logActivity } from '../rbac';
 import { toDatabaseDate } from '../validation/dates';
 import {
   purchaseInvoiceCreateSchema,
+  purchaseInvoiceUpdateSchema,
+  purchaseInvoiceVoidSchema,
   type PurchaseInvoiceCreateInput,
+  type PurchaseInvoiceUpdateInput,
+  type PurchaseInvoiceVoidInput,
 } from '../validation';
 
 /**
- * Layanan mockup Accounting → Nota Beli (SRS 3.5).
+ * Layanan Accounting → Nota Beli (SRS 3.5), tersimpan penuh di database.
  *
- * Read-only terhadap data existing: daftar proyek + kandidat TTM
- * (`MaterialReceipt` → `PurchaseOrder`) yang akan dijadikan Nota Beli.
- * Belum ada model `PurchaseInvoice`; input invoice pada UI mockup
- * hanya disimpan di state klien. Bila proyek belum memiliki TTM,
- * dikembalikan baris dummy berbentuk sama dengan skema TTM/PO
- * (`isDummy: true`) supaya mockup tetap bisa ditinjau.
+ * Kandidat adalah TTM berstatus DIPOSTING (`MaterialReceipt` →
+ * `PurchaseOrder`). Nota Beli aktif tertaut lewat
+ * `MaterialReceipt.purchaseInvoiceId`; TTM ber-Nota Beli AKTIF hanya
+ * dapat direvisi lewat Nota Belinya (edit/void di sini).
  */
 
 export interface NotaBeliProjectDTO {
@@ -29,74 +31,29 @@ export interface NotaBeliProjectDTO {
 
 export interface NotaBeliCandidateDTO {
   id: string;
-  isDummy: boolean;
   /** Created Time: waktu TTM dibuat di sistem. */
   createdAt: string;
-  /** Transaction Time (mockup): tanggal terima TTM; berubah saat invoice "disimpan" di UI. */
+  /** Transaction Time: waktu transaksi Nota Beli; sebelum ada nota = tanggal terima TTM. */
   transactionAt: string;
   poNumber: string;
   receiptNumber: string;
   supplierName: string;
-  /** Urutan TTM ke- sekian pada PO yang sama (Invoice Ke versi mockup). */
+  /** Urutan TTM ke- sekian pada PO yang sama. */
   invoiceKe: number;
   /** Surat Jalan = nomor formulir manual TTM (`formNumber`), boleh kosong. */
   suratJalan: string | null;
   receivedDate: string;
   itemCount: number;
+  /** Nota Beli AKTIF tertaut (null bila belum diinput / sudah dibatalkan). */
+  invoiceId: string | null;
+  invoiceNumber: string | null;
+  invoiceDate: string | null;
+  paymentDeadline: string | null;
 }
 
 export interface NotaBeliProjectDetailDTO {
   project: NotaBeliProjectDTO;
   candidates: NotaBeliCandidateDTO[];
-  isDummy: boolean;
-}
-
-function dummyCandidates(projectCode: string): NotaBeliCandidateDTO[] {
-  const base = [
-    {
-      poNumber: 'PO-DUMMY-001',
-      receiptNumber: 'TTM-DUMMY-001',
-      supplierName: 'PT Contoh Material',
-      suratJalan: 'SJ-DUMMY-001',
-      itemCount: 4,
-      day: '2026-12-20T08:30:00.000Z',
-    },
-    {
-      poNumber: 'PO-DUMMY-002',
-      receiptNumber: 'TTM-DUMMY-002',
-      supplierName: 'CV Contohpasokan',
-      suratJalan: null,
-      itemCount: 2,
-      day: '2026-12-22T09:15:00.000Z',
-    },
-    {
-      poNumber: 'PO-DUMMY-001',
-      receiptNumber: 'TTM-DUMMY-003',
-      supplierName: 'PT Contoh Material',
-      suratJalan: 'SJ-DUMMY-003',
-      itemCount: 1,
-      day: '2026-12-24T10:05:00.000Z',
-    },
-  ];
-  const seenPerPo = new Map<string, number>();
-
-  return base.map((row, index) => {
-    const invoiceKe = (seenPerPo.get(row.poNumber) ?? 0) + 1;
-    seenPerPo.set(row.poNumber, invoiceKe);
-    return {
-      id: `dummy-${projectCode}-${index + 1}`,
-      isDummy: true,
-      createdAt: row.day,
-      transactionAt: row.day,
-      poNumber: row.poNumber,
-      receiptNumber: row.receiptNumber,
-      supplierName: row.supplierName,
-      invoiceKe,
-      suratJalan: row.suratJalan,
-      receivedDate: row.day.slice(0, 10),
-      itemCount: row.itemCount,
-    };
-  });
 }
 
 export async function listNotaBeliProjects(): Promise<NotaBeliProjectDTO[]> {
@@ -157,14 +114,20 @@ export async function getNotaBeliProjectDetail(
       receivedDate: true,
       createdAt: true,
       purchaseOrder: { select: { poNumber: true, supplierName: true } },
+      purchaseInvoice: {
+        select: {
+          id: true,
+          invoiceNumber: true,
+          invoiceDate: true,
+          paymentDeadline: true,
+          status: true,
+          transactionAt: true,
+        },
+      },
       _count: { select: { items: true } },
     },
     orderBy: [{ receivedDate: 'asc' }, { createdAt: 'asc' }],
   });
-
-  if (receipts.length === 0) {
-    return { project: dto, candidates: dummyCandidates(project.code), isDummy: true };
-  }
 
   const seenPerPo = new Map<string, number>();
   const candidates = receipts.map((receipt) => {
@@ -172,12 +135,13 @@ export async function getNotaBeliProjectDetail(
     const invoiceKe = (seenPerPo.get(poNumber) ?? 0) + 1;
     seenPerPo.set(poNumber, invoiceKe);
     const receivedDate = receipt.receivedDate.toISOString().slice(0, 10);
+    const invoice =
+      receipt.purchaseInvoice?.status === 'AKTIF' ? receipt.purchaseInvoice : null;
 
     return {
       id: receipt.id,
-      isDummy: false,
       createdAt: receipt.createdAt.toISOString(),
-      transactionAt: receivedDate,
+      transactionAt: invoice ? invoice.transactionAt.toISOString() : receivedDate,
       poNumber,
       receiptNumber: receipt.receiptNumber,
       supplierName: receipt.purchaseOrder.supplierName,
@@ -185,22 +149,59 @@ export async function getNotaBeliProjectDetail(
       suratJalan: receipt.formNumber,
       receivedDate,
       itemCount: receipt._count.items,
+      invoiceId: invoice?.id ?? null,
+      invoiceNumber: invoice?.invoiceNumber ?? null,
+      invoiceDate: invoice?.invoiceDate ? invoice.invoiceDate.toISOString().slice(0, 10) : null,
+      paymentDeadline: invoice?.paymentDeadline
+        ? invoice.paymentDeadline.toISOString().slice(0, 10)
+        : null,
     };
   });
 
-  return { project: dto, candidates, isDummy: false };
+  return { project: dto, candidates };
 }
 
 export interface PurchaseInvoiceDTO {
   id: string;
   invoiceNumber: string;
+  supplierName: string | null;
+  invoiceDate: string | null;
+  paymentDeadline: string | null;
+  transactionAt: string;
   status: string;
   receiptCount: number;
 }
 
+function toPurchaseInvoiceDTO(
+  invoice: {
+    id: string;
+    invoiceNumber: string;
+    supplierName: string | null;
+    invoiceDate: Date | null;
+    paymentDeadline: Date | null;
+    transactionAt: Date;
+    status: string;
+  },
+  receiptCount: number,
+): PurchaseInvoiceDTO {
+  return {
+    id: invoice.id,
+    invoiceNumber: invoice.invoiceNumber,
+    supplierName: invoice.supplierName,
+    invoiceDate: invoice.invoiceDate ? invoice.invoiceDate.toISOString().slice(0, 10) : null,
+    paymentDeadline: invoice.paymentDeadline
+      ? invoice.paymentDeadline.toISOString().slice(0, 10)
+      : null,
+    transactionAt: invoice.transactionAt.toISOString(),
+    status: invoice.status,
+    receiptCount,
+  };
+}
+
 /**
- * Pencatatan Nota Beli minimal (belum ada revisi nota).
- * TTM yang sudah tertaut nota AKTIF tidak dapat lagi dikembalikan ke draft.
+ * Pencatatan Nota Beli: satu invoice dapat menampung beberapa TTM
+ * dari proyek + supplier yang sama. TTM yang sudah tertaut nota AKTIF
+ * tidak dapat lagi direvisi/dikembalikan ke draft.
  */
 export async function createPurchaseInvoice(
   actorId: string,
@@ -215,7 +216,12 @@ export async function createPurchaseInvoice(
   return withTransaction(async (tx) => {
     const receipts = await tx.materialReceipt.findMany({
       where: { id: { in: parsed.receiptIds }, projectId },
-      select: { id: true, status: true, purchaseInvoice: { select: { status: true } } },
+      select: {
+        id: true,
+        status: true,
+        purchaseInvoice: { select: { status: true } },
+        purchaseOrder: { select: { supplierName: true } },
+      },
     });
     if (receipts.length !== new Set(parsed.receiptIds).size) {
       throw new NotFoundError('Sebagian TTM tidak ditemukan pada proyek ini.');
@@ -226,6 +232,11 @@ export async function createPurchaseInvoice(
     if (receipts.some((receipt) => receipt.purchaseInvoice?.status === 'AKTIF')) {
       throw new ConflictError('Sebagian TTM sudah memiliki Nota Beli aktif.');
     }
+    const suppliers = new Set(receipts.map((receipt) => receipt.purchaseOrder.supplierName));
+    if (suppliers.size !== 1) {
+      throw new ValidationError('Satu Nota Beli hanya boleh untuk satu supplier.');
+    }
+    const supplierName = [...suppliers][0];
     const duplicate = await tx.purchaseInvoice.findUnique({
       where: { invoiceNumber: parsed.invoiceNumber },
       select: { id: true },
@@ -238,8 +249,9 @@ export async function createPurchaseInvoice(
       data: {
         invoiceNumber: parsed.invoiceNumber,
         projectId,
-        invoiceDate: parsed.invoiceDate ? toDatabaseDate(parsed.invoiceDate) : null,
-        paymentDeadline: parsed.paymentDeadline ? toDatabaseDate(parsed.paymentDeadline) : null,
+        supplierName,
+        invoiceDate: toDatabaseDate(parsed.invoiceDate),
+        paymentDeadline: toDatabaseDate(parsed.paymentDeadline),
         notes: parsed.notes?.trim() || null,
         createdById: actorId,
       },
@@ -259,11 +271,117 @@ export async function createPurchaseInvoice(
       tx,
     );
 
-    return {
-      id: invoice.id,
-      invoiceNumber: invoice.invoiceNumber,
-      status: invoice.status,
-      receiptCount: parsed.receiptIds.length,
-    };
+    return toPurchaseInvoiceDTO(invoice, parsed.receiptIds.length);
+  });
+}
+
+const PURCHASE_INVOICE_WRITE_ROLES = ['ADMIN', 'ACCOUNTING', 'KEUANGAN'] as const;
+
+/** Revisi field manual Nota Beli aktif (nomor, tanggal invoice, deadline). */
+export async function updatePurchaseInvoice(
+  actorId: string,
+  projectId: string,
+  invoiceId: string,
+  input: PurchaseInvoiceUpdateInput,
+): Promise<PurchaseInvoiceDTO> {
+  await authorizeProjectAccess(actorId, projectId, [...PURCHASE_INVOICE_WRITE_ROLES], {
+    mode: 'write',
+  });
+  const parsed = purchaseInvoiceUpdateSchema.parse(input);
+
+  return withTransaction(async (tx) => {
+    const existing = await tx.purchaseInvoice.findFirst({
+      where: { id: invoiceId, projectId },
+    });
+    if (!existing) throw new NotFoundError('Nota Beli tidak ditemukan pada proyek ini.');
+    if (existing.status !== 'AKTIF') {
+      throw new ConflictError('Nota Beli yang sudah dibatalkan tidak dapat diubah.');
+    }
+    const duplicate = await tx.purchaseInvoice.findUnique({
+      where: { invoiceNumber: parsed.invoiceNumber },
+      select: { id: true },
+    });
+    if (duplicate && duplicate.id !== invoiceId) {
+      throw new ConflictError(`Nomor invoice ${parsed.invoiceNumber} sudah dipakai.`);
+    }
+
+    const updated = await tx.purchaseInvoice.update({
+      where: { id: invoiceId },
+      data: {
+        invoiceNumber: parsed.invoiceNumber,
+        invoiceDate: toDatabaseDate(parsed.invoiceDate),
+        paymentDeadline: toDatabaseDate(parsed.paymentDeadline),
+        notes: parsed.notes?.trim() || null,
+        transactionAt: new Date(),
+      },
+    });
+    await logActivity(
+      {
+        userId: actorId,
+        action: 'UPDATE',
+        entityName: 'PurchaseInvoice',
+        entityId: invoiceId,
+        oldValue: {
+          invoiceNumber: existing.invoiceNumber,
+          invoiceDate: existing.invoiceDate?.toISOString().slice(0, 10) ?? null,
+          paymentDeadline: existing.paymentDeadline?.toISOString().slice(0, 10) ?? null,
+        },
+        newValue: {
+          invoiceNumber: updated.invoiceNumber,
+          invoiceDate: parsed.invoiceDate,
+          paymentDeadline: parsed.paymentDeadline,
+        },
+      },
+      tx,
+    );
+
+    const receiptCount = await tx.materialReceipt.count({
+      where: { purchaseInvoiceId: invoiceId },
+    });
+    return toPurchaseInvoiceDTO(updated, receiptCount);
+  });
+}
+
+/** Batalkan Nota Beli aktif dengan alasan; TTM-nya bebas ditagihkan ulang. */
+export async function voidPurchaseInvoice(
+  actorId: string,
+  projectId: string,
+  invoiceId: string,
+  input: PurchaseInvoiceVoidInput,
+): Promise<PurchaseInvoiceDTO> {
+  await authorizeProjectAccess(actorId, projectId, [...PURCHASE_INVOICE_WRITE_ROLES], {
+    mode: 'write',
+  });
+  const parsed = purchaseInvoiceVoidSchema.parse(input);
+
+  return withTransaction(async (tx) => {
+    const existing = await tx.purchaseInvoice.findFirst({
+      where: { id: invoiceId, projectId },
+    });
+    if (!existing) throw new NotFoundError('Nota Beli tidak ditemukan pada proyek ini.');
+    if (existing.status !== 'AKTIF') {
+      throw new ConflictError('Nota Beli ini sudah dibatalkan.');
+    }
+
+    const updated = await tx.purchaseInvoice.update({
+      where: { id: invoiceId },
+      data: { status: 'DIBATALKAN', voidReason: parsed.reason, transactionAt: new Date() },
+    });
+    await logActivity(
+      {
+        userId: actorId,
+        action: 'UPDATE',
+        entityName: 'PurchaseInvoice',
+        entityId: invoiceId,
+        oldValue: { status: existing.status, invoiceNumber: existing.invoiceNumber },
+        newValue: { status: 'DIBATALKAN', voidReason: parsed.reason },
+      },
+      tx,
+    );
+
+    const receiptCount = await tx.materialReceipt.count({
+      where: { purchaseInvoiceId: invoiceId },
+    });
+    return toPurchaseInvoiceDTO(updated, receiptCount);
   });
 }

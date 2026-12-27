@@ -129,11 +129,21 @@ export const materialIssueListQuerySchema = z.object({
   pageSize: pageSizeSchema,
 });
 
+export const fpmpSourceModeSchema = z.enum(['all', 'ttm_software', 'ttm_manual', 'material']);
+export const fpmpSourceQuerySchema = z.object({
+  q: optionalText(160, 'Pencarian').optional(),
+  mode: fpmpSourceModeSchema.optional(),
+  page: pageSchema,
+  pageSize: pageSizeSchema,
+});
+
 export type MaterialReceiptCreateInput = z.infer<typeof materialReceiptCreateSchema>;
 export type MaterialReceiptListQuery = z.infer<typeof materialReceiptListQuerySchema>;
 export type ProjectStockQuery = z.infer<typeof projectStockQuerySchema>;
 export type MaterialIssueCreateInput = z.infer<typeof materialIssueCreateSchema>;
 export type MaterialIssueListQuery = z.infer<typeof materialIssueListQuerySchema>;
+export type FpmpSourceQuery = z.infer<typeof fpmpSourceQuerySchema>;
+export type FpmpSourceMode = z.infer<typeof fpmpSourceModeSchema>;
 
 // ---------------------------------------------------------------------------
 // Aksi workflow dokumen logistik & Nota Beli minimal
@@ -156,12 +166,40 @@ export const logisticsDocumentActionSchema = z
 
 export type LogisticsDocumentActionInput = z.infer<typeof logisticsDocumentActionSchema>;
 
-export const purchaseInvoiceCreateSchema = z.object({
+export const purchaseInvoiceFieldsSchema = z.object({
   invoiceNumber: z.string().trim().min(1, 'Nomor invoice wajib diisi.').max(100),
-  invoiceDate: isoDateString.optional(),
-  paymentDeadline: isoDateString.optional(),
+  invoiceDate: isoDateString,
+  paymentDeadline: isoDateString,
   notes: optionalText(500, 'Catatan').optional(),
-  receiptIds: z.array(idString).min(1, 'Pilih minimal satu TTM.').max(200),
+});
+
+const paymentDeadlineAfterInvoiceDate = (
+  value: { invoiceDate: string; paymentDeadline: string },
+  ctx: z.RefinementCtx,
+) => {
+  if (value.paymentDeadline < value.invoiceDate) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'Payment deadline tidak boleh sebelum tanggal invoice.',
+      path: ['paymentDeadline'],
+    });
+  }
+};
+
+export const purchaseInvoiceCreateSchema = purchaseInvoiceFieldsSchema
+  .extend({
+    receiptIds: z.array(idString).min(1, 'Pilih minimal satu TTM.').max(200),
+  })
+  .superRefine(paymentDeadlineAfterInvoiceDate);
+
+export const purchaseInvoiceUpdateSchema = purchaseInvoiceFieldsSchema.superRefine(
+  paymentDeadlineAfterInvoiceDate,
+);
+
+export const purchaseInvoiceVoidSchema = z.object({
+  reason: z.string().trim().min(1, 'Alasan pembatalan wajib diisi.').max(500),
 });
 
 export type PurchaseInvoiceCreateInput = z.infer<typeof purchaseInvoiceCreateSchema>;
+export type PurchaseInvoiceUpdateInput = z.infer<typeof purchaseInvoiceUpdateSchema>;
+export type PurchaseInvoiceVoidInput = z.infer<typeof purchaseInvoiceVoidSchema>;

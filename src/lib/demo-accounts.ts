@@ -7,6 +7,7 @@ export interface DemoAccount {
     | 'PM_PROYEK'
     | 'PURCHASING'
     | 'KEUANGAN'
+    | 'ACCOUNTING'
     | 'ESTIMATOR'
     | 'QS';
   name: string;
@@ -24,6 +25,7 @@ export const DEMO_ACCOUNTS: readonly DemoAccount[] = [
   { username: 'pm', role: 'PM_PROYEK', name: 'PM Proyek' },
   { username: 'purchasing', role: 'PURCHASING', name: 'Staf Purchasing' },
   { username: 'keuangan', role: 'KEUANGAN', name: 'Staf Keuangan' },
+  { username: 'accounting', role: 'ACCOUNTING', name: 'Admin Accounting' },
   { username: 'estimator', role: 'ESTIMATOR', name: 'Estimator Budget' },
   { username: 'qs', role: 'QS', name: 'Quantity Surveyor' },
 ] as const;
