@@ -38,6 +38,28 @@ const tableHead =
 const tableCell = 'border-b border-slate-200 px-2.5 py-2 text-sm text-slate-800';
 const tableCellRight = `${tableCell} text-right tabular-nums`;
 
+const STATUS_LABELS: Record<string, string> = {
+  DRAFT: 'Draft',
+  DIAJUKAN: 'Diajukan ke Direksi',
+  DISETUJUI: 'Disetujui Direksi',
+  DITOLAK: 'Ditolak',
+  DIPOSTING: 'Diposting',
+};
+
+function StatusBadge({ status }: { status: string }) {
+  const tone =
+    status === 'DIPOSTING' || status === 'DISETUJUI'
+      ? 'success'
+      : status === 'DITOLAK'
+        ? 'danger'
+        : status === 'DIAJUKAN'
+          ? 'warning'
+          : 'neutral';
+  return <Badge tone={tone as never}>{STATUS_LABELS[status] ?? status}</Badge>;
+}
+
+type LogisticsAction = 'submit' | 'approve' | 'reject' | 'post' | 'resetDraft';
+
 function qtyByUomLabel(entries: Array<{ uom: string; qty: string }>): string {
   if (entries.length === 0) return '—';
 
@@ -51,6 +73,71 @@ function MiniKpi({ label, value, hint }: { label: string; value: string; hint?: 
       <p className="num mt-0.5 text-lg font-semibold text-slate-900">{value}</p>
       {hint ? <p className="mt-0.5 text-xs text-slate-500">{hint}</p> : null}
     </div>
+  );
+}
+
+function LogisticsActionButtons({
+  kind,
+  id,
+  status,
+  canWrite,
+  isDireksi,
+  isAdmin,
+  acting,
+  onAction,
+  onEdit,
+}: {
+  kind: 'ttm' | 'fpmp';
+  id: string;
+  status: string;
+  canWrite: boolean;
+  isDireksi: boolean;
+  isAdmin: boolean;
+  acting: boolean;
+  onAction: (kind: 'ttm' | 'fpmp', id: string, action: LogisticsAction) => void;
+  onEdit: (kind: 'ttm' | 'fpmp', id: string) => void;
+}) {
+  const btn = (label: string, action: LogisticsAction) => (
+    <Button
+      key={action}
+      type="button"
+      variant="ghost"
+      size="sm"
+      disabled={acting}
+      onClick={() => onAction(kind, id, action)}
+    >
+      {label}
+    </Button>
+  );
+  return (
+    <>
+      {canWrite && (status === 'DRAFT' || status === 'DITOLAK') ? (
+        <>
+          <Button type="button" variant="ghost" size="sm" disabled={acting} onClick={() => onEdit(kind, id)}>
+            Edit
+          </Button>
+          {btn('Ajukan', 'submit')}
+        </>
+      ) : null}
+      {isDireksi && status === 'DIAJUKAN' ? (
+        <>
+          {btn('Setujui', 'approve')}
+          {btn('Tolak', 'reject')}
+        </>
+      ) : null}
+      {canWrite && status === 'DISETUJUI' ? btn('Posting', 'post') : null}
+      {isAdmin && (status === 'DISETUJUI' || status === 'DIPOSTING') ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={acting}
+          onClick={() => onAction(kind, id, 'resetDraft')}
+        >
+          {status === 'DIPOSTING' ? 'Unpost & Draft' : 'Kembalikan Draft'}
+        </Button>
+      ) : null}
+    </>
   );
 }
 
@@ -84,6 +171,55 @@ export function LogisticsTab({
   } | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<unknown>(null);
+  const [editingReceipt, setEditingReceipt] = useState<MaterialReceiptDTO | null>(null);
+  const [editingIssue, setEditingIssue] = useState<MaterialIssueDTO | null>(null);
+  const [actingId, setActingId] = useState<string | null>(null);
+  const isDireksi = effectiveRole === 'DIREKSI';
+  const isAdmin = effectiveRole === 'ADMIN';
+
+  // shortcut: alasan reject/reset via prompt; upgrade ke dialog bila volume aksi membesar.
+  const runLogisticsAction = async (
+    kind: 'ttm' | 'fpmp',
+    id: string,
+    action: LogisticsAction,
+  ) => {
+    if (actingId) return;
+    let reason: string | undefined;
+    if (action === 'reject' || action === 'resetDraft') {
+      const promptText =
+        action === 'reject'
+          ? 'Alasan penolakan (wajib):'
+          : 'Alasan pengembalian ke draft oleh ADMIN (wajib):';
+      const entered = window.prompt(promptText);
+      if (!entered?.trim()) return;
+      reason = entered.trim();
+    } else if (
+      action === 'post' &&
+      !window.confirm('Posting sekarang? Stok gudang akan langsung bergerak.')
+    ) {
+      return;
+    }
+    setActingId(id);
+    setError(null);
+    try {
+      const path =
+        kind === 'ttm'
+          ? `/api/lapangan/ttm/${project.id}/${id}`
+          : `/api/lapangan/fpmp/${project.id}/${id}`;
+      await apiRequest(path, {
+        method: 'POST',
+        body: JSON.stringify({ action, reason }),
+      });
+      notify('success', `Aksi ${action} berhasil dijalankan.`);
+      void loadReceipts();
+      void loadIssues();
+      void loadWarehouse();
+    } catch (actionError) {
+      setError(actionError);
+    } finally {
+      setActingId(null);
+    }
+  };
 
   const loadReceipts = useCallback(async () => {
     setLoading(true);
@@ -165,6 +301,30 @@ export function LogisticsTab({
       setError(detailError);
     } finally {
       setDetailLoading(false);
+    }
+  };
+
+  const openReceiptForEdit = async (id: string) => {
+    try {
+      const body = await apiRequest<{ materialReceipt: MaterialReceiptDTO }>(
+        `/api/lapangan/ttm/${project.id}/${id}`,
+      );
+      setEditingReceipt(body.materialReceipt);
+      setReceiptDialogOpen(true);
+    } catch (editError) {
+      setError(editError);
+    }
+  };
+
+  const openIssueForEdit = async (id: string) => {
+    try {
+      const body = await apiRequest<{ materialIssue: MaterialIssueDTO }>(
+        `/api/lapangan/fpmp/${project.id}/${id}`,
+      );
+      setEditingIssue(body.materialIssue);
+      setIssueDialogOpen(true);
+    } catch (editError) {
+      setError(editError);
     }
   };
 
@@ -272,6 +432,7 @@ export function LogisticsTab({
                     <th className={`${tableHead} text-right`}>Item</th>
                     <th className={tableHead}>Qty per UOM</th>
                     <th className={tableHead}>Penerima</th>
+                    <th className={tableHead}>Status</th>
                     <th className={`${tableHead} text-right`}>Aksi</th>
                   </tr>
                 </thead>
@@ -294,6 +455,12 @@ export function LogisticsTab({
                       <td className={tableCellRight}>{receipt.itemCount}</td>
                       <td className={tableCell}>{qtyByUomLabel(receipt.qtyByUom)}</td>
                       <td className={tableCell}>{receipt.receivedBy.name}</td>
+                      <td className={tableCell}>
+                        <StatusBadge status={receipt.status} />
+                        {receipt.hasActiveNotaBeli ? (
+                          <span className="block text-[11px] text-slate-500">Ada Nota Beli</span>
+                        ) : null}
+                      </td>
                       <td className={`${tableCell} text-right`}>
                         <span className="inline-flex gap-1">
                           <Button
@@ -310,7 +477,18 @@ export function LogisticsTab({
                             href={`/print/ttm/${receipt.projectId}/${receipt.id}`}
                             variant="ghost"
                           />
-                          {canWrite ? (
+                          <LogisticsActionButtons
+                            kind="ttm"
+                            id={receipt.id}
+                            status={receipt.status}
+                            canWrite={canWrite}
+                            isDireksi={isDireksi}
+                            isAdmin={isAdmin}
+                            acting={actingId === receipt.id}
+                            onAction={(k, i, a) => void runLogisticsAction(k, i, a)}
+                            onEdit={(k, i) => void openReceiptForEdit(i)}
+                          />
+                          {canWrite && (receipt.status === 'DRAFT' || receipt.status === 'DITOLAK') ? (
                             <Button
                               type="button"
                               variant="ghost"
@@ -508,6 +686,7 @@ export function LogisticsTab({
                     <th className={`${tableHead} text-right`}>Item</th>
                     <th className={tableHead}>Qty per UOM</th>
                     <th className={tableHead}>Dibuat Oleh</th>
+                    <th className={tableHead}>Status</th>
                     <th className={`${tableHead} text-right`}>Aksi</th>
                   </tr>
                 </thead>
@@ -524,6 +703,9 @@ export function LogisticsTab({
                       <td className={tableCellRight}>{issue.itemCount}</td>
                       <td className={tableCell}>{qtyByUomLabel(issue.qtyByUom)}</td>
                       <td className={tableCell}>{issue.issuedBy.name}</td>
+                      <td className={tableCell}>
+                        <StatusBadge status={issue.status} />
+                      </td>
                       <td className={`${tableCell} text-right`}>
                         <span className="inline-flex gap-1">
                           <Button
@@ -536,7 +718,18 @@ export function LogisticsTab({
                           >
                             Lihat
                           </Button>
-                          {canWrite ? (
+                          <LogisticsActionButtons
+                            kind="fpmp"
+                            id={issue.id}
+                            status={issue.status}
+                            canWrite={canWrite}
+                            isDireksi={isDireksi}
+                            isAdmin={isAdmin}
+                            acting={actingId === issue.id}
+                            onAction={(k, i, a) => void runLogisticsAction(k, i, a)}
+                            onEdit={(k, i) => void openIssueForEdit(i)}
+                          />
+                          {canWrite && (issue.status === 'DRAFT' || issue.status === 'DITOLAK') ? (
                             <Button
                               type="button"
                               variant="ghost"
@@ -566,10 +759,14 @@ export function LogisticsTab({
 
       <LogisticsReceiptDialog
         open={receiptDialogOpen}
-        onClose={() => setReceiptDialogOpen(false)}
+        editing={editingReceipt}
+        onClose={() => {
+          setReceiptDialogOpen(false);
+          setEditingReceipt(null);
+        }}
         projectId={project.id}
         onSaved={() => {
-          notify('success', 'TTM berhasil disimpan dan stok gudang bertambah.');
+          notify('success', 'TTM berhasil disimpan sebagai draft. Stok bergerak setelah diposting.');
           void loadReceipts();
           void loadWarehouse();
         }}
@@ -577,10 +774,14 @@ export function LogisticsTab({
 
       <LogisticsIssueDialog
         open={issueDialogOpen}
-        onClose={() => setIssueDialogOpen(false)}
+        editing={editingIssue}
+        onClose={() => {
+          setIssueDialogOpen(false);
+          setEditingIssue(null);
+        }}
         projectId={project.id}
         onSaved={() => {
-          notify('success', 'FPMP berhasil disimpan dan stok gudang berkurang.');
+          notify('success', 'FPMP berhasil disimpan sebagai draft. Stok bergerak setelah diposting.');
           void loadIssues();
           void loadWarehouse();
         }}
@@ -599,6 +800,10 @@ export function LogisticsTab({
                 { label: 'PO', value: receiptDetail.poNumber },
                 { label: 'Supplier', value: receiptDetail.supplierName },
                 { label: 'Penerima', value: receiptDetail.receivedBy.name },
+                { label: 'Status', value: STATUS_LABELS[receiptDetail.status] ?? receiptDetail.status },
+                ...(receiptDetail.rejectedReason
+                  ? [{ label: 'Alasan ditolak', value: receiptDetail.rejectedReason }]
+                  : []),
                 { label: 'Catatan', value: receiptDetail.notes || '—' },
               ]
             : []
@@ -625,6 +830,10 @@ export function LogisticsTab({
                 { label: 'Nomor sistem', value: issueDetail.issueNumber },
                 { label: 'Tanggal keluar', value: formatDate(issueDetail.issueDate) },
                 { label: 'Dibuat oleh', value: issueDetail.issuedBy.name },
+                { label: 'Status', value: STATUS_LABELS[issueDetail.status] ?? issueDetail.status },
+                ...(issueDetail.rejectedReason
+                  ? [{ label: 'Alasan ditolak', value: issueDetail.rejectedReason }]
+                  : []),
                 { label: 'Catatan', value: issueDetail.notes || '—' },
               ]
             : []

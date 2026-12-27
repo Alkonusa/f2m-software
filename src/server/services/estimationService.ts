@@ -18,7 +18,7 @@ import {
   nextItemNo,
 } from '@/core/engine';
 import { db, withTransaction, type DbClient } from '../db';
-import { ConflictError, NotFoundError, ValidationError } from '../errors';
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors';
 import {
   assertFieldPermissions,
   authorizeGlobalAccess,
@@ -105,6 +105,7 @@ export interface EstimationBudgetPermissionsDTO {
   canEdit: boolean;
   canSubmit: boolean;
   canDecide: boolean;
+  canResetDraft?: boolean;
 }
 
 export interface EstimationBudgetDTO {
@@ -235,6 +236,7 @@ function toPermissions(
     canEdit: canWrite && editable,
     canSubmit: canWrite && editable,
     canDecide: role === 'DIREKSI' && status === 'DIAJUKAN',
+    canResetDraft: role === 'ADMIN' && status === 'DISETUJUI',
   };
 }
 
@@ -730,12 +732,16 @@ export async function actOnEstimationBudget(
   const parsed: EstimationBudgetActionInput = estimationBudgetActionSchema.parse(input);
   const isDecision = parsed.action === 'approve' || parsed.action === 'reject';
 
-  await authorizeProjectAccess(
+  const access = await authorizeProjectAccess(
     actorId,
     projectId,
     isDecision ? ['DIREKSI'] : ESTIMATION_WRITE_ROLES,
     { mode: isDecision ? 'read' : 'write', allowDireksiWrite: isDecision },
   );
+
+  if (parsed.action === 'resetDraft' && access.user.role !== 'ADMIN') {
+    throw new ForbiddenError('Hanya ADMIN yang dapat mengembalikan Budget Estimasi ke draft.');
+  }
 
   await withTransaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM projects WHERE id = ${projectId} FOR UPDATE`;
@@ -777,6 +783,27 @@ export async function actOnEstimationBudget(
         status: 'DISETUJUI',
         approvedAt: now,
         approvedById: actorId,
+        rejectedReason: null,
+      };
+    } else if (parsed.action === 'resetDraft') {
+      if (status !== 'DISETUJUI') {
+        throw new ConflictError('Hanya budget Estimasi DISETUJUI yang dapat dikembalikan ke draft oleh ADMIN.');
+      }
+      const [activeFpb, activeBudgetFpb] = await Promise.all([
+        tx.materialRequest.count({ where: { projectId, status: { not: 'DIBATALKAN' } } }),
+        tx.budgetFpb.count({ where: { projectId, status: { not: 'DIBATALKAN' } } }),
+      ]);
+      if (activeFpb + activeBudgetFpb > 0) {
+        throw new ConflictError(
+          'Budget Estimasi tidak dapat dikembalikan ke draft karena masih dipakai FPB. Selesaikan/minta pembatalan FPB terkait lebih dulu (FPB harus dibatalkan sebelum Budget dibuka).',
+        );
+      }
+      data = {
+        status: 'DRAFT',
+        submittedAt: null,
+        submittedById: null,
+        approvedAt: null,
+        approvedById: null,
         rejectedReason: null,
       };
     } else {

@@ -333,7 +333,7 @@ export function EstimationWorkspace({
   }
 
   async function handleApprovalAction(
-    action: 'submit' | 'approve' | 'reject',
+    action: 'submit' | 'approve' | 'reject' | 'resetDraft',
     reason?: string,
   ): Promise<void> {
     if (busy) {
@@ -539,6 +539,21 @@ export function EstimationWorkspace({
                 Ajukan ke Direksi
               </Button>
             </>
+          ) : null}
+          {permissions.canResetDraft ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                const reason = window.prompt('Alasan pengembalian Budget ke draft oleh ADMIN (wajib):');
+                if (reason?.trim()) void handleApprovalAction('resetDraft', reason.trim());
+              }}
+              loading={saving === 'approval'}
+              disabled={busy}
+            >
+              Kembalikan ke Draft (Admin)
+            </Button>
           ) : null}
           {permissions.canDecide ? (
             <>

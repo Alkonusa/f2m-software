@@ -7,7 +7,7 @@ import { idString, isoDateString, optionalText } from './common';
 
 export const PURCHASING_PO_TYPES = ['PROJECT', 'NON_PROJECT'] as const;
 export const PURCHASING_PO_STATUSES = ['DRAFT', 'DIAJUKAN', 'DISETUJUI', 'DITOLAK'] as const;
-export const PURCHASING_PO_ACTIONS = ['submit', 'approve', 'reject'] as const;
+export const PURCHASING_PO_ACTIONS = ['submit', 'approve', 'reject', 'resetDraft'] as const;
 export const PURCHASING_BUDGET_KINDS = ['KONTRAK', 'ADDENDUM', 'OVERBUDGET'] as const;
 export const PURCHASING_DISCOUNT_TYPES = ['PERCENTAGE', 'AMOUNT'] as const;
 export const PURCHASING_TAX_MODES = ['NON_TAX', 'TAXABLE', 'INCLUDE_TAX'] as const;
@@ -112,7 +112,7 @@ export const purchasingPoActionSchema = z
     reason: optionalText(500, 'Alasan').optional(),
   })
   .superRefine((value, ctx) => {
-    if (value.action === 'reject' && !value.reason?.trim()) {
+    if ((value.action === 'reject' || value.action === 'resetDraft') && !value.reason?.trim()) {
       ctx.addIssue({
         code: 'custom',
         message: 'Alasan penolakan wajib diisi.',

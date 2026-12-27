@@ -8,7 +8,7 @@ import {
   isQtyWithinFpb,
 } from '@/core/engine/purchasingPo';
 import { db, withTransaction, type DbClient } from '../db';
-import { ConflictError, NotFoundError, ValidationError } from '../errors';
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors';
 import {
   assertFieldPermissions,
   authorizeGlobalAccess,
@@ -859,6 +859,37 @@ export async function actOnPurchasingPo(
         approvedById: access.user.id,
         rejectedReason: null,
       };
+    } else if (parsed.action === 'resetDraft') {
+      if (access.user.role !== 'ADMIN') {
+        throw new ForbiddenError('Hanya ADMIN yang dapat mengembalikan PO ke draft.');
+      }
+      if (existing.status !== 'DISETUJUI') {
+        throw new ConflictError('Hanya PO DISETUJUI yang dapat dikembalikan ke draft oleh ADMIN.');
+      }
+      const [f2mItem, receiptCount] = await Promise.all([
+        tx.purchaseOrderItem.findUnique({
+          where: { purchaseOrderId: poId },
+          select: { id: true },
+        }),
+        tx.materialReceipt.count({ where: { purchaseOrderId: poId } }),
+      ]);
+      if (f2mItem) {
+        throw new ConflictError(
+          'PO tidak dapat dikembalikan ke draft karena sudah tertaut ke F2M. Lepaskan tautan di F2M lebih dulu.',
+        );
+      }
+      if (receiptCount > 0) {
+        throw new ConflictError(
+          'PO tidak dapat dikembalikan ke draft karena sudah memiliki TTM. Selesaikan TTM terkait lebih dulu.',
+        );
+      }
+      data = {
+        status: 'DRAFT',
+        submittedAt: null,
+        approvedAt: null,
+        approvedById: null,
+        rejectedReason: null,
+      };
     } else {
       if (existing.status !== 'DIAJUKAN') {
         throw new ConflictError('Hanya PO DIAJUKAN yang dapat ditolak.');
@@ -934,8 +965,11 @@ export async function deletePurchasingPo(actorId: string, poId: string): Promise
     if (existing.f2mItem) {
       throw new ConflictError('PO yang sudah tertaut ke F2M tidak dapat dihapus.');
     }
-    if (existing.status === 'DISETUJUI') {
-      throw new ConflictError('PO yang sudah disetujui tidak dapat dihapus.');
+    if (existing.status === 'DISETUJUI' || existing.status === 'DIAJUKAN') {
+      throw new ConflictError('PO yang sudah diajukan/disetejui Direksi tidak dapat dihapus.');
+    }
+    if ((await tx.materialReceipt.count({ where: { purchaseOrderId: poId } })) > 0) {
+      throw new ConflictError('PO yang sudah memiliki TTM tidak dapat dihapus.');
     }
 
     await tx.purchaseOrder.delete({ where: { id: poId } });

@@ -231,7 +231,7 @@ export function PurchasingPoWorkspace({
   };
 
   const runAction = async (
-    action: 'submit' | 'approve' | 'reject',
+    action: 'submit' | 'approve' | 'reject' | 'resetDraft',
     reason?: string,
     successMessage?: string,
   ) => {
@@ -363,6 +363,9 @@ export function PurchasingPoWorkspace({
               onSubmit={() => runAction('submit', undefined, 'PO diajukan ke Direksi.')}
               onApprove={() => runAction('approve', undefined, 'PO disetujui Direksi.')}
               onReject={(reason) => runAction('reject', reason, 'PO ditolak dan dapat direvisi.')}
+              onResetDraft={(reason) =>
+                runAction('resetDraft', reason, 'PO dikembalikan ke draft oleh ADMIN.')
+              }
               onDelete={requestDelete}
               onCancel={cancel}
             />

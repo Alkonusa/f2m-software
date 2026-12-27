@@ -49,12 +49,14 @@ export function CreateBudgetFpbDialog({
   projects,
   onClose,
   onCreated,
+  editing,
 }: {
   open: boolean;
   kind: "ADDENDUM" | "OVERBUDGET";
   projects: BudgetFpbProjectOption[];
   onClose: () => void;
   onCreated: () => void;
+  editing?: BudgetFpbDetailDTO | null;
 }) {
   const { toast } = useToast();
   const [projectId, setProjectId] = useState("");
@@ -68,14 +70,27 @@ export function CreateBudgetFpbDialog({
   useEffect(() => {
     if (!open) return;
 
-    setProjectId(projects[0]?.id ?? "");
-    setFormNumber("");
-    setNotes("");
-    setLines([]);
+    setProjectId(editing?.project.id ?? projects[0]?.id ?? "");
+    setFormNumber(editing?.formNumber ?? "");
+    setNotes(editing?.notes ?? "");
+    setLines(
+      (editing?.items ?? [])
+        .filter((item) => item.materialMasterId)
+        .map((item) => ({
+          material: {
+            id: item.materialMasterId!,
+            name: item.materialName,
+            code: item.materialCode,
+            unit: item.uom,
+          } as MaterialOptionDTO,
+          qty: item.qtyRequested,
+          specification: item.specification ?? "",
+        })),
+    );
     setPickerOpen(false);
     setSubmitting(false);
     setError(null);
-  }, [open, projects]);
+  }, [open, projects, editing]);
 
   const meta = BUDGET_FPB_KIND_META[kind];
   const validLines = lines.filter((line) => {
@@ -135,20 +150,23 @@ export function CreateBudgetFpbDialog({
     setError(null);
 
     try {
-      await apiRequest("/api/operasional/budget-fpb", {
-        method: "POST",
-        body: JSON.stringify({
-          kind,
-          projectId,
-          formNumber,
-          notes: notes.trim() || undefined,
-          items: validLines.map((line) => ({
-            materialMasterId: line.material.id,
-            specification: line.specification.trim() || undefined,
-            qtyRequested: line.qty,
-          })),
-        }),
-      });
+      await apiRequest(
+        editing ? `/api/operasional/budget-fpb/${editing.id}` : "/api/operasional/budget-fpb",
+        {
+          method: editing ? "PUT" : "POST",
+          body: JSON.stringify({
+            kind: editing?.kind ?? kind,
+            projectId,
+            formNumber,
+            notes: notes.trim() || undefined,
+            items: validLines.map((line) => ({
+              materialMasterId: line.material.id,
+              specification: line.specification.trim() || undefined,
+              qtyRequested: line.qty,
+            })),
+          }),
+        },
+      );
 
       toast("success", `FPB ${meta.shortLabel} berhasil dibuat.`);
       onCreated();
@@ -167,7 +185,7 @@ export function CreateBudgetFpbDialog({
       <Modal
         open={open}
         onClose={onClose}
-        title={`Buat ${meta.label}`}
+        title={editing ? `Revisi ${meta.label}` : `Buat ${meta.label}`}
         description="Material diambil dari Master Material. Nomor formulir kertas wajib diisi dan unik per proyek."
         size="xl"
         footer={
@@ -369,6 +387,7 @@ export function BudgetFpbDetailDialog({
   viewerId,
   onClose,
   onChanged,
+  onEdit,
 }: {
   open: boolean;
   requestId: string | null;
@@ -376,6 +395,7 @@ export function BudgetFpbDetailDialog({
   viewerId: string;
   onClose: () => void;
   onChanged: () => void;
+  onEdit?: (detail: BudgetFpbDetailDTO) => void;
 }) {
   const { toast } = useToast();
   const [detail, setDetail] = useState<BudgetFpbDetailDTO | null>(null);
@@ -414,7 +434,7 @@ export function BudgetFpbDetailDialog({
   }, [open, requestId]);
 
   async function runAction(
-    action: "submit" | "approve" | "reject" | "clarify" | "answer" | "cancel",
+    action: "submit" | "approve" | "reject" | "clarify" | "answer" | "cancel" | "resetDraft",
     payloadReason?: string,
   ) {
     if (!requestId || submitting) return;
@@ -665,6 +685,51 @@ export function BudgetFpbDetailDialog({
                 onClick={() => runAction("cancel")}
               >
                 Batalkan
+              </Button>
+              {onEdit ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={submitting}
+                  onClick={() => onEdit(detail)}
+                >
+                  Ubah
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+
+          {detail.status === "DITOLAK" && isAdmin && onEdit ? (
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={submitting}
+                onClick={() => onEdit(detail)}
+              >
+                Ubah (Revisi)
+              </Button>
+            </div>
+          ) : null}
+
+          {detail.status === "DISETUJUI" && isAdmin ? (
+            <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                loading={submitting}
+                disabled={submitting}
+                onClick={() => {
+                  const resetReason = window.prompt(
+                    "Alasan pengembalian FPB ke draft oleh ADMIN (wajib):",
+                  );
+                  if (resetReason?.trim()) void runAction("resetDraft", resetReason.trim());
+                }}
+              >
+                Kembalikan ke Draft (Admin)
               </Button>
             </div>
           ) : null}

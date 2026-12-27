@@ -19,7 +19,7 @@ import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Input, Select } from '@/components/ui/field';
 import { KpiCard } from '@/components/ui/kpi-card';
 import { formatDateTimeWib, formatDecimal } from '@/lib/format';
-import type { BudgetFpbListDTO } from '@/lib/dto';
+import type { BudgetFpbDetailDTO, BudgetFpbListDTO } from '@/lib/dto';
 import { MATERIAL_REQUEST_STATUS_OPTIONS } from '@/lib/operasional';
 import {
   BUDGET_FPB_KIND_META,
@@ -78,7 +78,10 @@ export function BudgetFpbPage({
   const [search, setSearch] = useState(filters.q);
   const [syncedQuery, setSyncedQuery] = useState(filters.q);
   const [dialog, setDialog] = useState<
-    { kind: 'create' } | { kind: 'detail'; id: string } | null
+    | { kind: 'create' }
+    | { kind: 'detail'; id: string }
+    | { kind: 'edit'; detail: BudgetFpbDetailDTO }
+    | null
   >(null);
 
   if (filters.q !== syncedQuery) {
@@ -339,11 +342,12 @@ export function BudgetFpbPage({
         </CardBody>
       </Card>
 
-      {dialog?.kind === 'create' ? (
+      {dialog?.kind === 'create' || dialog?.kind === 'edit' ? (
         <CreateBudgetFpbDialog
           open
           kind={kind}
           projects={projects}
+          editing={dialog.kind === 'edit' ? dialog.detail : null}
           onClose={() => setDialog(null)}
           onCreated={() => router.refresh()}
         />
@@ -356,6 +360,7 @@ export function BudgetFpbPage({
         viewerId={viewerId}
         onClose={() => setDialog(null)}
         onChanged={() => router.refresh()}
+        onEdit={(detail) => setDialog({ kind: 'edit', detail })}
       />
     </div>
   );

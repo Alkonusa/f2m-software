@@ -17,17 +17,19 @@ import {
   wibPeriodParts,
 } from '@/core/engine';
 import { db, withTransaction } from '../db';
-import { ConflictError, NotFoundError, ValidationError } from '../errors';
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors';
 import { authorizeProjectAccess, logActivity } from '../rbac';
 import { decimalToString } from '../serializers';
 import { formatDatabaseDate, toDatabaseDate } from '../validation/dates';
 import {
   LOGISTICS_PAGE_SIZE,
+  logisticsDocumentActionSchema,
   materialIssueCreateSchema,
   materialIssueListQuerySchema,
   materialReceiptCreateSchema,
   materialReceiptListQuerySchema,
   projectStockQuerySchema,
+  type LogisticsDocumentActionInput,
   type MaterialIssueCreateInput,
   type MaterialIssueListQuery,
   type MaterialReceiptCreateInput,
@@ -53,7 +55,9 @@ const READ_ROLES: readonly SystemRole[] = [
   'PURCHASING',
 ];
 
-const WRITE_ROLES: readonly SystemRole[] = ['ADMIN'];
+/** Pemilik dokumen logistik: membuat, mengajukan, dan memposting TTM/FPMP. */
+const WRITE_ROLES: readonly SystemRole[] = ['PIC_PROYEK', 'PM_PROYEK'];
+const POST_ROLES: readonly SystemRole[] = WRITE_ROLES;
 
 // ---------------------------------------------------------------------------
 // DTO
@@ -97,6 +101,13 @@ export interface MaterialReceiptSummaryDTO {
   totalQty: string;
   qtyByUom: Array<{ uom: string; qty: string }>;
   createdAt: string;
+  status: string;
+  submittedAt: string | null;
+  approvedAt: string | null;
+  approvedByName: string | null;
+  rejectedReason: string | null;
+  postedAt: string | null;
+  hasActiveNotaBeli: boolean;
 }
 
 export interface MaterialReceiptDTO extends MaterialReceiptSummaryDTO {
@@ -163,6 +174,12 @@ export interface MaterialIssueSummaryDTO {
   totalQty: string;
   qtyByUom: Array<{ uom: string; qty: string }>;
   createdAt: string;
+  status: string;
+  submittedAt: string | null;
+  approvedAt: string | null;
+  approvedByName: string | null;
+  rejectedReason: string | null;
+  postedAt: string | null;
 }
 
 export interface MaterialIssueDTO extends MaterialIssueSummaryDTO {
@@ -205,6 +222,8 @@ const RECEIPT_INCLUDE = {
   project: { select: { id: true, code: true, name: true } },
   purchaseOrder: { select: { id: true, poNumber: true, supplierName: true } },
   receivedBy: { select: { id: true, name: true, role: true } },
+  approvedBy: { select: { name: true } },
+  purchaseInvoice: { select: { id: true, invoiceNumber: true, status: true } },
   items: { orderBy: { sortOrder: 'asc' } },
 } satisfies Prisma.MaterialReceiptInclude;
 
@@ -212,6 +231,7 @@ type ReceiptRow = Prisma.MaterialReceiptGetPayload<{ include: typeof RECEIPT_INC
 
 const ISSUE_INCLUDE = {
   issuedBy: { select: { id: true, name: true, role: true } },
+  approvedBy: { select: { name: true } },
   items: { orderBy: { sortOrder: 'asc' } },
 } satisfies Prisma.MaterialIssueInclude;
 
@@ -265,6 +285,13 @@ function toReceiptSummaryDto(row: ReceiptRow): MaterialReceiptSummaryDTO {
     totalQty: totalQtyOf(row.items.map((item) => ({ qty: item.qtyReceived }))),
     qtyByUom: qtyByUomOf(row.items.map((item) => ({ uom: item.uom, qty: item.qtyReceived }))),
     createdAt: row.createdAt.toISOString(),
+    status: row.status,
+    submittedAt: row.submittedAt?.toISOString() ?? null,
+    approvedAt: row.approvedAt?.toISOString() ?? null,
+    approvedByName: row.approvedBy?.name ?? null,
+    rejectedReason: row.rejectedReason,
+    postedAt: row.postedAt?.toISOString() ?? null,
+    hasActiveNotaBeli: row.purchaseInvoice?.status === 'AKTIF',
   };
 }
 
@@ -296,6 +323,12 @@ function toIssueSummaryDto(row: IssueRow): MaterialIssueSummaryDTO {
     totalQty: totalQtyOf(row.items.map((item) => ({ qty: item.qtyIssued }))),
     qtyByUom: qtyByUomOf(row.items.map((item) => ({ uom: item.uom, qty: item.qtyIssued }))),
     createdAt: row.createdAt.toISOString(),
+    status: row.status,
+    submittedAt: row.submittedAt?.toISOString() ?? null,
+    approvedAt: row.approvedAt?.toISOString() ?? null,
+    approvedByName: row.approvedBy?.name ?? null,
+    rejectedReason: row.rejectedReason,
+    postedAt: row.postedAt?.toISOString() ?? null,
   };
 }
 
@@ -330,6 +363,7 @@ function toMovementDto(row: ProjectStockMovement): ProjectStockMovementDTO {
 
 function receiptAudit(row: ReceiptRow): Record<string, unknown> {
   return {
+    status: row.status,
     receiptNumber: row.receiptNumber,
     formNumber: row.formNumber,
     projectId: row.projectId,
@@ -347,6 +381,7 @@ function receiptAudit(row: ReceiptRow): Record<string, unknown> {
 
 function issueAudit(row: IssueRow): Record<string, unknown> {
   return {
+    status: row.status,
     issueNumber: row.issueNumber,
     formNumber: row.formNumber,
     projectId: row.projectId,
@@ -408,6 +443,147 @@ async function nextDocumentNumber(
     periodYear,
     periodMonth,
   });
+}
+
+type ReceiptLineRow = {
+  id: string;
+  materialMasterId: string | null;
+  materialName: string;
+  specification: string | null;
+  uom: string;
+  qty: Prisma.Decimal;
+};
+
+function resolveReceiptItems(
+  lines: readonly ReceiptLineRow[],
+  items: MaterialReceiptCreateInput['items'],
+) {
+  const lineById = new Map(lines.map((line) => [line.id, line]));
+  return items.map((item, index) => {
+    const line = lineById.get(item.purchaseOrderLineId);
+    if (!line) {
+      throw new ValidationError('Ada baris PO yang tidak berasal dari PO yang dipilih.');
+    }
+    if (!line.materialMasterId) {
+      throw new ValidationError(
+        `Baris PO "${line.materialName}" belum tertaut ke Master Material sehingga tidak dapat masuk gudang.`,
+      );
+    }
+    return {
+      purchaseOrderLineId: line.id,
+      materialMasterId: line.materialMasterId,
+      materialName: line.materialName,
+      specification: line.specification,
+      uom: line.uom,
+      qtyReceived: new Decimal(item.qtyReceived).toFixed(4),
+      sortOrder: index,
+    };
+  });
+}
+
+async function resolveIssueItems(
+  tx: Prisma.TransactionClient,
+  projectId: string,
+  items: MaterialIssueCreateInput['items'],
+) {
+  const stockIds = [...new Set(items.map((item) => item.projectStockId))];
+  const stocks = await tx.projectStock.findMany({ where: { id: { in: stockIds }, projectId } });
+  const stockById = new Map(stocks.map((stock) => [stock.id, stock]));
+  return items.map((item, index) => {
+    const stock = stockById.get(item.projectStockId);
+    if (!stock) {
+      throw new ValidationError('Ada baris stok gudang yang tidak ditemukan pada proyek ini.');
+    }
+    return {
+      projectStockId: stock.id,
+      materialMasterId: stock.materialMasterId,
+      materialName: stock.materialName,
+      uom: stock.uom,
+      qtyIssued: new Decimal(item.qtyIssued),
+      sortOrder: index,
+    };
+  });
+}
+
+/** Validasi qty terhadap total TTM yang sudah DIPOSTING (draft tidak mereservasi qty PO). */
+async function assertReceiptQtyForPosting(
+  tx: Prisma.TransactionClient,
+  receiptId: string,
+  items: ReadonlyArray<{ purchaseOrderLineId: string; materialName: string; qtyReceived: Prisma.Decimal }>,
+): Promise<void> {
+  const lineIds = [...new Set(items.map((item) => item.purchaseOrderLineId))].sort();
+  for (const lineId of lineIds) {
+    await lockRow(tx, 'po_detail', lineId);
+  }
+  const lines = await tx.purchaseOrderLine.findMany({ where: { id: { in: lineIds } } });
+  const grouped = await tx.materialReceiptItem.groupBy({
+    by: ['purchaseOrderLineId'],
+    where: {
+      purchaseOrderLineId: { in: lineIds },
+      materialReceipt: { status: 'DIPOSTING', id: { not: receiptId } },
+    },
+    _sum: { qtyReceived: true },
+  });
+  const receivedByLine = new Map(
+    grouped.map((row) => [
+      row.purchaseOrderLineId,
+      new Decimal(row._sum.qtyReceived?.toString() ?? '0'),
+    ]),
+  );
+  const lineById = new Map(lines.map((line) => [line.id, line]));
+  for (const item of items) {
+    const line = lineById.get(item.purchaseOrderLineId);
+    if (!line) throw new ValidationError('Baris PO penerimaan tidak ditemukan.');
+    try {
+      assertReceiptQtyWithinOrder(
+        line.qty.toString(),
+        (receivedByLine.get(line.id) ?? new Decimal(0)).toString(),
+        item.qtyReceived.toString(),
+        item.materialName,
+      );
+    } catch (error) {
+      if (error instanceof RangeError) throw new ValidationError(error.message);
+      throw error;
+    }
+  }
+}
+
+function aggregateByStockKey<T extends { materialMasterId: string | null; uom: string }>(
+  items: readonly T[],
+  qtyOf: (item: T) => Decimal,
+): Map<string, Decimal> {
+  const totals = new Map<string, Decimal>();
+  for (const item of items) {
+    if (!item.materialMasterId) continue;
+    const key = `${item.materialMasterId}\0${item.uom}`;
+    totals.set(key, (totals.get(key) ?? new Decimal(0)).plus(qtyOf(item)));
+  }
+  return totals;
+}
+
+async function assertLogisticsActionAccess(
+  actorId: string,
+  projectId: string,
+  action: LogisticsDocumentActionInput['action'],
+) {
+  if (action === 'approve' || action === 'reject') {
+    return authorizeProjectAccess(actorId, projectId, ['DIREKSI'], {
+      mode: 'read',
+      allowDireksiWrite: true,
+    });
+  }
+  if (action === 'resetDraft') {
+    const access = await authorizeProjectAccess(actorId, projectId, ['ADMIN'], { mode: 'write' });
+    if (access.user.role !== 'ADMIN') {
+      throw new ForbiddenError('Hanya ADMIN yang dapat mengembalikan dokumen ke draft.');
+    }
+    return access;
+  }
+  const access = await authorizeProjectAccess(actorId, projectId, WRITE_ROLES, { mode: 'write' });
+  if (action === 'post' && !POST_ROLES.includes(access.effectiveRole)) {
+    throw new ForbiddenError('Posting hanya dapat dilakukan oleh PIC/PM Proyek pemilik dokumen.');
+  }
+  return access;
 }
 
 // ---------------------------------------------------------------------------
@@ -512,7 +688,10 @@ export async function listReceiptSources(
   const lineIds = orders.flatMap((order) => order.lines.map((line) => line.id));
   const grouped = await db.materialReceiptItem.groupBy({
     by: ['purchaseOrderLineId'],
-    where: { purchaseOrderLineId: { in: lineIds } },
+    where: {
+      purchaseOrderLineId: { in: lineIds },
+      materialReceipt: { status: 'DIPOSTING' },
+    },
     _sum: { qtyReceived: true },
   });
   const receivedByLine = new Map(
@@ -578,69 +757,8 @@ export async function createMaterialReceipt(
       throw new ConflictError('TTM hanya dapat dibuat untuk PO yang sudah disetujui Direksi.');
     }
 
-    const lineById = new Map(order.lines.map((line) => [line.id, line]));
-
-    for (const item of parsed.items) {
-      const line = lineById.get(item.purchaseOrderLineId);
-
-      if (!line) {
-        throw new ValidationError('Ada baris PO yang tidak berasal dari PO yang dipilih.');
-      }
-
-      if (!line.materialMasterId) {
-        throw new ValidationError(
-          `Baris PO "${line.materialName}" belum tertaut ke Master Material sehingga tidak dapat masuk gudang.`,
-        );
-      }
-    }
-
-    // Kunci baris PO satu per satu (urut id) agar penerimaan bersamaan tidak melebihi qty PO.
-    const lineIds = [...parsed.items.map((item) => item.purchaseOrderLineId)].sort();
-
-    for (const lineId of lineIds) {
-      await lockRow(tx, 'po_detail', lineId);
-    }
-
-    const grouped = await tx.materialReceiptItem.groupBy({
-      by: ['purchaseOrderLineId'],
-      where: { purchaseOrderLineId: { in: lineIds } },
-      _sum: { qtyReceived: true },
-    });
-    const receivedByLine = new Map(
-      grouped.map((row) => [
-        row.purchaseOrderLineId,
-        new Decimal(row._sum.qtyReceived?.toString() ?? '0'),
-      ]),
-    );
-
-    const resolved = parsed.items.map((item) => {
-      const line = lineById.get(item.purchaseOrderLineId)!;
-      const received = receivedByLine.get(line.id) ?? new Decimal(0);
-
-      try {
-        assertReceiptQtyWithinOrder(line.qty.toString(), received.toString(), item.qtyReceived, line.materialName);
-      } catch (error) {
-        if (error instanceof RangeError) {
-          throw new ValidationError(error.message);
-        }
-
-        throw error;
-      }
-
-      return {
-        purchaseOrderLineId: line.id,
-        materialMasterId: line.materialMasterId!,
-        materialName: line.materialName,
-        specification: line.specification,
-        uom: line.uom,
-        qtyReceived: new Decimal(item.qtyReceived).toFixed(4),
-        sortOrder: 0,
-      };
-    });
-
-    resolved.forEach((item, index) => {
-      item.sortOrder = index;
-    });
+    // Draft tidak menyentuh stok dan tidak mereservasi qty PO; validasi qty dilakukan saat posting.
+    const resolved = resolveReceiptItems(order.lines, parsed.items);
 
     const now = new Date();
     const receiptNumber = await nextDocumentNumber(
@@ -665,48 +783,6 @@ export async function createMaterialReceipt(
       include: RECEIPT_INCLUDE,
     });
 
-    const movementData: Prisma.ProjectStockMovementCreateManyInput[] = [];
-    for (const item of header.items) {
-      // eslint-disable-next-line prisma-n1/no-n1-loop -- sequential upsert: needs stock row result and per-key atomic increment
-      const stock = await tx.projectStock.upsert({
-        where: {
-          projectId_materialMasterId_uom: {
-            projectId,
-            materialMasterId: item.materialMasterId!,
-            uom: item.uom,
-          },
-        },
-        create: {
-          projectId,
-          materialMasterId: item.materialMasterId!,
-          materialName: item.materialName,
-          uom: item.uom,
-          qtyOnHand: item.qtyReceived,
-          qtyIn: item.qtyReceived,
-        },
-        update: {
-          materialName: item.materialName,
-          qtyOnHand: { increment: item.qtyReceived },
-          qtyIn: { increment: item.qtyReceived },
-        },
-      });
-
-      movementData.push({
-        projectId,
-        materialMasterId: stock.materialMasterId,
-        materialName: stock.materialName,
-        uom: stock.uom,
-        qty: item.qtyReceived,
-        source: 'TTM',
-        sourceId: header.id,
-        sourceNumber: header.formNumber ?? header.receiptNumber,
-        movementDate: header.receivedDate,
-      });
-    }
-    if (movementData.length > 0) {
-      await tx.projectStockMovement.createMany({ data: movementData });
-    }
-
     await logActivity(
       {
         userId: actorId,
@@ -722,6 +798,265 @@ export async function createMaterialReceipt(
   });
 
   return toReceiptDto(created);
+}
+
+export async function updateMaterialReceipt(
+  actorId: string,
+  projectId: string,
+  receiptId: string,
+  input: MaterialReceiptCreateInput,
+): Promise<MaterialReceiptDTO> {
+  await authorizeProjectAccess(actorId, projectId, WRITE_ROLES, { mode: 'write' });
+  const parsed = materialReceiptCreateSchema.parse(input);
+
+  const updated = await withTransaction(async (tx) => {
+    await lockRow(tx, 'material_receipts', receiptId);
+    const existing = await tx.materialReceipt.findFirst({
+      where: { id: receiptId, projectId },
+      include: { items: true },
+    });
+    if (!existing) throw new NotFoundError('TTM tidak ditemukan pada proyek ini.');
+    if (existing.status !== 'DRAFT' && existing.status !== 'DITOLAK') {
+      throw new ConflictError('Hanya TTM berstatus DRAFT atau DITOLAK yang dapat diubah.');
+    }
+    if (parsed.purchaseOrderId !== existing.purchaseOrderId) {
+      throw new ConflictError('PO pada TTM tidak boleh dipindahkan saat revisi.');
+    }
+    const duplicate = await tx.materialReceipt.findFirst({
+      where: { projectId, formNumber: parsed.formNumber, NOT: { id: receiptId } },
+      select: { id: true },
+    });
+    if (duplicate) {
+      throw new ConflictError(
+        `Nomor formulir ${parsed.formNumber} sudah dipakai TTM lain pada proyek ini.`,
+      );
+    }
+    const order = await tx.purchaseOrder.findFirst({
+      where: { id: parsed.purchaseOrderId, projectId },
+      include: { lines: { orderBy: { sortOrder: 'asc' } } },
+    });
+    if (!order) throw new NotFoundError('PO tidak ditemukan pada proyek ini.');
+    const resolved = resolveReceiptItems(order.lines, parsed.items);
+
+    const after = await tx.materialReceipt.update({
+      where: { id: receiptId },
+      data: {
+        status: 'DRAFT',
+        formNumber: parsed.formNumber,
+        receivedDate: toDatabaseDate(parsed.receivedDate)!,
+        notes: parsed.notes?.trim() || null,
+        submittedAt: null,
+        approvedAt: null,
+        approvedById: null,
+        rejectedReason: null,
+        items: { deleteMany: {}, create: resolved },
+      },
+      include: RECEIPT_INCLUDE,
+    });
+    await logActivity(
+      {
+        userId: actorId,
+        action: 'UPDATE',
+        entityName: 'MaterialReceipt',
+        entityId: receiptId,
+        oldValue: { status: existing.status },
+        newValue: receiptAudit(after),
+      },
+      tx,
+    );
+    return after;
+  });
+
+  return toReceiptDto(updated);
+}
+
+export async function actOnMaterialReceipt(
+  actorId: string,
+  projectId: string,
+  receiptId: string,
+  input: unknown,
+): Promise<MaterialReceiptDTO> {
+  const parsed: LogisticsDocumentActionInput = logisticsDocumentActionSchema.parse(input);
+  await assertLogisticsActionAccess(actorId, projectId, parsed.action);
+
+  const updated = await withTransaction(async (tx) => {
+    await lockRow(tx, 'material_receipts', receiptId);
+    const header = await tx.materialReceipt.findFirst({
+      where: { id: receiptId, projectId },
+      include: RECEIPT_INCLUDE,
+    });
+    if (!header) throw new NotFoundError('TTM tidak ditemukan pada proyek ini.');
+    const now = new Date();
+    const reason = parsed.reason?.trim() || null;
+
+    if (parsed.action === 'submit') {
+      if (header.status !== 'DRAFT' && header.status !== 'DITOLAK') {
+        throw new ConflictError('Hanya TTM DRAFT/DITOLAK yang dapat diajukan.');
+      }
+      if (header.items.length === 0) throw new ValidationError('TTM minimal memiliki satu item.');
+      const after = await tx.materialReceipt.update({
+        where: { id: receiptId },
+        data: { status: 'DIAJUKAN', submittedAt: now, rejectedReason: null },
+        include: RECEIPT_INCLUDE,
+      });
+      await logActivity(
+        { userId: actorId, action: 'UPDATE', entityName: 'MaterialReceipt', entityId: receiptId, oldValue: { status: header.status }, newValue: { status: after.status, reason } },
+        tx,
+      );
+      return after;
+    }
+
+    if (parsed.action === 'approve' || parsed.action === 'reject') {
+      if (header.status !== 'DIAJUKAN') {
+        throw new ConflictError(`Hanya TTM DIAJUKAN yang dapat ${parsed.action === 'approve' ? 'disetujui' : 'ditolak'}.`);
+      }
+      const after = await tx.materialReceipt.update({
+        where: { id: receiptId },
+        data:
+          parsed.action === 'approve'
+            ? { status: 'DISETUJUI', approvedAt: now, approvedById: actorId, rejectedReason: null }
+            : { status: 'DITOLAK', approvedAt: null, approvedById: null, rejectedReason: reason },
+        include: RECEIPT_INCLUDE,
+      });
+      await logActivity(
+        { userId: actorId, action: 'UPDATE', entityName: 'MaterialReceipt', entityId: receiptId, oldValue: { status: header.status }, newValue: { status: after.status, reason } },
+        tx,
+      );
+      return after;
+    }
+
+    if (parsed.action === 'post') {
+      if (header.status !== 'DISETUJUI') {
+        throw new ConflictError('Hanya TTM DISETUJUI yang dapat diposting.');
+      }
+      const order = await tx.purchaseOrder.findFirst({
+        where: { id: header.purchaseOrderId, projectId },
+        include: { lines: true },
+      });
+      if (!order || order.status !== 'DISETUJUI') {
+        throw new ConflictError('PO sumber TTM tidak lagi berstatus DISETUJUI.');
+      }
+      await assertReceiptQtyForPosting(tx, receiptId, header.items);
+      const version = header.postingVersion + 1;
+      const movements: Prisma.ProjectStockMovementCreateManyInput[] = [];
+      for (const item of header.items) {
+        const stock = await tx.projectStock.upsert({
+          where: {
+            projectId_materialMasterId_uom: {
+              projectId,
+              materialMasterId: item.materialMasterId!,
+              uom: item.uom,
+            },
+          },
+          create: {
+            projectId,
+            materialMasterId: item.materialMasterId!,
+            materialName: item.materialName,
+            uom: item.uom,
+            qtyOnHand: item.qtyReceived,
+            qtyIn: item.qtyReceived,
+          },
+          update: {
+            materialName: item.materialName,
+            qtyOnHand: { increment: item.qtyReceived },
+            qtyIn: { increment: item.qtyReceived },
+          },
+        });
+        movements.push({
+          projectId,
+          materialMasterId: stock.materialMasterId,
+          materialName: stock.materialName,
+          uom: stock.uom,
+          qty: item.qtyReceived,
+          source: 'TTM',
+          sourceId: header.id,
+          sourceNumber: header.formNumber ?? header.receiptNumber,
+          movementDate: header.receivedDate,
+          postingVersion: version,
+        });
+      }
+      if (movements.length > 0) await tx.projectStockMovement.createMany({ data: movements });
+      const after = await tx.materialReceipt.update({
+        where: { id: receiptId },
+        data: { status: 'DIPOSTING', postedAt: now, postedById: actorId, postingVersion: version },
+        include: RECEIPT_INCLUDE,
+      });
+      await logActivity(
+        { userId: actorId, action: 'UPDATE', entityName: 'MaterialReceipt', entityId: receiptId, oldValue: { status: header.status }, newValue: { status: after.status, postingVersion: version } },
+        tx,
+      );
+      return after;
+    }
+
+    // resetDraft (ADMIN)
+    if (header.status !== 'DISETUJUI' && header.status !== 'DIPOSTING') {
+      throw new ConflictError('Hanya TTM DISETUJUI/DIPOSTING yang dapat dikembalikan ke draft oleh ADMIN.');
+    }
+    if (header.purchaseInvoice?.status === 'AKTIF') {
+      throw new ConflictError(
+        `TTM sudah memiliki Nota Beli ${header.purchaseInvoice.invoiceNumber}. TTM tidak dapat direvisi; koreksi harus dilakukan melalui revisi Nota Beli.`,
+      );
+    }
+    if (header.status === 'DIPOSTING') {
+      const totals = aggregateByStockKey(header.items, (item) => new Decimal(item.qtyReceived.toString()));
+      const reversals: Prisma.ProjectStockMovementCreateManyInput[] = [];
+      for (const [key, qty] of totals) {
+        const [materialMasterId, uom] = key.split('\0');
+        const stock = await tx.projectStock.findUnique({
+          where: { projectId_materialMasterId_uom: { projectId, materialMasterId, uom } },
+        });
+        if (!stock) throw new ConflictError('Saldo gudang untuk material TTM ini tidak ditemukan.');
+        await lockRow(tx, 'project_stocks', stock.id);
+        if (stock.qtyOnHand.minus(qty).lt(0)) {
+          throw new ConflictError(
+            `Stok "${stock.materialName}" tidak mencukupi untuk membalik TTM ini (stok sudah terpakai FPMP). Batalkan/kembalikan FPMP terkait lebih dulu.`,
+          );
+        }
+        await tx.projectStock.update({
+          where: { id: stock.id },
+          data: { qtyOnHand: { decrement: qty }, qtyIn: { decrement: qty } },
+        });
+        const originals = await tx.projectStockMovement.findMany({
+          where: { source: 'TTM', sourceId: header.id, materialMasterId, postingVersion: header.postingVersion },
+          take: 1,
+        });
+        reversals.push({
+          projectId,
+          materialMasterId,
+          materialName: stock.materialName,
+          uom,
+          qty: qty.negated(),
+          source: 'TTM',
+          sourceId: header.id,
+          sourceNumber: header.formNumber ?? header.receiptNumber,
+          movementDate: header.receivedDate,
+          postingVersion: header.postingVersion,
+          reversalOfId: originals[0]?.id ?? null,
+        });
+      }
+      if (reversals.length > 0) await tx.projectStockMovement.createMany({ data: reversals });
+    }
+    const after = await tx.materialReceipt.update({
+      where: { id: receiptId },
+      data: {
+        status: 'DRAFT',
+        submittedAt: null,
+        approvedAt: null,
+        approvedById: null,
+        rejectedReason: null,
+        postedAt: null,
+        postedById: null,
+      },
+      include: RECEIPT_INCLUDE,
+    });
+    await logActivity(
+      { userId: actorId, action: 'UPDATE', entityName: 'MaterialReceipt', entityId: receiptId, oldValue: { status: header.status }, newValue: { status: after.status, reason } },
+      tx,
+    );
+    return after;
+  });
+
+  return toReceiptDto(updated);
 }
 
 export async function deleteMaterialReceipt(
@@ -743,67 +1078,9 @@ export async function deleteMaterialReceipt(
       throw new NotFoundError('TTM tidak ditemukan pada proyek ini.');
     }
 
-    const stockKeys = Array.from(
-      new Map(
-        header.items
-          .filter((item) => item.materialMasterId)
-          .map((item) => [
-            `${item.materialMasterId}\0${item.uom}`,
-            { materialMasterId: item.materialMasterId as string, uom: item.uom },
-          ]),
-      ).values(),
-    );
-    const stocks = stockKeys.length
-      ? await tx.projectStock.findMany({
-          where: { projectId, OR: stockKeys },
-        })
-      : [];
-    const stockMap = new Map(
-      stocks.map((stock) => [`${stock.materialMasterId}\0${stock.uom}`, stock]),
-    );
-
-    const stockUpdates: { id: string; qtyReceived: Decimal }[] = [];
-    for (const item of header.items) {
-      if (!item.materialMasterId) {
-        throw new ConflictError(
-          `TTM tidak dapat dihapus: material "${item.materialName}" belum tertaut Master Material.`,
-        );
-      }
-
-      const stock = stockMap.get(`${item.materialMasterId}\0${item.uom}`);
-      if (!stock) {
-        throw new ConflictError('Saldo gudang untuk material TTM ini tidak ditemukan.');
-      }
-
-      await lockRow(tx, 'project_stocks', stock.id);
-
-      const remaining = stock.qtyOnHand.minus(item.qtyReceived);
-      if (remaining.lt(0)) {
-        throw new ConflictError(
-          `TTM tidak dapat dihapus: material "${item.materialName}" sudah keluar lewat FPMP. Batalkan FPMP terkait lebih dulu.`,
-        );
-      }
-
-      stockUpdates.push({ id: stock.id, qtyReceived: item.qtyReceived });
+    if (header.status !== 'DRAFT' && header.status !== 'DITOLAK') {
+      throw new ConflictError('Hanya TTM DRAFT/DITOLAK yang dapat dihapus. TTM yang sudah diajukan/disetujui/diposting hanya dapat dikembalikan ke draft oleh ADMIN.');
     }
-
-    if (stockUpdates.length > 0) {
-      await Promise.all(
-        stockUpdates.map((u) =>
-          tx.projectStock.update({
-            where: { id: u.id },
-            data: {
-              qtyOnHand: { decrement: u.qtyReceived },
-              qtyIn: { decrement: u.qtyReceived },
-            },
-          }),
-        ),
-      );
-    }
-
-    await tx.projectStockMovement.deleteMany({
-      where: { source: 'TTM', sourceId: header.id },
-    });
 
     await tx.materialReceipt.delete({ where: { id: header.id } });
 
@@ -969,43 +1246,8 @@ export async function createMaterialIssue(
       );
     }
 
-    const stockIds = [...parsed.items.map((item) => item.projectStockId)].sort();
-
-    for (const stockId of stockIds) {
-      await lockRow(tx, 'project_stocks', stockId);
-    }
-
-    const stocks = await tx.projectStock.findMany({
-      where: { id: { in: stockIds }, projectId },
-    });
-    const stockById = new Map(stocks.map((stock) => [stock.id, stock]));
-
-    const resolved = parsed.items.map((item, index) => {
-      const stock = stockById.get(item.projectStockId);
-
-      if (!stock) {
-        throw new ValidationError('Ada baris stok gudang yang tidak ditemukan pada proyek ini.');
-      }
-
-      try {
-        nextStockQty(stock.qtyOnHand.toString(), new Decimal(item.qtyIssued).negated().toString());
-      } catch (error) {
-        if (error instanceof RangeError) {
-          throw new ConflictError(`Stok "${stock.materialName}" tidak mencukupi. ${error.message}`);
-        }
-
-        throw error;
-      }
-
-      return {
-        projectStockId: stock.id,
-        materialMasterId: stock.materialMasterId,
-        materialName: stock.materialName,
-        uom: stock.uom,
-        qtyIssued: new Decimal(item.qtyIssued),
-        sortOrder: index,
-      };
-    });
+    // Draft FPMP tidak mengurangi stok; validasi kecukupan stok dilakukan saat posting.
+    const resolved = await resolveIssueItems(tx, projectId, parsed.items);
 
     const now = new Date();
     const issueNumber = await nextDocumentNumber(
@@ -1029,34 +1271,6 @@ export async function createMaterialIssue(
       include: ISSUE_INCLUDE,
     });
 
-    const issueMovements: Prisma.ProjectStockMovementCreateManyInput[] = [];
-    const stockDecrements = header.items.map((item) => {
-      const stock = stockById.get(item.projectStockId)!;
-      issueMovements.push({
-        projectId,
-        materialMasterId: stock.materialMasterId,
-        materialName: stock.materialName,
-        uom: stock.uom,
-        qty: item.qtyIssued.negated(),
-        source: 'FPMP',
-        sourceId: header.id,
-        sourceNumber: header.formNumber ?? header.issueNumber,
-        movementDate: header.issueDate,
-      });
-      return tx.projectStock.update({
-        where: { id: stock.id },
-        data: {
-          qtyOnHand: { decrement: item.qtyIssued },
-          qtyOut: { increment: item.qtyIssued },
-        },
-      });
-    });
-
-    if (stockDecrements.length > 0) await Promise.all(stockDecrements);
-    if (issueMovements.length > 0) {
-      await tx.projectStockMovement.createMany({ data: issueMovements });
-    }
-
     await logActivity(
       {
         userId: actorId,
@@ -1072,6 +1286,250 @@ export async function createMaterialIssue(
   });
 
   return toIssueDto(created);
+}
+
+export async function updateMaterialIssue(
+  actorId: string,
+  projectId: string,
+  issueId: string,
+  input: MaterialIssueCreateInput,
+): Promise<MaterialIssueDTO> {
+  await authorizeProjectAccess(actorId, projectId, WRITE_ROLES, { mode: 'write' });
+  const parsed = materialIssueCreateSchema.parse(input);
+
+  const updated = await withTransaction(async (tx) => {
+    await lockRow(tx, 'material_issues', issueId);
+    const existing = await tx.materialIssue.findFirst({
+      where: { id: issueId, projectId },
+      include: { items: true },
+    });
+    if (!existing) throw new NotFoundError('FPMP tidak ditemukan pada proyek ini.');
+    if (existing.status !== 'DRAFT' && existing.status !== 'DITOLAK') {
+      throw new ConflictError('Hanya FPMP berstatus DRAFT atau DITOLAK yang dapat diubah.');
+    }
+    const duplicate = await tx.materialIssue.findFirst({
+      where: { projectId, formNumber: parsed.formNumber, NOT: { id: issueId } },
+      select: { id: true },
+    });
+    if (duplicate) {
+      throw new ConflictError(
+        `Nomor formulir ${parsed.formNumber} sudah dipakai FPMP lain pada proyek ini.`,
+      );
+    }
+    const resolved = await resolveIssueItems(tx, projectId, parsed.items);
+    const after = await tx.materialIssue.update({
+      where: { id: issueId },
+      data: {
+        status: 'DRAFT',
+        formNumber: parsed.formNumber,
+        issueDate: toDatabaseDate(parsed.issueDate)!,
+        notes: parsed.notes?.trim() || null,
+        submittedAt: null,
+        approvedAt: null,
+        approvedById: null,
+        rejectedReason: null,
+        items: { deleteMany: {}, create: resolved },
+      },
+      include: ISSUE_INCLUDE,
+    });
+    await logActivity(
+      {
+        userId: actorId,
+        action: 'UPDATE',
+        entityName: 'MaterialIssue',
+        entityId: issueId,
+        oldValue: { status: existing.status },
+        newValue: issueAudit(after),
+      },
+      tx,
+    );
+    return after;
+  });
+
+  return toIssueDto(updated);
+}
+
+export async function actOnMaterialIssue(
+  actorId: string,
+  projectId: string,
+  issueId: string,
+  input: unknown,
+): Promise<MaterialIssueDTO> {
+  const parsed: LogisticsDocumentActionInput = logisticsDocumentActionSchema.parse(input);
+  await assertLogisticsActionAccess(actorId, projectId, parsed.action);
+
+  const updated = await withTransaction(async (tx) => {
+    await lockRow(tx, 'material_issues', issueId);
+    const header = await tx.materialIssue.findFirst({
+      where: { id: issueId, projectId },
+      include: ISSUE_INCLUDE,
+    });
+    if (!header) throw new NotFoundError('FPMP tidak ditemukan pada proyek ini.');
+    const now = new Date();
+    const reason = parsed.reason?.trim() || null;
+    const logUpdate = async (newStatus: string, extra?: Record<string, unknown>) =>
+      logActivity(
+        {
+          userId: actorId,
+          action: 'UPDATE',
+          entityName: 'MaterialIssue',
+          entityId: issueId,
+          oldValue: { status: header.status },
+          newValue: { status: newStatus, reason, ...extra },
+        },
+        tx,
+      );
+
+    if (parsed.action === 'submit') {
+      if (header.status !== 'DRAFT' && header.status !== 'DITOLAK') {
+        throw new ConflictError('Hanya FPMP DRAFT/DITOLAK yang dapat diajukan.');
+      }
+      if (header.items.length === 0) throw new ValidationError('FPMP minimal memiliki satu item.');
+      const after = await tx.materialIssue.update({
+        where: { id: issueId },
+        data: { status: 'DIAJUKAN', submittedAt: now, rejectedReason: null },
+        include: ISSUE_INCLUDE,
+      });
+      await logUpdate(after.status);
+      return after;
+    }
+
+    if (parsed.action === 'approve' || parsed.action === 'reject') {
+      if (header.status !== 'DIAJUKAN') {
+        throw new ConflictError(`Hanya FPMP DIAJUKAN yang dapat ${parsed.action === 'approve' ? 'disetujui' : 'ditolak'}.`);
+      }
+      const after = await tx.materialIssue.update({
+        where: { id: issueId },
+        data:
+          parsed.action === 'approve'
+            ? { status: 'DISETUJUI', approvedAt: now, approvedById: actorId, rejectedReason: null }
+            : { status: 'DITOLAK', approvedAt: null, approvedById: null, rejectedReason: reason },
+        include: ISSUE_INCLUDE,
+      });
+      await logUpdate(after.status);
+      return after;
+    }
+
+    if (parsed.action === 'post') {
+      if (header.status !== 'DISETUJUI') {
+        throw new ConflictError('Hanya FPMP DISETUJUI yang dapat diposting.');
+      }
+      const stockIds = [...new Set(header.items.map((item) => item.projectStockId))].sort();
+      for (const stockId of stockIds) await lockRow(tx, 'project_stocks', stockId);
+      const stocks = await tx.projectStock.findMany({ where: { id: { in: stockIds }, projectId } });
+      const stockById = new Map(stocks.map((stock) => [stock.id, stock]));
+      const totalsByStock = new Map<string, Decimal>();
+      for (const item of header.items) {
+        totalsByStock.set(
+          item.projectStockId,
+          (totalsByStock.get(item.projectStockId) ?? new Decimal(0)).plus(item.qtyIssued.toString()),
+        );
+      }
+      for (const [stockId, qty] of totalsByStock) {
+        const stock = stockById.get(stockId);
+        if (!stock) throw new ValidationError('Baris stok gudang FPMP tidak ditemukan.');
+        try {
+          nextStockQty(stock.qtyOnHand.toString(), qty.negated().toString());
+        } catch (error) {
+          if (error instanceof RangeError) {
+            throw new ConflictError(`Stok "${stock.materialName}" tidak mencukupi untuk posting FPMP ini.`);
+          }
+          throw error;
+        }
+      }
+      const version = header.postingVersion + 1;
+      const movements: Prisma.ProjectStockMovementCreateManyInput[] = [];
+      for (const item of header.items) {
+        const stock = stockById.get(item.projectStockId)!;
+        movements.push({
+          projectId,
+          materialMasterId: stock.materialMasterId,
+          materialName: stock.materialName,
+          uom: stock.uom,
+          qty: item.qtyIssued.negated(),
+          source: 'FPMP',
+          sourceId: header.id,
+          sourceNumber: header.formNumber ?? header.issueNumber,
+          movementDate: header.issueDate,
+          postingVersion: version,
+        });
+      }
+      for (const [stockId, qty] of totalsByStock) {
+        await tx.projectStock.update({
+          where: { id: stockId },
+          data: { qtyOnHand: { decrement: qty }, qtyOut: { increment: qty } },
+        });
+      }
+      if (movements.length > 0) await tx.projectStockMovement.createMany({ data: movements });
+      const after = await tx.materialIssue.update({
+        where: { id: issueId },
+        data: { status: 'DIPOSTING', postedAt: now, postedById: actorId, postingVersion: version },
+        include: ISSUE_INCLUDE,
+      });
+      await logUpdate(after.status, { postingVersion: version });
+      return after;
+    }
+
+    // resetDraft (ADMIN): unpost mengembalikan stok + mutasi balik, tanpa membuat stok minus.
+    if (header.status !== 'DISETUJUI' && header.status !== 'DIPOSTING') {
+      throw new ConflictError('Hanya FPMP DISETUJUI/DIPOSTING yang dapat dikembalikan ke draft oleh ADMIN.');
+    }
+    if (header.status === 'DIPOSTING') {
+      const stockIds = [...new Set(header.items.map((item) => item.projectStockId))].sort();
+      for (const stockId of stockIds) await lockRow(tx, 'project_stocks', stockId);
+      const totalsByStock = new Map<string, Decimal>();
+      for (const item of header.items) {
+        totalsByStock.set(
+          item.projectStockId,
+          (totalsByStock.get(item.projectStockId) ?? new Decimal(0)).plus(item.qtyIssued.toString()),
+        );
+      }
+      const reversals: Prisma.ProjectStockMovementCreateManyInput[] = [];
+      for (const [stockId, qty] of totalsByStock) {
+        const stock = await tx.projectStock.findUnique({ where: { id: stockId } });
+        if (!stock) throw new ConflictError('Saldo gudang untuk FPMP ini tidak ditemukan.');
+        await tx.projectStock.update({
+          where: { id: stockId },
+          data: { qtyOnHand: { increment: qty }, qtyOut: { decrement: qty } },
+        });
+        const originals = await tx.projectStockMovement.findMany({
+          where: { source: 'FPMP', sourceId: header.id, postingVersion: header.postingVersion },
+          take: 1,
+        });
+        reversals.push({
+          projectId,
+          materialMasterId: stock.materialMasterId,
+          materialName: stock.materialName,
+          uom: stock.uom,
+          qty,
+          source: 'FPMP',
+          sourceId: header.id,
+          sourceNumber: header.formNumber ?? header.issueNumber,
+          movementDate: header.issueDate,
+          postingVersion: header.postingVersion,
+          reversalOfId: originals[0]?.id ?? null,
+        });
+      }
+      if (reversals.length > 0) await tx.projectStockMovement.createMany({ data: reversals });
+    }
+    const after = await tx.materialIssue.update({
+      where: { id: issueId },
+      data: {
+        status: 'DRAFT',
+        submittedAt: null,
+        approvedAt: null,
+        approvedById: null,
+        rejectedReason: null,
+        postedAt: null,
+        postedById: null,
+      },
+      include: ISSUE_INCLUDE,
+    });
+    await logUpdate(after.status);
+    return after;
+  });
+
+  return toIssueDto(updated);
 }
 
 export async function deleteMaterialIssue(
@@ -1093,25 +1551,9 @@ export async function deleteMaterialIssue(
       throw new NotFoundError('FPMP tidak ditemukan pada proyek ini.');
     }
 
-    const stockRestores: { id: string; qtyIssued: Decimal }[] = [];
-    for (const item of header.items) {
-      await lockRow(tx, 'project_stocks', item.projectStockId);
-      stockRestores.push({ id: item.projectStockId, qtyIssued: item.qtyIssued });
+    if (header.status !== 'DRAFT' && header.status !== 'DITOLAK') {
+      throw new ConflictError('Hanya FPMP DRAFT/DITOLAK yang dapat dihapus. FPMP yang sudah diajukan/disetujui/diposting hanya dapat dikembalikan ke draft oleh ADMIN.');
     }
-    if (stockRestores.length > 0) {
-      await Promise.all(
-        stockRestores.map((u) =>
-          tx.projectStock.update({
-            where: { id: u.id },
-            data: { qtyOnHand: { increment: u.qtyIssued }, qtyOut: { decrement: u.qtyIssued } },
-          }),
-        ),
-      );
-    }
-
-    await tx.projectStockMovement.deleteMany({
-      where: { source: 'FPMP', sourceId: header.id },
-    });
 
     await tx.materialIssue.delete({ where: { id: header.id } });
 

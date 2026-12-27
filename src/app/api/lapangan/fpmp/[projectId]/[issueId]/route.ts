@@ -1,6 +1,11 @@
 import { requireAuth } from '@/server/auth';
 import { toErrorResponse } from '@/server/errors';
-import { deleteMaterialIssue, getMaterialIssue } from '@/server/services';
+import {
+  actOnMaterialIssue,
+  deleteMaterialIssue,
+  getMaterialIssue,
+  updateMaterialIssue,
+} from '@/server/services';
 
 /**
  * GET    /api/lapangan/fpmp/[projectId]/[issueId] — detail FPMP.
@@ -23,6 +28,51 @@ export async function GET(
     return toErrorResponse(error, {
       route: '/api/lapangan/fpmp/[projectId]/[issueId]',
       method: 'GET',
+      userId,
+    });
+  }
+}
+
+/** PUT — revisi FPMP draft/ditolak. POST — submit/approve/reject/post/resetDraft. */
+export async function PUT(
+  request: Request,
+  { params }: { params: Promise<{ projectId: string; issueId: string }> },
+): Promise<Response> {
+  let userId: string | undefined;
+  try {
+    const user = await requireAuth();
+    userId = user.id;
+    const { projectId, issueId } = await params;
+    const body: unknown = await request.json().catch(() => null);
+    return Response.json({
+      materialIssue: await updateMaterialIssue(user.id, projectId, issueId, body as never),
+    });
+  } catch (error) {
+    return toErrorResponse(error, {
+      route: '/api/lapangan/fpmp/[projectId]/[issueId]',
+      method: 'PUT',
+      userId,
+    });
+  }
+}
+
+export async function POST(
+  request: Request,
+  { params }: { params: Promise<{ projectId: string; issueId: string }> },
+): Promise<Response> {
+  let userId: string | undefined;
+  try {
+    const user = await requireAuth();
+    userId = user.id;
+    const { projectId, issueId } = await params;
+    const body: unknown = await request.json().catch(() => null);
+    return Response.json({
+      materialIssue: await actOnMaterialIssue(user.id, projectId, issueId, body),
+    });
+  } catch (error) {
+    return toErrorResponse(error, {
+      route: '/api/lapangan/fpmp/[projectId]/[issueId]',
+      method: 'POST',
       userId,
     });
   }

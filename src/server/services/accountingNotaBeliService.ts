@@ -1,5 +1,11 @@
-import { db } from '../db';
-import { NotFoundError } from '../errors';
+import { db, withTransaction } from '../db';
+import { ConflictError, NotFoundError } from '../errors';
+import { authorizeProjectAccess, logActivity } from '../rbac';
+import { toDatabaseDate } from '../validation/dates';
+import {
+  purchaseInvoiceCreateSchema,
+  type PurchaseInvoiceCreateInput,
+} from '../validation';
 
 /**
  * Layanan mockup Accounting → Nota Beli (SRS 3.5).
@@ -143,7 +149,7 @@ export async function getNotaBeliProjectDetail(
   };
 
   const receipts = await db.materialReceipt.findMany({
-    where: { projectId },
+    where: { projectId, status: 'DIPOSTING' },
     select: {
       id: true,
       receiptNumber: true,
@@ -183,4 +189,81 @@ export async function getNotaBeliProjectDetail(
   });
 
   return { project: dto, candidates, isDummy: false };
+}
+
+export interface PurchaseInvoiceDTO {
+  id: string;
+  invoiceNumber: string;
+  status: string;
+  receiptCount: number;
+}
+
+/**
+ * Pencatatan Nota Beli minimal (belum ada revisi nota).
+ * TTM yang sudah tertaut nota AKTIF tidak dapat lagi dikembalikan ke draft.
+ */
+export async function createPurchaseInvoice(
+  actorId: string,
+  projectId: string,
+  input: PurchaseInvoiceCreateInput,
+): Promise<PurchaseInvoiceDTO> {
+  await authorizeProjectAccess(actorId, projectId, ['ADMIN', 'ACCOUNTING', 'KEUANGAN'], {
+    mode: 'write',
+  });
+  const parsed = purchaseInvoiceCreateSchema.parse(input);
+
+  return withTransaction(async (tx) => {
+    const receipts = await tx.materialReceipt.findMany({
+      where: { id: { in: parsed.receiptIds }, projectId },
+      select: { id: true, status: true, purchaseInvoice: { select: { status: true } } },
+    });
+    if (receipts.length !== new Set(parsed.receiptIds).size) {
+      throw new NotFoundError('Sebagian TTM tidak ditemukan pada proyek ini.');
+    }
+    if (receipts.some((receipt) => receipt.status !== 'DIPOSTING')) {
+      throw new ConflictError('Nota Beli hanya dapat dibuat dari TTM yang sudah DIPOSTING.');
+    }
+    if (receipts.some((receipt) => receipt.purchaseInvoice?.status === 'AKTIF')) {
+      throw new ConflictError('Sebagian TTM sudah memiliki Nota Beli aktif.');
+    }
+    const duplicate = await tx.purchaseInvoice.findUnique({
+      where: { invoiceNumber: parsed.invoiceNumber },
+      select: { id: true },
+    });
+    if (duplicate) {
+      throw new ConflictError(`Nomor invoice ${parsed.invoiceNumber} sudah dipakai.`);
+    }
+
+    const invoice = await tx.purchaseInvoice.create({
+      data: {
+        invoiceNumber: parsed.invoiceNumber,
+        projectId,
+        invoiceDate: parsed.invoiceDate ? toDatabaseDate(parsed.invoiceDate) : null,
+        paymentDeadline: parsed.paymentDeadline ? toDatabaseDate(parsed.paymentDeadline) : null,
+        notes: parsed.notes?.trim() || null,
+        createdById: actorId,
+      },
+    });
+    await tx.materialReceipt.updateMany({
+      where: { id: { in: parsed.receiptIds }, projectId },
+      data: { purchaseInvoiceId: invoice.id },
+    });
+    await logActivity(
+      {
+        userId: actorId,
+        action: 'CREATE',
+        entityName: 'PurchaseInvoice',
+        entityId: invoice.id,
+        newValue: { invoiceNumber: invoice.invoiceNumber, receiptIds: parsed.receiptIds },
+      },
+      tx,
+    );
+
+    return {
+      id: invoice.id,
+      invoiceNumber: invoice.invoiceNumber,
+      status: invoice.status,
+      receiptCount: parsed.receiptIds.length,
+    };
+  });
 }

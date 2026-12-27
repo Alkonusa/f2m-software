@@ -586,6 +586,104 @@ export async function createBudgetFpb(
   return mapDetail(created);
 }
 
+export async function updateBudgetFpb(
+  actorId: string,
+  id: string,
+  input: BudgetFpbCreateInput,
+): Promise<BudgetFpbDetailDTO> {
+  const actor = await authorizeGlobalAccess(actorId, ['ADMIN']);
+  const parsed = budgetFpbCreateSchema.parse(input);
+
+  const updated = await withTransaction(async (tx) => {
+    await lockBudgetFpb(tx, id);
+    const existing = await tx.budgetFpb.findUnique({ where: { id }, include: { items: true } });
+
+    if (!existing) {
+      throw new NotFoundError('FPB tidak ditemukan.');
+    }
+    if (existing.status !== 'DRAFT' && existing.status !== 'DITOLAK') {
+      throw new ConflictError('Hanya FPB berstatus DRAFT atau DITOLAK yang dapat diubah.');
+    }
+    if (parsed.kind !== existing.kind || parsed.projectId !== existing.projectId) {
+      throw new ConflictError('Jenis dan proyek FPB tidak boleh dipindahkan.');
+    }
+    if (parsed.formNumber !== existing.formNumber) {
+      const duplicate = await tx.budgetFpb.findFirst({
+        where: { projectId: existing.projectId, formNumber: parsed.formNumber, NOT: { id } },
+        select: { id: true },
+      });
+      if (duplicate) {
+        throw new ConflictError(
+          `Nomor formulir ${parsed.formNumber} sudah dipakai FPB lain pada proyek ini.`,
+        );
+      }
+    }
+
+    const materialIds = parsed.items.map((item) => item.materialMasterId);
+    const materials = await tx.materialMaster.findMany({ where: { id: { in: materialIds } } });
+    const materialById = new Map(materials.map((material) => [material.id, material]));
+
+    if (materialIds.some((materialId) => !materialById.has(materialId))) {
+      throw new NotFoundError('Sebagian Master Material tidak ditemukan.');
+    }
+
+    assertFieldPermissions(
+      actor.role,
+      'BudgetFpb',
+      { kind: parsed.kind, formNumber: parsed.formNumber, notes: parsed.notes },
+      'UPDATE',
+    );
+
+    const after = await tx.budgetFpb.update({
+      where: { id },
+      data: {
+        status: 'DRAFT',
+        formNumber: parsed.formNumber,
+        notes: parsed.notes ?? null,
+        submittedAt: null,
+        approvedById: null,
+        approvedAt: null,
+        rejectedById: null,
+        rejectedAt: null,
+        rejectedReason: null,
+        items: {
+          deleteMany: {},
+          create: parsed.items.map((item, index) => {
+            const material = materialById.get(item.materialMasterId)!;
+            return {
+              materialMasterId: material.id,
+              materialCode: material.code,
+              materialName: material.name,
+              specification: item.specification ?? null,
+              uom: material.unit,
+              qtyRequested: new Prisma.Decimal(item.qtyRequested),
+              sortOrder: index,
+            };
+          }),
+        },
+      },
+      include: DETAIL_INCLUDE,
+    });
+
+    await tx.budgetFpbApproval.deleteMany({ where: { budgetFpbId: id } });
+    await logActivity(
+      {
+        userId: actorId,
+        action: 'UPDATE',
+        entityName: 'BudgetFpb',
+        entityId: id,
+        oldValue: { status: existing.status },
+        newValue: { status: after.status, itemCount: after.items.length },
+      },
+      tx,
+    );
+
+    return after;
+  });
+
+  return mapDetail(updated);
+}
+
 export async function actOnBudgetFpb(
   actorId: string,
   id: string,
@@ -721,6 +819,50 @@ export async function actOnBudgetFpb(
         decision: 'CANCEL',
       });
 
+      await markBudgetFpbApprovalNotificationsRead(tx, id);
+
+      return after;
+    }
+
+    if (parsed.action === 'resetDraft') {
+      if (actor.role !== 'ADMIN') {
+        throw new ForbiddenError('Hanya ADMIN yang dapat mengembalikan FPB ke draft.');
+      }
+      if (row.status !== 'DISETUJUI') {
+        throw new ConflictError('Hanya FPB DISETUJUI yang dapat dikembalikan ke draft oleh ADMIN.');
+      }
+      const itemIds = row.items.map((item) => item.id);
+      const poLineCount = await tx.purchaseOrderLine.count({
+        where: { budgetFpbItemId: { in: itemIds } },
+      });
+      if (poLineCount > 0) {
+        throw new ConflictError(
+          'FPB tidak dapat dikembalikan ke draft karena sudah dipakai PO. Hapus/kembalikan PO terkait lebih dulu.',
+        );
+      }
+
+      await tx.budgetFpbApproval.deleteMany({ where: { budgetFpbId: id } });
+      const after = await tx.budgetFpb.update({
+        where: { id },
+        data: {
+          status: 'DRAFT',
+          submittedAt: null,
+          approvedById: null,
+          approvedAt: null,
+          rejectedById: null,
+          rejectedAt: null,
+          rejectedReason: null,
+        },
+        include: DETAIL_INCLUDE,
+      });
+      await logBudgetActivity(tx, {
+        userId: actorId,
+        requestId: id,
+        oldStatus: row.status,
+        newStatus: after.status,
+        decision: 'RESET_DRAFT',
+        reason: parsed.reason?.trim() || null,
+      });
       await markBudgetFpbApprovalNotificationsRead(tx, id);
 
       return after;

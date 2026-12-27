@@ -31,6 +31,7 @@ export const AUDIT_ENTITIES = [
   'MaterialReceiptItem',
   'MaterialIssue',
   'MaterialIssueItem',
+  'PurchaseInvoice',
   'User',
 ] as const;
 
@@ -208,6 +209,7 @@ export const ENTITY_FIELDS: Readonly<Record<AuditEntity, readonly string[]>> = O
     'sortOrder',
   ],
   MaterialIssue: ['formNumber', 'issueDate', 'notes'],
+  PurchaseInvoice: ['invoiceNumber', 'invoiceDate', 'paymentDeadline', 'notes'],
   MaterialIssueItem: [
     'projectStockId',
     'materialMasterId',
@@ -380,8 +382,9 @@ export const ROLE_FIELD_POLICIES: Readonly<Record<SystemRole, Readonly<Record<st
       ],
       PeriodSnapshot: ['snapshotName', 'periodYear', 'periodMonth'],
     }),
-    // Mockup Nota Beli: belum ada entitas PurchaseInvoice untuk ditulis.
-    [SystemRole.ACCOUNTING]: Object.freeze({}),
+    [SystemRole.ACCOUNTING]: Object.freeze({
+      PurchaseInvoice: typeSafeActions('CREATE'),
+    }),
   });
 
 function typeSafeActions(...values: PermissionAction[]): readonly PermissionAction[] {
@@ -438,8 +441,9 @@ export const ROLE_ACTION_POLICIES: Readonly<
     // Snapshot periode bersifat immutable: tidak ada edit/hapus untuk role mana pun.
     PeriodSnapshot: typeSafeActions('CREATE'),
   }),
-  // Mockup Nota Beli: belum ada entitas PurchaseInvoice untuk ditulis.
-  [SystemRole.ACCOUNTING]: Object.freeze({}),
+  [SystemRole.ACCOUNTING]: Object.freeze({
+    PurchaseInvoice: typeSafeActions('CREATE'),
+  }),
 });
 
 /** Role yang boleh membaca seluruh proyek tanpa keanggotaan. */

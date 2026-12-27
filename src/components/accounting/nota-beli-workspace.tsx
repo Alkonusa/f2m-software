@@ -19,6 +19,7 @@ import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Field, Input } from '@/components/ui/field';
 import { Modal } from '@/components/ui/modal';
 import { useToast } from '@/components/ui/toast';
+import { apiRequest, errorMessage } from '@/lib/api';
 import { formatDate, formatDateTimeWib } from '@/lib/format';
 import type {
   NotaBeliCandidateDTO,
@@ -118,7 +119,7 @@ export function NotaBeliWorkspace({ data }: { data: NotaBeliProjectDetailDTO }) 
     });
   }
 
-  function saveDraft() {
+  async function saveDraft() {
     if (!draft || saving) return;
     setSaving(true);
     try {
@@ -144,6 +145,19 @@ export function NotaBeliWorkspace({ data }: { data: NotaBeliProjectDetailDTO }) 
         setFormError('Nomor invoice sudah dipakai pada proyek ini (mockup).');
         return;
       }
+      if (draft.candidateId.startsWith('dummy-')) {
+        setFormError('Baris dummy tidak dapat disimpan. Buat TTM terposting lebih dulu.');
+        return;
+      }
+      await apiRequest(`/api/accounting/nota-beli/${data.project.id}`, {
+        method: 'POST',
+        body: JSON.stringify({
+          invoiceNumber,
+          invoiceDate: draft.invoiceDate,
+          paymentDeadline: draft.paymentDeadline,
+          receiptIds: [draft.candidateId],
+        }),
+      });
       setRows((current) =>
         current.map((row) =>
           row.id === draft.candidateId
@@ -158,7 +172,9 @@ export function NotaBeliWorkspace({ data }: { data: NotaBeliProjectDetailDTO }) 
         ),
       );
       setDraft(null);
-      toast('success', 'Nota Beli disimpan (mockup — belum ke database).');
+      toast('success', 'Nota Beli disimpan. TTM terkait kini terkunci dari revisi.');
+    } catch (saveError) {
+      setFormError(errorMessage(saveError));
     } finally {
       setSaving(false);
     }

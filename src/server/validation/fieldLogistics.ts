@@ -134,3 +134,34 @@ export type MaterialReceiptListQuery = z.infer<typeof materialReceiptListQuerySc
 export type ProjectStockQuery = z.infer<typeof projectStockQuerySchema>;
 export type MaterialIssueCreateInput = z.infer<typeof materialIssueCreateSchema>;
 export type MaterialIssueListQuery = z.infer<typeof materialIssueListQuerySchema>;
+
+// ---------------------------------------------------------------------------
+// Aksi workflow dokumen logistik & Nota Beli minimal
+// ---------------------------------------------------------------------------
+
+export const logisticsDocumentActionSchema = z
+  .object({
+    action: z.enum(['submit', 'approve', 'reject', 'post', 'resetDraft']),
+    reason: optionalText(500, 'Alasan').optional(),
+  })
+  .superRefine((value, ctx) => {
+    if ((value.action === 'reject' || value.action === 'resetDraft') && !value.reason?.trim()) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Alasan wajib diisi untuk menolak atau mengembalikan dokumen ke draft.',
+        path: ['reason'],
+      });
+    }
+  });
+
+export type LogisticsDocumentActionInput = z.infer<typeof logisticsDocumentActionSchema>;
+
+export const purchaseInvoiceCreateSchema = z.object({
+  invoiceNumber: z.string().trim().min(1, 'Nomor invoice wajib diisi.').max(100),
+  invoiceDate: isoDateString.optional(),
+  paymentDeadline: isoDateString.optional(),
+  notes: optionalText(500, 'Catatan').optional(),
+  receiptIds: z.array(idString).min(1, 'Pilih minimal satu TTM.').max(200),
+});
+
+export type PurchaseInvoiceCreateInput = z.infer<typeof purchaseInvoiceCreateSchema>;

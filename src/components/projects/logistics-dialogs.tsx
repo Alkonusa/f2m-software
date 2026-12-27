@@ -10,7 +10,12 @@ import { Field, Input, Textarea } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { normalizeFormNumber } from "@/core/engine";
 import { apiRequest, errorMessage } from "@/lib/api";
-import type { ProjectWarehouseDTO, ReceiptSourceDTO } from "@/lib/dto";
+import type {
+  MaterialIssueDTO,
+  MaterialReceiptDTO,
+  ProjectWarehouseDTO,
+  ReceiptSourceDTO,
+} from "@/lib/dto";
 import { formatDecimal } from "@/lib/format";
 
 function todayIso(): string {
@@ -43,11 +48,13 @@ export function LogisticsReceiptDialog({
   onClose,
   projectId,
   onSaved,
+  editing,
 }: {
   open: boolean;
   onClose: () => void;
   projectId: string;
   onSaved: () => void;
+  editing?: MaterialReceiptDTO | null;
 }) {
   const [sources, setSources] = useState<ReceiptSourceDTO[] | null>(null);
   const [loadingSources, setLoadingSources] = useState(false);
@@ -69,10 +76,16 @@ export function LogisticsReceiptDialog({
     setLoadingSources(true);
     setSourceError(null);
     setError(null);
-    setQty({});
-    setNotes("");
-    setFormNumber("");
-    setReceivedDate(todayIso());
+    setQty(
+      editing
+        ? Object.fromEntries(
+            editing.items.map((item) => [item.purchaseOrderLineId, item.qtyReceived]),
+          )
+        : {},
+    );
+    setNotes(editing?.notes ?? "");
+    setFormNumber(editing?.formNumber ?? "");
+    setReceivedDate(editing?.receivedDate ?? todayIso());
 
     apiRequest<{ sources: ReceiptSourceDTO[] }>(
       `/api/lapangan/ttm/${projectId}/sources`,
@@ -81,8 +94,10 @@ export function LogisticsReceiptDialog({
         if (cancelled) return;
         setSources(body.sources);
         setPoId(
-          body.sources.find((source) => source.lines.length > 0)
-            ?.purchaseOrderId ?? "",
+          editing?.purchaseOrderId ??
+            body.sources.find((source) => source.lines.length > 0)
+              ?.purchaseOrderId ??
+            "",
         );
       })
       .catch((loadError: unknown) => {
@@ -95,7 +110,7 @@ export function LogisticsReceiptDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, projectId]);
+  }, [open, projectId, editing]);
 
   const selectedPo = useMemo(
     () => sources?.find((source) => source.purchaseOrderId === poId) ?? null,
@@ -126,16 +141,21 @@ export function LogisticsReceiptDialog({
     setError(null);
 
     try {
-      await apiRequest(`/api/lapangan/ttm/${projectId}`, {
-        method: "POST",
-        body: JSON.stringify({
-          purchaseOrderId: poId,
-          formNumber,
-          receivedDate,
-          notes,
-          items,
-        }),
-      });
+      await apiRequest(
+        editing
+          ? `/api/lapangan/ttm/${projectId}/${editing.id}`
+          : `/api/lapangan/ttm/${projectId}`,
+        {
+          method: editing ? "PUT" : "POST",
+          body: JSON.stringify({
+            purchaseOrderId: poId,
+            formNumber,
+            receivedDate,
+            notes,
+            items,
+          }),
+        },
+      );
       onSaved();
       onClose();
     } catch (submitError) {
@@ -149,7 +169,7 @@ export function LogisticsReceiptDialog({
     <Modal
       open={open}
       onClose={onClose}
-      title="Buat Tanda Terima Material (TTM)"
+      title={editing ? "Revisi Tanda Terima Material (TTM)" : "Buat Tanda Terima Material (TTM)"}
       description="Catat material datang berdasarkan PO. Qty boleh sebagian; total per baris PO tidak boleh melebihi qty PO."
       size="xl"
       footer={
@@ -337,11 +357,13 @@ export function LogisticsIssueDialog({
   onClose,
   projectId,
   onSaved,
+  editing,
 }: {
   open: boolean;
   onClose: () => void;
   projectId: string;
   onSaved: () => void;
+  editing?: MaterialIssueDTO | null;
 }) {
   const [warehouse, setWarehouse] = useState<ProjectWarehouseDTO | null>(null);
   const [loadingStock, setLoadingStock] = useState(false);
@@ -362,10 +384,16 @@ export function LogisticsIssueDialog({
     setLoadingStock(true);
     setStockError(null);
     setError(null);
-    setQty({});
-    setNotes("");
-    setFormNumber("");
-    setIssueDate(todayIso());
+    setQty(
+      editing
+        ? Object.fromEntries(
+            editing.items.map((item) => [item.projectStockId, item.qtyIssued]),
+          )
+        : {},
+    );
+    setNotes(editing?.notes ?? "");
+    setFormNumber(editing?.formNumber ?? "");
+    setIssueDate(editing?.issueDate ?? todayIso());
 
     apiRequest<ProjectWarehouseDTO>(
       `/api/lapangan/gudang-proyek/${projectId}?movementLimit=0`,
@@ -383,14 +411,19 @@ export function LogisticsIssueDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, projectId]);
+  }, [open, projectId, editing]);
 
+  const editingStockIds = useMemo(
+    () => new Set((editing?.items ?? []).map((item) => item.projectStockId)),
+    [editing],
+  );
   const availableStocks = useMemo(
     () =>
-      (warehouse?.stocks ?? []).filter((stock) =>
-        new Decimal(stock.qtyOnHand).gt(0),
+      (warehouse?.stocks ?? []).filter(
+        (stock) =>
+          new Decimal(stock.qtyOnHand).gt(0) || editingStockIds.has(stock.id),
       ),
-    [warehouse],
+    [warehouse, editingStockIds],
   );
 
   const submit = async () => {
@@ -417,10 +450,15 @@ export function LogisticsIssueDialog({
     setError(null);
 
     try {
-      await apiRequest(`/api/lapangan/fpmp/${projectId}`, {
-        method: "POST",
-        body: JSON.stringify({ formNumber, issueDate, notes, items }),
-      });
+      await apiRequest(
+        editing
+          ? `/api/lapangan/fpmp/${projectId}/${editing.id}`
+          : `/api/lapangan/fpmp/${projectId}`,
+        {
+          method: editing ? "PUT" : "POST",
+          body: JSON.stringify({ formNumber, issueDate, notes, items }),
+        },
+      );
       onSaved();
       onClose();
     } catch (submitError) {
@@ -434,7 +472,7 @@ export function LogisticsIssueDialog({
     <Modal
       open={open}
       onClose={onClose}
-      title="Buat Form Pengeluaran Material Proyek (FPMP)"
+      title={editing ? "Revisi Form Pengeluaran Material Proyek (FPMP)" : "Buat Form Pengeluaran Material Proyek (FPMP)"}
       description="Material keluar dari gudang proyek. Qty keluar tidak boleh melebihi saldo stok."
       size="xl"
       footer={

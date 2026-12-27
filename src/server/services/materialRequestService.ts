@@ -978,8 +978,8 @@ export async function updateMaterialRequest(
       throw new NotFoundError('FPB tidak ditemukan.');
     }
 
-    if (before.status !== 'DRAFT') {
-      throw new ConflictError('Hanya FPB berstatus DRAFT yang dapat diubah.');
+    if (before.status !== 'DRAFT' && before.status !== 'DITOLAK') {
+      throw new ConflictError('Hanya FPB berstatus DRAFT atau DITOLAK yang dapat diubah.');
     }
 
     const resolved = await resolveMaterialRequestItems(
@@ -1014,6 +1014,14 @@ export async function updateMaterialRequest(
     const after = await tx.materialRequest.update({
       where: { id },
       data: {
+        // Revisi FPB yang ditolak mengembalikannya menjadi draft.
+        status: 'DRAFT',
+        rejectedById: null,
+        rejectedAt: null,
+        rejectedReason: null,
+        approvedById: null,
+        approvedAt: null,
+        submittedAt: null,
         formNumber: nextFormNumber,
         notes: parsed.notes?.trim() || null,
         budgetPool: snapshot.pool,
@@ -1502,6 +1510,49 @@ export async function actOnMaterialRequest(
         step: active,
         decision: 'REJECT',
         reason,
+      });
+
+      return after;
+    }
+
+    if (parsed.action === 'resetDraft') {
+      if (actor.role !== 'ADMIN') {
+        throw new ForbiddenError('Hanya ADMIN yang dapat mengembalikan FPB ke draft.');
+      }
+      if (row.status !== 'DISETUJUI') {
+        throw new ConflictError('Hanya FPB DISETUJUI yang dapat dikembalikan ke draft oleh ADMIN.');
+      }
+      const itemIds = row.items.map((item) => item.id);
+      const poLineCount = await tx.purchaseOrderLine.count({
+        where: { materialRequestItemId: { in: itemIds } },
+      });
+      if (poLineCount > 0) {
+        throw new ConflictError(
+          'FPB tidak dapat dikembalikan ke draft karena sudah dipakai PO. Hapus/kembalikan PO terkait lebih dulu.',
+        );
+      }
+
+      await tx.materialRequestApproval.deleteMany({ where: { materialRequestId: id } });
+      const after = await tx.materialRequest.update({
+        where: { id },
+        data: {
+          status: 'DRAFT',
+          submittedAt: null,
+          approvedById: null,
+          approvedAt: null,
+          rejectedById: null,
+          rejectedAt: null,
+          rejectedReason: null,
+        },
+        include: DETAIL_INCLUDE,
+      });
+      await logApprovalActivity(tx, {
+        userId: actorId,
+        requestId: id,
+        oldStatus: row.status,
+        newStatus: after.status,
+        decision: 'RESET_DRAFT',
+        reason: parsed.reason?.trim() || null,
       });
 
       return after;

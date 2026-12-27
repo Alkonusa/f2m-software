@@ -80,7 +80,7 @@ export const LOGISTICS_ROLES: Role[] = [
   'PURCHASING',
 ];
 
-export const LOGISTICS_WRITE_ROLES: Role[] = ['ADMIN'];
+export const LOGISTICS_WRITE_ROLES: Role[] = ['PIC_PROYEK', 'PM_PROYEK'];
 
 /**
  * Role yang boleh membuka modul Laporan (rekap perbandingan lintas proyek).

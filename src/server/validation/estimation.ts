@@ -108,7 +108,7 @@ export type EstimationHeaderCreateInput = z.infer<typeof estimationHeaderCreateS
 /** Aksi approval budget per proyek; alasan wajib saat menolak. */
 export const estimationBudgetActionSchema = z
   .object({
-    action: z.enum(['submit', 'approve', 'reject']),
+    action: z.enum(['submit', 'approve', 'reject', 'resetDraft']),
     reason: z
       .string()
       .trim()
@@ -117,7 +117,7 @@ export const estimationBudgetActionSchema = z
       .optional(),
   })
   .superRefine((value, ctx) => {
-    if (value.action === 'reject' && !value.reason) {
+    if ((value.action === 'reject' || value.action === 'resetDraft') && !value.reason) {
       ctx.addIssue({
         code: 'custom',
         message: 'Alasan penolakan wajib diisi.',

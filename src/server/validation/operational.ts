@@ -33,6 +33,7 @@ export const MATERIAL_REQUEST_ACTIONS = [
   'clarify',
   'answer',
   'cancel',
+  'resetDraft',
 ] as const;
 
 /** Cakupan picker Master Material: BANTU untuk FPB-MB, ALL untuk FPB-NP. */
@@ -169,7 +170,7 @@ export const materialRequestActionSchema = z
   })
   .superRefine((value, ctx) => {
     if (
-      (value.action === 'reject' || value.action === 'clarify' || value.action === 'answer') &&
+      (value.action === 'reject' || value.action === 'clarify' || value.action === 'answer' || value.action === 'resetDraft') &&
       !value.reason?.trim()
     ) {
       ctx.addIssue({
@@ -273,7 +274,7 @@ export const budgetFpbActionSchema = z
   })
   .superRefine((value, ctx) => {
     if (
-      (value.action === 'reject' || value.action === 'clarify' || value.action === 'answer') &&
+      (value.action === 'reject' || value.action === 'clarify' || value.action === 'answer' || value.action === 'resetDraft') &&
       !value.reason?.trim()
     ) {
       ctx.addIssue({

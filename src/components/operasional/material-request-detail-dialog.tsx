@@ -19,7 +19,7 @@ import {
   MaterialRequestTypeBadge,
 } from './material-request-badges';
 
-type RequestAction = 'submit' | 'approve' | 'reject' | 'clarify' | 'answer' | 'cancel';
+type RequestAction = 'submit' | 'approve' | 'reject' | 'clarify' | 'answer' | 'cancel' | 'resetDraft';
 
 const ACTION_SUCCESS_MESSAGE: Record<RequestAction, string> = {
   submit: 'FPB berhasil diajukan untuk persetujuan.',
@@ -28,6 +28,7 @@ const ACTION_SUCCESS_MESSAGE: Record<RequestAction, string> = {
   clarify: 'Klarifikasi diminta ke pengaju.',
   answer: 'Jawaban klarifikasi terkirim.',
   cancel: 'FPB dibatalkan.',
+  resetDraft: 'FPB dikembalikan ke draft oleh ADMIN.',
 };
 
 const APPROVAL_STATUS_LABELS: Record<string, string> = {
@@ -229,7 +230,7 @@ export function MaterialRequestDetailDialog({
                 </Button>
               ) : null}
 
-              {isAdmin && status === 'DRAFT' ? (
+              {isAdmin && (status === 'DRAFT' || status === 'DITOLAK') ? (
                 <Button
                   type="button"
                   variant="outline"
@@ -237,6 +238,21 @@ export function MaterialRequestDetailDialog({
                   onClick={() => onEdit(detail)}
                 >
                   Ubah
+                </Button>
+              ) : null}
+
+              {isAdmin && status === 'DISETUJUI' ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  loading={actionLoading === 'resetDraft'}
+                  disabled={actionLoading !== null && actionLoading !== 'resetDraft'}
+                  onClick={() => {
+                    const reason = window.prompt('Alasan pengembalian FPB ke draft oleh ADMIN (wajib):');
+                    if (reason?.trim()) void runAction('resetDraft', reason.trim());
+                  }}
+                >
+                  Kembalikan ke Draft (Admin)
                 </Button>
               ) : null}
 

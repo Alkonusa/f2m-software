@@ -156,6 +156,11 @@ model User {
 
   materialReceipts MaterialReceipt[] @relation("MaterialReceiptReceiver")
   materialIssues   MaterialIssue[]   @relation("MaterialIssueIssuer")
+  materialReceiptApprovals MaterialReceipt[] @relation("MaterialReceiptApprover")
+  materialReceiptPostings  MaterialReceipt[] @relation("MaterialReceiptPoster")
+  materialIssueApprovals   MaterialIssue[]   @relation("MaterialIssueApprover")
+  materialIssuePostings    MaterialIssue[]   @relation("MaterialIssuePoster")
+  purchaseInvoicesCreated  PurchaseInvoice[] @relation("PurchaseInvoiceCreator")
 
   submittedEstimationBudgets EstimationBudgetApproval[] @relation("EstimationBudgetSubmitter")
   approvedEstimationBudgets  EstimationBudgetApproval[] @relation("EstimationBudgetApprover")
@@ -194,6 +199,7 @@ model Project {
   notifications            Notification[]
   materialReceipts         MaterialReceipt[]
   materialIssues           MaterialIssue[]
+  purchaseInvoices         PurchaseInvoice[]
   projectStocks            ProjectStock[]
   stockMovements           ProjectStockMovement[]
 
@@ -1052,29 +1058,80 @@ enum StockMovementSource {
   FPMP
 }
 
+/// Status dokumen logistik. Stok hanya bergerak saat DIPOSTING.
+enum LogisticsDocumentStatus {
+  DRAFT
+  DIAJUKAN
+  DISETUJUI
+  DITOLAK
+  DIPOSTING
+}
+
+/// Status Nota Beli (invoice supplier) minimal untuk guard revisi TTM.
+enum PurchaseInvoiceStatus {
+  AKTIF
+  DIBATALKAN
+}
+
+/// Nota Beli supplier minimal: satu nota dapat menampung beberapa TTM.
+/// Revisi nota adalah modul lanjutan; entitas ini hanya pencatat fakta nota.
+model PurchaseInvoice {
+  id             String                @id @default(cuid())
+  invoiceNumber  String                @unique
+  projectId      String
+  supplierName   String?
+  invoiceDate    DateTime?             @db.Date
+  paymentDeadline DateTime?            @db.Date
+  status         PurchaseInvoiceStatus @default(AKTIF)
+  notes          String?
+  createdById    String
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  project   Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy User              @relation("PurchaseInvoiceCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  receipts  MaterialReceipt[]
+
+  @@index([projectId, status])
+  @@map("purchase_invoices")
+}
+
 /// Tanda Terima Material (TTM): penerimaan material di lapangan berdasarkan PO.
 /// Material boleh datang sebagian (partial); sisa dihitung dari total item TTM.
 model MaterialReceipt {
-  id              String   @id @default(cuid())
-  receiptNumber   String   @unique
-  /// Nomor formulir kertas yang diinput manual; unik per proyek dan terkunci setelah dibuat.
+  id              String                  @id @default(cuid())
+  receiptNumber   String                  @unique
+  /// Nomor formulir kertas yang diinput manual; unik per proyek dan terkunci setelah diajukan.
   formNumber      String?
   projectId       String
   purchaseOrderId String
-  receivedDate    DateTime @db.Date
+  receivedDate    DateTime                @db.Date
   notes           String?
   receivedById    String
+  status          LogisticsDocumentStatus @default(DRAFT)
+  submittedAt     DateTime?
+  approvedAt      DateTime?
+  approvedById    String?
+  rejectedReason  String?
+  postedAt        DateTime?
+  postedById      String?
+  postingVersion  Int                     @default(0)
+  purchaseInvoiceId String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  project       Project               @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  purchaseOrder PurchaseOrder         @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
-  receivedBy    User                  @relation("MaterialReceiptReceiver", fields: [receivedById], references: [id], onDelete: Restrict)
-  items         MaterialReceiptItem[]
+  project         Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  purchaseOrder   PurchaseOrder     @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
+  receivedBy      User              @relation("MaterialReceiptReceiver", fields: [receivedById], references: [id], onDelete: Restrict)
+  approvedBy      User?             @relation("MaterialReceiptApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  postedBy        User?             @relation("MaterialReceiptPoster", fields: [postedById], references: [id], onDelete: SetNull)
+  purchaseInvoice PurchaseInvoice?  @relation(fields: [purchaseInvoiceId], references: [id], onDelete: SetNull)
+  items           MaterialReceiptItem[]
 
   @@unique([projectId, formNumber])
   @@index([projectId, receivedDate])
+  @@index([projectId, status])
   @@index([purchaseOrderId])
   @@map("material_receipts")
 }
@@ -1141,6 +1198,10 @@ model ProjectStockMovement {
   sourceId         String
   sourceNumber     String
   movementDate     DateTime            @db.Date
+  /// Versi posting dokumen sumber (1 = posting pertama).
+  postingVersion   Int                 @default(1)
+  /// Mutasi asli yang dibalik oleh baris ini (hanya pada mutasi pembalik/unpost).
+  reversalOfId     String?
 
   createdAt DateTime @default(now())
 
@@ -1154,24 +1215,35 @@ model ProjectStockMovement {
 
 /// Form Pengeluaran Material Proyek (FPMP): material keluar dari gudang proyek.
 model MaterialIssue {
-  id          String   @id @default(cuid())
-  issueNumber String   @unique
-  /// Nomor formulir kertas yang diinput manual; unik per proyek dan terkunci setelah dibuat.
-  formNumber  String?
-  projectId   String
-  issueDate   DateTime @db.Date
-  notes       String?
-  issuedById  String
+  id             String                  @id @default(cuid())
+  issueNumber    String                  @unique
+  /// Nomor formulir kertas yang diinput manual; unik per proyek dan terkunci setelah diajukan.
+  formNumber     String?
+  projectId      String
+  issueDate      DateTime                @db.Date
+  notes          String?
+  issuedById     String
+  status         LogisticsDocumentStatus @default(DRAFT)
+  submittedAt    DateTime?
+  approvedAt     DateTime?
+  approvedById   String?
+  rejectedReason String?
+  postedAt       DateTime?
+  postedById     String?
+  postingVersion Int                     @default(0)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  project  Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  issuedBy User                @relation("MaterialIssueIssuer", fields: [issuedById], references: [id], onDelete: Restrict)
-  items    MaterialIssueItem[]
+  project    Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  issuedBy   User                @relation("MaterialIssueIssuer", fields: [issuedById], references: [id], onDelete: Restrict)
+  approvedBy User?               @relation("MaterialIssueApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  postedBy   User?               @relation("MaterialIssuePoster", fields: [postedById], references: [id], onDelete: SetNull)
+  items      MaterialIssueItem[]
 
   @@unique([projectId, formNumber])
   @@index([projectId, issueDate])
+  @@index([projectId, status])
   @@map("material_issues")
 }
 

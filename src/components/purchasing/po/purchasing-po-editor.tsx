@@ -50,6 +50,7 @@ export function PurchasingPoEditor({
   onSubmit,
   onApprove,
   onReject,
+  onResetDraft,
   onDelete,
   onCancel,
 }: {
@@ -67,6 +68,7 @@ export function PurchasingPoEditor({
   onSubmit: () => void;
   onApprove: () => void;
   onReject: (reason: string) => void;
+  onResetDraft?: (reason: string) => void;
   onDelete: () => void;
   onCancel: () => void;
 }) {
@@ -551,6 +553,19 @@ export function PurchasingPoEditor({
                 Tolak
               </Button>
             </>
+          ) : null}
+          {role === 'ADMIN' && detail?.status === 'DISETUJUI' && onResetDraft ? (
+            <Button
+              variant="secondary"
+              onClick={() => {
+                const reason = window.prompt('Alasan pengembalian PO ke draft oleh ADMIN (wajib):');
+                if (reason?.trim()) onResetDraft(reason.trim());
+              }}
+              loading={saving}
+              disabled={saving}
+            >
+              Kembalikan ke Draft (Admin)
+            </Button>
           ) : null}
           <Button variant="outline" onClick={onCancel} disabled={saving}>
             Batal
