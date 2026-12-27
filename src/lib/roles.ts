@@ -6,7 +6,8 @@ export type Role =
   | 'QS'
   | 'PM_PROYEK'
   | 'PURCHASING'
-  | 'KEUANGAN';
+  | 'KEUANGAN'
+  | 'ACCOUNTING';
 
 export const ROLE_LABELS: Record<Role, string> = {
   ADMIN: 'Administrator',
@@ -17,6 +18,7 @@ export const ROLE_LABELS: Record<Role, string> = {
   PM_PROYEK: 'PM Proyek',
   PURCHASING: 'Purchasing',
   KEUANGAN: 'Keuangan',
+  ACCOUNTING: 'Accounting',
 };
 
 /**
@@ -36,6 +38,13 @@ export const PURCHASING_PO_ROLES: Role[] = ['ADMIN', 'DIREKSI', 'PURCHASING'];
  * PIC Proyek hanya melihat tagihan proyek tempat ia menjadi anggota.
  */
 export const FINANCE_BILLING_ROLES: Role[] = ['ADMIN', 'DIREKSI', 'KEUANGAN', 'PIC_PROYEK'];
+
+/**
+ * Role yang boleh membuka tab Accounting → Nota Beli (mockup register invoice supplier).
+ * ACCOUNTING adalah role utama; KEUANGAN dipertahankan agar akun lama tetap bisa masuk.
+ * Mockup ini read-only terhadap PO/TTM: tidak mengubah logika modul tersebut.
+ */
+export const ACCOUNTING_NOTA_BELI_ROLES: Role[] = ['ADMIN', 'DIREKSI', 'ACCOUNTING', 'KEUANGAN'];
 
 /**
  * Role yang boleh membuka modul Master Data (proyek, supplier, material, subkon).
@@ -139,6 +148,7 @@ export const ROLE_DESCRIPTIONS: Record<Role, string> = {
   PM_PROYEK: 'Mengubah tanggal MOS pada proyek yang ditugaskan.',
   PURCHASING: 'Mengelola pengadaan, termin pembayaran PO, dan nilai anggaran.',
   KEUANGAN: 'Mengelola progres rencana, verifikasi bayar, dan tutup periode.',
+  ACCOUNTING: 'Mendaftarkan Nota Beli (invoice supplier) dari TTM yang sudah diterima.',
 };
 
 /** Warna badge per role (kelas Tailwind statis agar tidak dipurge). */
@@ -151,6 +161,7 @@ export const ROLE_BADGE_CLASS: Record<Role, string> = {
   PM_PROYEK: 'bg-teal-50 text-teal-700 ring-teal-200',
   PURCHASING: 'bg-sky-50 text-sky-700 ring-sky-200',
   KEUANGAN: 'bg-violet-50 text-violet-700 ring-violet-200',
+  ACCOUNTING: 'bg-teal-50 text-teal-700 ring-teal-200',
 };
 
 export function roleLabel(role: string): string {
@@ -170,7 +181,7 @@ export function canManageProcurement(role: string): boolean {
 }
 
 export function canManageFinance(role: string): boolean {
-  return role === 'ADMIN' || role === 'KEUANGAN';
+  return role === 'ADMIN' || role === 'KEUANGAN' || role === 'ACCOUNTING';
 }
 
 export function isReadOnlyRole(role: string): boolean {

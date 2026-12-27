@@ -1,4 +1,5 @@
 import {
+  ACCOUNTING_NOTA_BELI_ROLES,
   ESTIMATION_ROLES,
   FINANCE_BILLING_ROLES,
   FINANCE_PO_ROLES,
@@ -26,6 +27,7 @@ export interface NavItem {
 export interface NavGroup {
   id:
     | 'f2m'
+    | 'accounting'
     | 'finance'
     | 'purchasing'
     | 'estimation'
@@ -82,6 +84,18 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         label: 'Activity Log',
         description: 'Jejak audit terpusat seluruh mutasi data.',
         roles: ['ADMIN'],
+      },
+    ],
+  },
+  {
+    id: 'accounting',
+    label: 'Accounting',
+    items: [
+      {
+        href: '/accounting/nota-beli',
+        label: 'Nota Beli',
+        description: 'Register invoice supplier dari TTM yang sudah diterima (mockup).',
+        roles: ACCOUNTING_NOTA_BELI_ROLES,
       },
     ],
   },

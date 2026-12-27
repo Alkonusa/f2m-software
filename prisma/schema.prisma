@@ -26,6 +26,7 @@ enum SystemRole {
   PM_PROYEK
   PURCHASING
   KEUANGAN
+  ACCOUNTING
 }
 
 enum ProjectStatus {

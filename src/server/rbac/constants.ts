@@ -380,6 +380,8 @@ export const ROLE_FIELD_POLICIES: Readonly<Record<SystemRole, Readonly<Record<st
       ],
       PeriodSnapshot: ['snapshotName', 'periodYear', 'periodMonth'],
     }),
+    // Mockup Nota Beli: belum ada entitas PurchaseInvoice untuk ditulis.
+    [SystemRole.ACCOUNTING]: Object.freeze({}),
   });
 
 function typeSafeActions(...values: PermissionAction[]): readonly PermissionAction[] {
@@ -436,6 +438,8 @@ export const ROLE_ACTION_POLICIES: Readonly<
     // Snapshot periode bersifat immutable: tidak ada edit/hapus untuk role mana pun.
     PeriodSnapshot: typeSafeActions('CREATE'),
   }),
+  // Mockup Nota Beli: belum ada entitas PurchaseInvoice untuk ditulis.
+  [SystemRole.ACCOUNTING]: Object.freeze({}),
 });
 
 /** Role yang boleh membaca seluruh proyek tanpa keanggotaan. */
