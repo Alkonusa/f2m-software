@@ -21,3 +21,28 @@ export const reportBudgetFpbQuerySchema = z.object({
 });
 
 export type ReportBudgetFpbQueryInput = z.infer<typeof reportBudgetFpbQuerySchema>;
+
+/** Batas Laporan Material Price: material per pencarian & baris harga per hasil. */
+export const MATERIAL_PRICE_MATERIAL_LIMIT = 10;
+export const MATERIAL_PRICE_ROW_LIMIT = 20;
+
+export const materialPriceSearchSchema = z
+  .object({
+    category: z.enum(['UTAMA', 'BANTU']).optional(),
+    q: z.string().trim().max(120, 'Pencarian maksimal 120 karakter.').optional(),
+  })
+  .refine((v) => Boolean(v.category || v.q), {
+    message: 'Isi kategori atau deskripsi material terlebih dahulu.',
+  });
+
+export type MaterialPriceSearchInput = z.infer<typeof materialPriceSearchSchema>;
+
+export const materialPriceQuerySchema = z.object({
+  materialIds: z
+    .array(idString)
+    .min(1, 'Pilih minimal 1 material.')
+    .max(MATERIAL_PRICE_MATERIAL_LIMIT, `Maksimal ${MATERIAL_PRICE_MATERIAL_LIMIT} material per pencarian.`)
+    .transform((ids) => [...new Set(ids)]),
+});
+
+export type MaterialPriceQueryInput = z.infer<typeof materialPriceQuerySchema>;

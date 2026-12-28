@@ -175,6 +175,12 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         description: 'Rekap perbandingan qty budget estimasi terhadap permintaan FPB per material.',
         roles: REPORT_ROLES,
       },
+      {
+        href: '/laporan/material-price',
+        label: 'Material Price',
+        description: 'Cari harga satuan material dari PO yang sudah disetujui lintas proyek.',
+        roles: REPORT_ROLES,
+      },
     ],
   },
   {

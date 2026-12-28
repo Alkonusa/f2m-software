@@ -523,6 +523,7 @@ model PurchaseOrderLine {
   @@index([purchaseOrderId, sortOrder])
   @@index([materialRequestItemId])
   @@index([budgetFpbItemId])
+  @@index([materialMasterId])
   @@map("po_detail")
 }
 

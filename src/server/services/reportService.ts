@@ -9,7 +9,16 @@ import { REPORT_ROLES } from '../../lib/roles';
 import { db } from '../db';
 import { authorizeGlobalAccess } from '../rbac';
 import { decimalToString } from '../serializers';
-import { reportBudgetFpbQuerySchema, type ReportBudgetFpbQueryInput } from '../validation';
+import {
+  MATERIAL_PRICE_MATERIAL_LIMIT,
+  MATERIAL_PRICE_ROW_LIMIT,
+  materialPriceQuerySchema,
+  materialPriceSearchSchema,
+  reportBudgetFpbQuerySchema,
+  type MaterialPriceQueryInput,
+  type MaterialPriceSearchInput,
+  type ReportBudgetFpbQueryInput,
+} from '../validation';
 import { todayWibDateOnly } from './financePoService';
 
 const FPB_ACTIVE = ['DIAJUKAN', 'PERLU_KLARIFIKASI', 'DISETUJUI'] as const;
@@ -259,5 +268,129 @@ export async function listBudgetVsFpbReport(
     },
     today: todayWibDateOnly(),
     generatedAt: new Date().toISOString(),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Laporan Material Price: 1 query ringan per klik, tanpa COUNT/N+1.
+// ---------------------------------------------------------------------------
+
+export interface MaterialPriceMaterialDTO {
+  id: string;
+  code: string;
+  name: string;
+  category: string;
+  unit: string;
+}
+
+export interface MaterialPriceRowDTO {
+  materialId: string;
+  poNumber: string;
+  poDate: string;
+  supplierName: string;
+  projectCode: string;
+  projectName: string;
+  uom: string;
+  unitPrice: string;
+}
+
+/**
+ * Cari material (maks. 10). Hasil diurutkan berdasarkan kecocokan kata kunci:
+ * sama persis > diawali kata kunci > mengandung kata kunci, lalu nama.
+ * shortcut: kandidat diambil 51 baris alfabetis lalu di-ranking di memori;
+ * naikkan batas ini bila master material tumbuh besar.
+ */
+export async function searchMaterialPriceMaterials(
+  userId: string,
+  rawQuery: MaterialPriceSearchInput,
+): Promise<{ materials: MaterialPriceMaterialDTO[]; hasMore: boolean }> {
+  await authorizeGlobalAccess(userId, REPORT_ROLES);
+  const query = materialPriceSearchSchema.parse(rawQuery);
+  const contains = (value: string) => ({ contains: value, mode: 'insensitive' as const });
+
+  const rows = await db.materialMaster.findMany({
+    where: {
+      ...(query.category ? { category: query.category } : {}),
+      ...(query.q ? { OR: [{ code: contains(query.q) }, { name: contains(query.q) }] } : {}),
+    },
+    orderBy: [{ name: 'asc' }, { code: 'asc' }],
+    take: 51,
+    select: { id: true, code: true, name: true, category: true, unit: true },
+  });
+
+  const keyword = query.q?.toLowerCase();
+  const rank = (row: (typeof rows)[number]) => {
+    if (!keyword) return 2;
+    const code = row.code.toLowerCase();
+    const name = row.name.toLowerCase();
+    if (code === keyword || name === keyword) return 0;
+    if (code.startsWith(keyword) || name.startsWith(keyword)) return 1;
+    return 2;
+  };
+  const ranked = [...rows].sort((a, b) => rank(a) - rank(b));
+
+  return {
+    materials: ranked.slice(0, MATERIAL_PRICE_MATERIAL_LIMIT),
+    hasMore: rows.length > MATERIAL_PRICE_MATERIAL_LIMIT,
+  };
+}
+
+/** Harga PO disetujui untuk maks. 10 material, terbaru di atas, maks. 20 baris. */
+export async function listMaterialPrices(
+  userId: string,
+  rawQuery: MaterialPriceQueryInput,
+): Promise<{ rows: MaterialPriceRowDTO[]; hasMore: boolean }> {
+  const actor = await authorizeGlobalAccess(userId, REPORT_ROLES);
+  const query = materialPriceQuerySchema.parse(rawQuery);
+
+  const allowed =
+    actor.role === 'ADMIN' || actor.role === 'DIREKSI'
+      ? null
+      : (
+          await db.projectMember.findMany({
+            where: { userId },
+            select: { projectId: true },
+          })
+        ).map((m) => m.projectId);
+  if (allowed?.length === 0) return { rows: [], hasMore: false };
+
+  // shortcut: ambil 21 baris (20 + 1 penanda), tanpa COUNT; sort di DB.
+  const rows = await db.purchaseOrderLine.findMany({
+    where: {
+      materialMasterId: { in: query.materialIds },
+      purchaseOrder: {
+        status: 'DISETUJUI',
+        ...(allowed ? { projectId: { in: allowed } } : {}),
+      },
+    },
+    orderBy: [{ purchaseOrder: { poDate: 'desc' } }, { purchaseOrder: { poNumber: 'desc' } }],
+    take: MATERIAL_PRICE_ROW_LIMIT + 1,
+    select: {
+      materialMasterId: true,
+      uom: true,
+      unitPrice: true,
+      purchaseOrder: {
+        select: {
+          poNumber: true,
+          poDate: true,
+          supplierName: true,
+          project: { select: { code: true, name: true } },
+        },
+      },
+    },
+  });
+
+  return {
+    rows: rows.slice(0, MATERIAL_PRICE_ROW_LIMIT).map((row) => ({
+      materialId: row.materialMasterId ?? '',
+      poNumber: row.purchaseOrder.poNumber,
+      poDate: row.purchaseOrder.poDate.toISOString().slice(0, 10),
+      supplierName: row.purchaseOrder.supplierName,
+      projectCode: row.purchaseOrder.project.code,
+      projectName: row.purchaseOrder.project.name,
+      uom: row.uom,
+      unitPrice: decimalToString(row.unitPrice),
+    })),
+    hasMore: rows.length > MATERIAL_PRICE_ROW_LIMIT,
   };
 }
