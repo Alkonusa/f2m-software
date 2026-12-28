@@ -182,10 +182,17 @@ export interface MaterialIssueSummaryDTO {
   approvedByName: string | null;
   rejectedReason: string | null;
   postedAt: string | null;
+  revisionStatus: string | null;
+  revisionReviewNote: string | null;
 }
 
 export interface MaterialIssueDTO extends MaterialIssueSummaryDTO {
   items: MaterialIssueItemDTO[];
+  revisionReason: string | null;
+  revisionRequestedByName: string | null;
+  revisionRequestedAt: string | null;
+  revisionReviewedByName: string | null;
+  revisionReviewedAt: string | null;
 }
 
 export interface MaterialIssueListDTO {
@@ -252,6 +259,8 @@ type ReceiptRow = Prisma.MaterialReceiptGetPayload<{ include: typeof RECEIPT_INC
 const ISSUE_INCLUDE = {
   issuedBy: { select: { id: true, name: true, role: true } },
   approvedBy: { select: { name: true } },
+  revisionRequestedBy: { select: { name: true } },
+  revisionReviewedBy: { select: { name: true } },
   items: { orderBy: { sortOrder: 'asc' } },
 } satisfies Prisma.MaterialIssueInclude;
 
@@ -349,11 +358,21 @@ function toIssueSummaryDto(row: IssueRow): MaterialIssueSummaryDTO {
     approvedByName: row.approvedBy?.name ?? null,
     rejectedReason: row.rejectedReason,
     postedAt: row.postedAt?.toISOString() ?? null,
+    revisionStatus: row.revisionStatus,
+    revisionReviewNote: row.revisionReviewNote,
   };
 }
 
 function toIssueDto(row: IssueRow): MaterialIssueDTO {
-  return { ...toIssueSummaryDto(row), items: row.items.map(toIssueItemDto) };
+  return {
+    ...toIssueSummaryDto(row),
+    items: row.items.map(toIssueItemDto),
+    revisionReason: row.revisionReason,
+    revisionRequestedByName: row.revisionRequestedBy?.name ?? null,
+    revisionRequestedAt: row.revisionRequestedAt?.toISOString() ?? null,
+    revisionReviewedByName: row.revisionReviewedBy?.name ?? null,
+    revisionReviewedAt: row.revisionReviewedAt?.toISOString() ?? null,
+  };
 }
 
 function toStockDto(row: ProjectStock): ProjectStockDTO {
@@ -592,14 +611,27 @@ async function assertLogisticsActionAccess(
       allowDireksiWrite: true,
     });
   }
-  if (action === 'resetDraft') {
+  if (action === 'resetDraft' || action === 'approveRevision' || action === 'rejectRevision') {
     const access = await authorizeProjectAccess(actorId, projectId, ['ADMIN'], { mode: 'write' });
     if (access.user.role !== 'ADMIN') {
-      throw new ForbiddenError('Hanya ADMIN yang dapat mengembalikan dokumen ke draft.');
+      throw new ForbiddenError(
+        action === 'resetDraft'
+          ? 'Hanya ADMIN yang dapat mengembalikan dokumen ke draft.'
+          : 'Hanya ADMIN yang dapat menyetujui atau menolak revisi FPMP.',
+      );
     }
     return access;
   }
   const access = await authorizeProjectAccess(actorId, projectId, WRITE_ROLES, { mode: 'write' });
+  if (
+    action === 'requestRevision' &&
+    access.effectiveRole !== 'PIC_PROYEK' &&
+    access.effectiveRole !== 'PM_PROYEK'
+  ) {
+    throw new ForbiddenError(
+      'Hanya PIC/PM Proyek yang dapat mengajukan revisi FPMP terposting kepada ADMIN.',
+    );
+  }
   if (action === 'post' && !POST_ROLES.includes(access.effectiveRole)) {
     throw new ForbiddenError('Posting hanya dapat dilakukan oleh PIC/PM Proyek pemilik dokumen.');
   }
@@ -897,6 +929,13 @@ export async function actOnMaterialReceipt(
   input: unknown,
 ): Promise<MaterialReceiptDTO> {
   const parsed: LogisticsDocumentActionInput = logisticsDocumentActionSchema.parse(input);
+  if (
+    parsed.action === 'requestRevision' ||
+    parsed.action === 'approveRevision' ||
+    parsed.action === 'rejectRevision'
+  ) {
+    throw new ValidationError('Aksi revisi hanya berlaku untuk FPMP.');
+  }
   await assertLogisticsActionAccess(actorId, projectId, parsed.action);
 
   const updated = await withTransaction(async (tx) => {
@@ -1038,7 +1077,7 @@ export async function actOnMaterialReceipt(
           data: { qtyOnHand: { decrement: qty }, qtyIn: { decrement: qty } },
         });
         const originals = await tx.projectStockMovement.findMany({
-          where: { source: 'TTM', sourceId: header.id, materialMasterId, postingVersion: header.postingVersion },
+          where: { source: 'TTM', sourceId: header.id, materialMasterId, uom, postingVersion: header.postingVersion },
           take: 1,
         });
         reversals.push({
@@ -1461,6 +1500,79 @@ export async function updateMaterialIssue(
   return toIssueDto(updated);
 }
 
+/** Balik stok FPMP yang sedang terposting; idempoten per postingVersion (lewati qty yang sudah dibalik, mis. habis Unpost lalu direvisi/dihapus). */
+async function reversePostedIssueStock(
+  tx: Prisma.TransactionClient,
+  projectId: string,
+  header: IssueRow,
+): Promise<void> {
+  const stockIds = [...new Set(header.items.map((item) => item.projectStockId))].sort();
+  for (const stockId of stockIds) await lockRow(tx, 'project_stocks', stockId);
+  const totalsByStock = new Map<string, Decimal>();
+  for (const item of header.items) {
+    totalsByStock.set(
+      item.projectStockId,
+      (totalsByStock.get(item.projectStockId) ?? new Decimal(0)).plus(item.qtyIssued.toString()),
+    );
+  }
+  const reversals: Prisma.ProjectStockMovementCreateManyInput[] = [];
+  for (const [stockId, qty] of totalsByStock) {
+    const stock = await tx.projectStock.findUnique({ where: { id: stockId } });
+    if (!stock || stock.projectId !== projectId) {
+      throw new ConflictError('Saldo gudang untuk FPMP ini tidak ditemukan.');
+    }
+    const already = await tx.projectStockMovement.findMany({
+      where: {
+        source: 'FPMP',
+        sourceId: header.id,
+        postingVersion: header.postingVersion,
+        materialMasterId: stock.materialMasterId,
+        uom: stock.uom,
+        reversalOfId: { not: null },
+      },
+      select: { qty: true },
+    });
+    const reversedQty = already.reduce(
+      (sum, row) => sum.plus(row.qty.toString()),
+      new Decimal(0),
+    );
+    const remaining = qty.minus(reversedQty);
+    if (remaining.lte(0)) continue;
+    if (stock.qtyOut.minus(remaining).lt(0)) {
+      throw new ConflictError(`Saldo keluar gudang "${stock.materialName}" tidak mencukupi untuk membalik FPMP ini.`);
+    }
+    await tx.projectStock.update({
+      where: { id: stockId },
+      data: { qtyOnHand: { increment: remaining }, qtyOut: { decrement: remaining } },
+    });
+    const originals = await tx.projectStockMovement.findMany({
+      where: {
+        source: 'FPMP',
+        sourceId: header.id,
+        postingVersion: header.postingVersion,
+        materialMasterId: stock.materialMasterId,
+        uom: stock.uom,
+        reversalOfId: null,
+      },
+      take: 1,
+    });
+    reversals.push({
+      projectId,
+      materialMasterId: stock.materialMasterId,
+      materialName: stock.materialName,
+      uom: stock.uom,
+      qty: remaining,
+      source: 'FPMP',
+      sourceId: header.id,
+      sourceNumber: header.formNumber ?? header.issueNumber,
+      movementDate: header.issueDate,
+      postingVersion: header.postingVersion,
+      reversalOfId: originals[0]?.id ?? null,
+    });
+  }
+  if (reversals.length > 0) await tx.projectStockMovement.createMany({ data: reversals });
+}
+
 export async function actOnMaterialIssue(
   actorId: string,
   projectId: string,
@@ -1576,54 +1688,103 @@ export async function actOnMaterialIssue(
       if (movements.length > 0) await tx.projectStockMovement.createMany({ data: movements });
       const after = await tx.materialIssue.update({
         where: { id: issueId },
-        data: { status: 'DIPOSTING', postedAt: now, postedById: actorId, postingVersion: version },
+        data: {
+          status: 'DIPOSTING',
+          postedAt: now,
+          postedById: actorId,
+          postingVersion: version,
+          revisionStatus: null,
+          revisionReason: null,
+          revisionRequestedById: null,
+          revisionRequestedAt: null,
+          revisionReviewedById: null,
+          revisionReviewedAt: null,
+          revisionReviewNote: null,
+        },
         include: ISSUE_INCLUDE,
       });
       await logUpdate(after.status, { postingVersion: version });
       return after;
     }
 
+    if (parsed.action === 'requestRevision') {
+      if (header.status !== 'DIPOSTING') {
+        throw new ConflictError('Hanya FPMP DIPOSTING yang dapat diajukan revisi kepada ADMIN.');
+      }
+      if (header.revisionStatus === 'MENUNGGU') {
+        throw new ConflictError('Permintaan revisi FPMP ini sudah menunggu keputusan ADMIN.');
+      }
+      const after = await tx.materialIssue.update({
+        where: { id: issueId },
+        data: {
+          revisionStatus: 'MENUNGGU',
+          revisionReason: reason,
+          revisionRequestedById: actorId,
+          revisionRequestedAt: now,
+          revisionReviewedById: null,
+          revisionReviewedAt: null,
+          revisionReviewNote: null,
+        },
+        include: ISSUE_INCLUDE,
+      });
+      await logUpdate(after.status, { revisionStatus: after.revisionStatus });
+      return after;
+    }
+
+    if (parsed.action === 'approveRevision' || parsed.action === 'rejectRevision') {
+      if (header.revisionStatus !== 'MENUNGGU') {
+        throw new ConflictError('Tidak ada permintaan revisi FPMP yang menunggu keputusan ADMIN.');
+      }
+      if (parsed.action === 'rejectRevision') {
+        const after = await tx.materialIssue.update({
+          where: { id: issueId },
+          data: {
+            revisionStatus: 'DITOLAK',
+            revisionReviewedById: actorId,
+            revisionReviewedAt: now,
+            revisionReviewNote: reason,
+          },
+          include: ISSUE_INCLUDE,
+        });
+        await logUpdate(after.status, { revisionStatus: after.revisionStatus });
+        return after;
+      }
+      if (header.status !== 'DIPOSTING') {
+        throw new ConflictError('Hanya FPMP DIPOSTING yang dapat disetujui revisinya.');
+      }
+      await reversePostedIssueStock(tx, projectId, header);
+      const after = await tx.materialIssue.update({
+        where: { id: issueId },
+        data: {
+          status: 'DRAFT',
+          submittedAt: null,
+          approvedAt: null,
+          approvedById: null,
+          rejectedReason: null,
+          postedAt: null,
+          postedById: null,
+          revisionStatus: 'DISETUJUI',
+          revisionReviewedById: actorId,
+          revisionReviewedAt: now,
+          revisionReviewNote: reason,
+        },
+        include: ISSUE_INCLUDE,
+      });
+      await logUpdate(after.status, { revisionStatus: after.revisionStatus });
+      return after;
+    }
+
     // resetDraft (ADMIN): unpost mengembalikan stok + mutasi balik, tanpa membuat stok minus.
+    if (header.revisionStatus === 'MENUNGGU') {
+      throw new ConflictError(
+        'Permintaan revisi FPMP ini masih menunggu keputusan. Setujui atau tolak revisi terlebih dulu.',
+      );
+    }
     if (header.status !== 'DISETUJUI' && header.status !== 'DIPOSTING') {
       throw new ConflictError('Hanya FPMP DISETUJUI/DIPOSTING yang dapat dikembalikan ke draft oleh ADMIN.');
     }
     if (header.status === 'DIPOSTING') {
-      const stockIds = [...new Set(header.items.map((item) => item.projectStockId))].sort();
-      for (const stockId of stockIds) await lockRow(tx, 'project_stocks', stockId);
-      const totalsByStock = new Map<string, Decimal>();
-      for (const item of header.items) {
-        totalsByStock.set(
-          item.projectStockId,
-          (totalsByStock.get(item.projectStockId) ?? new Decimal(0)).plus(item.qtyIssued.toString()),
-        );
-      }
-      const reversals: Prisma.ProjectStockMovementCreateManyInput[] = [];
-      for (const [stockId, qty] of totalsByStock) {
-        const stock = await tx.projectStock.findUnique({ where: { id: stockId } });
-        if (!stock) throw new ConflictError('Saldo gudang untuk FPMP ini tidak ditemukan.');
-        await tx.projectStock.update({
-          where: { id: stockId },
-          data: { qtyOnHand: { increment: qty }, qtyOut: { decrement: qty } },
-        });
-        const originals = await tx.projectStockMovement.findMany({
-          where: { source: 'FPMP', sourceId: header.id, postingVersion: header.postingVersion },
-          take: 1,
-        });
-        reversals.push({
-          projectId,
-          materialMasterId: stock.materialMasterId,
-          materialName: stock.materialName,
-          uom: stock.uom,
-          qty,
-          source: 'FPMP',
-          sourceId: header.id,
-          sourceNumber: header.formNumber ?? header.issueNumber,
-          movementDate: header.issueDate,
-          postingVersion: header.postingVersion,
-          reversalOfId: originals[0]?.id ?? null,
-        });
-      }
-      if (reversals.length > 0) await tx.projectStockMovement.createMany({ data: reversals });
+      await reversePostedIssueStock(tx, projectId, header);
     }
     const after = await tx.materialIssue.update({
       where: { id: issueId },
@@ -1635,6 +1796,13 @@ export async function actOnMaterialIssue(
         rejectedReason: null,
         postedAt: null,
         postedById: null,
+        revisionStatus: null,
+        revisionReason: null,
+        revisionRequestedById: null,
+        revisionRequestedAt: null,
+        revisionReviewedById: null,
+        revisionReviewedAt: null,
+        revisionReviewNote: null,
       },
       include: ISSUE_INCLUDE,
     });
@@ -1664,10 +1832,20 @@ export async function deleteMaterialIssue(
       throw new NotFoundError('FPMP tidak ditemukan pada proyek ini.');
     }
 
-    if (header.status !== 'DRAFT' && header.status !== 'DITOLAK') {
-      throw new ConflictError('Hanya FPMP DRAFT/DITOLAK yang dapat dihapus. FPMP yang sudah diajukan/disetujui/diposting hanya dapat dikembalikan ke draft oleh ADMIN.');
+    if (header.status === 'DIPOSTING') {
+      throw new ConflictError(
+        'FPMP yang sudah diposting tidak dapat dihapus. Ajukan revisi kepada ADMIN; bila disetujui, FPMP dikembalikan ke draft untuk diperbaiki.',
+      );
+    }
+    if (header.status === 'DIAJUKAN' || header.status === 'DISETUJUI') {
+      throw new ConflictError('FPMP yang sudah diajukan/disetujui tidak dapat dihapus. Tolak FPMP ini lebih dulu, atau kembalikan ke draft oleh ADMIN.');
     }
 
+    // FPMP DRAFT hasil unpost/revisi persetujuan stoknya sudah dibalik saat unpost;
+    // bersihkan ledger FPMP ini agar tidak menggantung setelah dokumen dihapus.
+    await tx.projectStockMovement.deleteMany({
+      where: { source: 'FPMP', sourceId: header.id },
+    });
     await tx.materialIssue.delete({ where: { id: header.id } });
 
     await logActivity(
@@ -1677,6 +1855,7 @@ export async function deleteMaterialIssue(
         entityName: 'MaterialIssue',
         entityId: header.id,
         oldValue: issueAudit(header),
+        newValue: { stockReversed: false },
       },
       tx,
     );

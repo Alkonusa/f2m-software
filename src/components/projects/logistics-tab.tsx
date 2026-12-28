@@ -58,7 +58,15 @@ function StatusBadge({ status }: { status: string }) {
   return <Badge tone={tone as never}>{STATUS_LABELS[status] ?? status}</Badge>;
 }
 
-type LogisticsAction = 'submit' | 'approve' | 'reject' | 'post' | 'resetDraft';
+type LogisticsAction =
+  | 'submit'
+  | 'approve'
+  | 'reject'
+  | 'post'
+  | 'resetDraft'
+  | 'requestRevision'
+  | 'approveRevision'
+  | 'rejectRevision';
 
 function qtyByUomLabel(entries: Array<{ uom: string; qty: string }>): string {
   if (entries.length === 0) return '—';
@@ -83,6 +91,7 @@ function LogisticsActionButtons({
   canWrite,
   isAdmin,
   acting,
+  revisionStatus,
   onAction,
   onEdit,
 }: {
@@ -92,6 +101,7 @@ function LogisticsActionButtons({
   canWrite: boolean;
   isAdmin: boolean;
   acting: boolean;
+  revisionStatus?: string | null;
   onAction: (kind: 'ttm' | 'fpmp', id: string, action: LogisticsAction) => void;
   onEdit: (kind: 'ttm' | 'fpmp', id: string) => void;
 }) {
@@ -115,7 +125,21 @@ function LogisticsActionButtons({
         </Button>
       ) : null}
       {canWrite && (status === 'DRAFT' || status === 'DIAJUKAN' || status === 'DISETUJUI') ? btn('Posting', 'post') : null}
-      {isAdmin && (status === 'DISETUJUI' || status === 'DIPOSTING') ? (
+      {kind === 'fpmp' && status === 'DIPOSTING' && revisionStatus === 'MENUNGGU' ? (
+        <span className="inline-flex items-center px-2 text-xs font-medium text-amber-700">
+          Menunggu Revisi
+        </span>
+      ) : null}
+      {kind === 'fpmp' && canWrite && !isAdmin && status === 'DIPOSTING' && revisionStatus !== 'MENUNGGU'
+        ? btn('Ajukan Revisi', 'requestRevision')
+        : null}
+      {kind === 'fpmp' && isAdmin && status === 'DIPOSTING' && revisionStatus === 'MENUNGGU' ? (
+        <>
+          {btn('Setujui Revisi', 'approveRevision')}
+          {btn('Tolak Revisi', 'rejectRevision')}
+        </>
+      ) : null}
+      {isAdmin && (status === 'DISETUJUI' || status === 'DIPOSTING') && revisionStatus !== 'MENUNGGU' ? (
         <Button
           type="button"
           variant="ghost"
@@ -157,6 +181,7 @@ export function LogisticsTab({
     kind: 'ttm' | 'fpmp';
     id: string;
     number: string;
+    status?: string;
   } | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<unknown>(null);
@@ -177,17 +202,31 @@ export function LogisticsTab({
   ) => {
     if (actingId) return;
     let reason: string | undefined;
-    if (action === 'reject' || action === 'resetDraft') {
+    if (
+      action === 'reject' ||
+      action === 'resetDraft' ||
+      action === 'requestRevision' ||
+      action === 'rejectRevision'
+    ) {
       const promptText =
         action === 'reject'
           ? 'Alasan penolakan (wajib):'
-          : 'Alasan pengembalian ke draft oleh ADMIN (wajib):';
+          : action === 'requestRevision'
+            ? 'Alasan pengajuan revisi FPMP terposting (wajib):'
+            : action === 'rejectRevision'
+              ? 'Alasan penolakan revisi (wajib):'
+              : 'Alasan pengembalian ke draft oleh ADMIN (wajib):';
       const entered = window.prompt(promptText);
       if (!entered?.trim()) return;
       reason = entered.trim();
     } else if (
       action === 'post' &&
       !window.confirm('Posting sekarang? Stok gudang akan langsung bergerak.')
+    ) {
+      return;
+    } else if (
+      action === 'approveRevision' &&
+      !window.confirm('Setujui revisi? FPMP akan dikembalikan ke draft dan stok gudang dibalik.')
     ) {
       return;
     }
@@ -724,6 +763,7 @@ export function LogisticsTab({
                             
                             isAdmin={isAdmin}
                             acting={actingId === issue.id}
+                            revisionStatus={issue.revisionStatus}
                             onAction={(k, i, a) => void runLogisticsAction(k, i, a)}
                             onEdit={(k, i) => void openIssueForEdit(i)}
                           />
@@ -737,6 +777,7 @@ export function LogisticsTab({
                                   kind: 'fpmp',
                                   id: issue.id,
                                   number: issue.formNumber ?? issue.issueNumber,
+                                  status: issue.status,
                                 })
                               }
                               leadingIcon={<Trash2 aria-hidden className="size-4" />}

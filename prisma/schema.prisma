@@ -160,6 +160,8 @@ model User {
   materialReceiptPostings  MaterialReceipt[] @relation("MaterialReceiptPoster")
   materialIssueApprovals   MaterialIssue[]   @relation("MaterialIssueApprover")
   materialIssuePostings    MaterialIssue[]   @relation("MaterialIssuePoster")
+  materialIssueRevisionRequests MaterialIssue[] @relation("MaterialIssueRevisionRequester")
+  materialIssueRevisionReviews  MaterialIssue[] @relation("MaterialIssueRevisionReviewer")
   purchaseInvoicesCreated  PurchaseInvoice[] @relation("PurchaseInvoiceCreator")
 
   submittedEstimationBudgets EstimationBudgetApproval[] @relation("EstimationBudgetSubmitter")
@@ -1067,6 +1069,13 @@ enum LogisticsDocumentStatus {
   DIPOSTING
 }
 
+/// Status permohonan revisi FPMP terposting; null pada MaterialIssue = belum ada permohonan aktif/terakhir.
+enum MaterialIssueRevisionStatus {
+  MENUNGGU
+  DISETUJUI
+  DITOLAK
+}
+
 /// Status Nota Beli (invoice supplier) minimal untuk guard revisi TTM.
 enum PurchaseInvoiceStatus {
   AKTIF
@@ -1233,6 +1242,14 @@ model MaterialIssue {
   postedAt       DateTime?
   postedById     String?
   postingVersion Int                     @default(0)
+  /// Permohonan revisi atas FPMP DIPOSTING; hanya satu yang aktif (MENUNGGU) dalam satu waktu.
+  revisionStatus       MaterialIssueRevisionStatus?
+  revisionReason       String?
+  revisionRequestedById String?
+  revisionRequestedAt  DateTime?
+  revisionReviewedById String?
+  revisionReviewedAt   DateTime?
+  revisionReviewNote   String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1241,6 +1258,8 @@ model MaterialIssue {
   issuedBy   User                @relation("MaterialIssueIssuer", fields: [issuedById], references: [id], onDelete: Restrict)
   approvedBy User?               @relation("MaterialIssueApprover", fields: [approvedById], references: [id], onDelete: SetNull)
   postedBy   User?               @relation("MaterialIssuePoster", fields: [postedById], references: [id], onDelete: SetNull)
+  revisionRequestedBy User?      @relation("MaterialIssueRevisionRequester", fields: [revisionRequestedById], references: [id], onDelete: SetNull)
+  revisionReviewedBy  User?      @relation("MaterialIssueRevisionReviewer", fields: [revisionReviewedById], references: [id], onDelete: SetNull)
   items      MaterialIssueItem[]
 
   @@unique([projectId, formNumber])

@@ -51,7 +51,9 @@ Semua endpoint memakai prefix `/api`.
 | `GET` | `/api/lapangan/fpmp/[projectId]` | Daftar FPMP. |
 | `POST` | `/api/lapangan/fpmp/[projectId]` | Buat FPMP. Body: `issueDate`, `notes?`, `items[{ projectStockId, qtyIssued }]`. |
 | `GET` | `/api/lapangan/fpmp/[projectId]/[issueId]` | Detail FPMP. |
-| `DELETE` | `/api/lapangan/fpmp/[projectId]/[issueId]` | Hapus FPMP dan kembalikan stok. |
+| `DELETE` | `/api/lapangan/fpmp/[projectId]/[issueId]` | Hapus FPMP, hanya untuk `DRAFT`/`DITOLAK` (termasuk hasil Unpost → revisi; stok sudah dibalik saat unpost). Ditolak untuk `DIAJUKAN`/`DISETUJUI`/`DIPOSTING`. |
+| `POST` | `/api/lapangan/fpmp/[projectId]/[issueId]` (`action: requestRevision`) | PIC/PM mengajukan revisi FPMP `DIPOSTING` (alasan wajib). Status FPMP dan stok tidak berubah; permohonan berstatus `MENUNGGU`. |
+| `POST` | `/api/lapangan/fpmp/[projectId]/[issueId]` (`action: approveRevision` / `rejectRevision`) | `ADMIN` memutuskan revisi `MENUNGGU`. Persetujuan meng-unpost FPMP ke `DRAFT` dan membalik stok (idempoten per `postingVersion`); penolakan (alasan wajib) membiarkan FPMP tetap `DIPOSTING`. |
 
 ## RBAC
 
@@ -88,7 +90,8 @@ Halaman mandiri `/lapangan` (grup sidebar **Lapangan**), setara Finance, Purchas
 ## Catatan
 
 - TTM/FPMP tidak melewati approval Direksi; posting mandiri oleh lapangan/admin dari `DRAFT`. Pemilih PO pada form TTM menampilkan PO `DISETUJUI` dengan sisa qty > 0 (termasuk PO yang sudah pernah diterima sebagian).
-- Penghapusan TTM/FPMP akan menghapus mutasi ledger terkait dan menyesuaikan saldo; jejak keputusan tetap tersimpan di `ActivityLog`.
+- Penghapusan FPMP menghapus mutasi ledger terkait (`sourceId` dokumen) dalam transaksi yang sama. Hapus FPMP `DRAFT`/`DITOLAK` tidak mengubah saldo. Pembalikan stok idempoten per `postingVersion`, sehingga urutan DIPOSTING → Unpost & Draft / revisi disetujui → revisi → hapus tidak mengembalikan stok dua kali. Jejak keputusan tetap tersimpan di `ActivityLog`.
+- FPMP `DIPOSTING` tidak dapat dihapus oleh role mana pun (termasuk `ADMIN`). Koreksi hanya lewat permohonan revisi: PIC/PM mengajukan (`requestRevision`, alasan wajib, satu permohonan `MENUNGGU` aktif per FPMP), `ADMIN` menyetujui (`approveRevision`: stok dibalik lalu FPMP kembali `DRAFT`) atau menolak (`rejectRevision`: alasan wajib, FPMP tetap `DIPOSTING`). Selama permohonan `MENUNGGU`, aksi `resetDraft` admin ditolak. Slot revisi terakhir disimpan pada `material_issues` (`revisionStatus`/`revisionReason`/`revisionRequestedById`/`revisionRequestedAt`/`revisionReviewedById`/`revisionReviewedAt`/`revisionReviewNote`); slot dibersihkan saat FPMP diposting ulang atau di-unpost langsung, sedangkan riwayat keputusan lengkap tersimpan di `ActivityLog`.
 
 ## Nomor Formulir Manual TTM & FPMP (Ditambahkan 2026-12-23)
 

@@ -151,14 +151,30 @@ export type FpmpSourceMode = z.infer<typeof fpmpSourceModeSchema>;
 
 export const logisticsDocumentActionSchema = z
   .object({
-    action: z.enum(['submit', 'approve', 'reject', 'post', 'resetDraft']),
+    action: z.enum([
+      'submit',
+      'approve',
+      'reject',
+      'post',
+      'resetDraft',
+      'requestRevision',
+      'approveRevision',
+      'rejectRevision',
+    ]),
     reason: optionalText(500, 'Alasan').optional(),
   })
   .superRefine((value, ctx) => {
-    if ((value.action === 'reject' || value.action === 'resetDraft') && !value.reason?.trim()) {
+    if (
+      (value.action === 'reject' ||
+        value.action === 'resetDraft' ||
+        value.action === 'requestRevision' ||
+        value.action === 'rejectRevision') &&
+      !value.reason?.trim()
+    ) {
       ctx.addIssue({
         code: 'custom',
-        message: 'Alasan wajib diisi untuk menolak atau mengembalikan dokumen ke draft.',
+        message:
+          'Alasan wajib diisi untuk menolak, mengembalikan dokumen ke draft, atau mengajukan revisi.',
         path: ['reason'],
       });
     }
