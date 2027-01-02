@@ -31,7 +31,15 @@ const SYSTEM_ROLES: readonly SystemRole[] = [
   'PM_PROYEK',
   'PURCHASING',
   'KEUANGAN',
+  'ACCOUNTING',
+  'ADMIN_PROYEK',
 ];
+
+// Pemeriksaan compile-time: bila enum SystemRole (Prisma) mendapat role baru,
+// daftar di atas wajib diperbarui atau build TypeScript gagal.
+type MissingSystemRole = Exclude<SystemRole, (typeof SYSTEM_ROLES)[number]>;
+const _assertAllSystemRolesListed: MissingSystemRole extends never ? true : never = true;
+void _assertAllSystemRolesListed;
 
 export function resolveSessionTtlSeconds(): number {
   const raw = process.env.AUTH_SESSION_TTL_HOURS?.trim();

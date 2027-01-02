@@ -27,6 +27,7 @@ enum SystemRole {
   PURCHASING
   KEUANGAN
   ACCOUNTING
+  ADMIN_PROYEK
 }
 
 enum ProjectStatus {
@@ -154,18 +155,24 @@ model User {
   budgetFpbsRejected  BudgetFpb[]         @relation("BudgetFpbRejecter")
   budgetFpbApprovals  BudgetFpbApproval[] @relation("BudgetFpbApprovalDecider")
 
-  materialReceipts MaterialReceipt[] @relation("MaterialReceiptReceiver")
-  materialIssues   MaterialIssue[]   @relation("MaterialIssueIssuer")
-  materialReceiptApprovals MaterialReceipt[] @relation("MaterialReceiptApprover")
-  materialReceiptPostings  MaterialReceipt[] @relation("MaterialReceiptPoster")
-  materialIssueApprovals   MaterialIssue[]   @relation("MaterialIssueApprover")
-  materialIssuePostings    MaterialIssue[]   @relation("MaterialIssuePoster")
-  materialIssueRevisionRequests MaterialIssue[] @relation("MaterialIssueRevisionRequester")
-  materialIssueRevisionReviews  MaterialIssue[] @relation("MaterialIssueRevisionReviewer")
-  purchaseInvoicesCreated  PurchaseInvoice[] @relation("PurchaseInvoiceCreator")
+  materialReceipts              MaterialReceipt[] @relation("MaterialReceiptReceiver")
+  materialIssues                MaterialIssue[]   @relation("MaterialIssueIssuer")
+  materialReceiptApprovals      MaterialReceipt[] @relation("MaterialReceiptApprover")
+  materialReceiptPostings       MaterialReceipt[] @relation("MaterialReceiptPoster")
+  materialIssueApprovals        MaterialIssue[]   @relation("MaterialIssueApprover")
+  materialIssuePostings         MaterialIssue[]   @relation("MaterialIssuePoster")
+  materialIssueRevisionRequests MaterialIssue[]   @relation("MaterialIssueRevisionRequester")
+  materialIssueRevisionReviews  MaterialIssue[]   @relation("MaterialIssueRevisionReviewer")
+  purchaseInvoicesCreated       PurchaseInvoice[] @relation("PurchaseInvoiceCreator")
 
   submittedEstimationBudgets EstimationBudgetApproval[] @relation("EstimationBudgetSubmitter")
   approvedEstimationBudgets  EstimationBudgetApproval[] @relation("EstimationBudgetApprover")
+
+  openingBalancesSet      ProjectOpeningBalance[]      @relation("OpeningBalanceSetter")
+  cashTransfersMarked     ProjectCashTransfer[]        @relation("CashTransferMarker")
+  cashRealizationsCreated ProjectCashRealization[]     @relation("CashRealizationCreator")
+  cashRealizationReviews  ProjectCashRealizationItem[] @relation("CashRealizationReviewer")
+  kbsProjectAssignments   KbsProjectAssignment[]
 
   @@map("users")
 }
@@ -176,6 +183,7 @@ model Project {
   name               String
   location           String?
   ownerName          String?
+  companyName        String?
   status             ProjectStatus @default(PERENCANAAN)
   startDate          DateTime?     @db.Date
   cashFlowStartYear  Int
@@ -196,6 +204,10 @@ model Project {
   budgetFpbs               BudgetFpb[]
   purchaseOrders           PurchaseOrder[]
   members                  ProjectMember[]
+  kbsSubmissions           KbsSubmission[]
+  kbsBatches               KbsBatch[]
+  kbsProjectAssignments    KbsProjectAssignment[]
+  kbsLedgerEntries         KbsLedgerEntry[]
   snapshots                PeriodSnapshot[]
   periodReopens            PeriodReopen[]
   notifications            Notification[]
@@ -204,6 +216,9 @@ model Project {
   purchaseInvoices         PurchaseInvoice[]
   projectStocks            ProjectStock[]
   stockMovements           ProjectStockMovement[]
+  openingBalance           ProjectOpeningBalance?
+  cashTransfers            ProjectCashTransfer[]
+  cashRealizations         ProjectCashRealization[]
 
   @@index([status])
   @@map("projects")
@@ -1086,19 +1101,19 @@ enum PurchaseInvoiceStatus {
 /// Nota Beli supplier minimal: satu nota dapat menampung beberapa TTM.
 /// Revisi nota adalah modul lanjutan; entitas ini hanya pencatat fakta nota.
 model PurchaseInvoice {
-  id             String                @id @default(cuid())
-  invoiceNumber  String                @unique
-  projectId      String
-  supplierName   String?
-  invoiceDate    DateTime?             @db.Date
-  paymentDeadline DateTime?            @db.Date
-  status         PurchaseInvoiceStatus @default(AKTIF)
-  notes          String?
-  voidReason     String?
-  transactionAt  DateTime              @default(now())
-  createdById    String
-  createdAt      DateTime              @default(now())
-  updatedAt      DateTime              @updatedAt
+  id              String                @id @default(cuid())
+  invoiceNumber   String                @unique
+  projectId       String
+  supplierName    String?
+  invoiceDate     DateTime?             @db.Date
+  paymentDeadline DateTime?             @db.Date
+  status          PurchaseInvoiceStatus @default(AKTIF)
+  notes           String?
+  voidReason      String?
+  transactionAt   DateTime              @default(now())
+  createdById     String
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
 
   project   Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
   createdBy User              @relation("PurchaseInvoiceCreator", fields: [createdById], references: [id], onDelete: Restrict)
@@ -1111,34 +1126,34 @@ model PurchaseInvoice {
 /// Tanda Terima Material (TTM): penerimaan material di lapangan berdasarkan PO.
 /// Material boleh datang sebagian (partial); sisa dihitung dari total item TTM.
 model MaterialReceipt {
-  id              String                  @id @default(cuid())
-  receiptNumber   String                  @unique
+  id                String                  @id @default(cuid())
+  receiptNumber     String                  @unique
   /// Nomor formulir kertas yang diinput manual; unik per proyek dan terkunci setelah diajukan.
-  formNumber      String?
-  projectId       String
-  purchaseOrderId String
-  receivedDate    DateTime                @db.Date
-  notes           String?
-  receivedById    String
-  status          LogisticsDocumentStatus @default(DRAFT)
-  submittedAt     DateTime?
-  approvedAt      DateTime?
-  approvedById    String?
-  rejectedReason  String?
-  postedAt        DateTime?
-  postedById      String?
-  postingVersion  Int                     @default(0)
+  formNumber        String?
+  projectId         String
+  purchaseOrderId   String
+  receivedDate      DateTime                @db.Date
+  notes             String?
+  receivedById      String
+  status            LogisticsDocumentStatus @default(DRAFT)
+  submittedAt       DateTime?
+  approvedAt        DateTime?
+  approvedById      String?
+  rejectedReason    String?
+  postedAt          DateTime?
+  postedById        String?
+  postingVersion    Int                     @default(0)
   purchaseInvoiceId String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  project         Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  purchaseOrder   PurchaseOrder     @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
-  receivedBy      User              @relation("MaterialReceiptReceiver", fields: [receivedById], references: [id], onDelete: Restrict)
-  approvedBy      User?             @relation("MaterialReceiptApprover", fields: [approvedById], references: [id], onDelete: SetNull)
-  postedBy        User?             @relation("MaterialReceiptPoster", fields: [postedById], references: [id], onDelete: SetNull)
-  purchaseInvoice PurchaseInvoice?  @relation(fields: [purchaseInvoiceId], references: [id], onDelete: SetNull)
+  project         Project               @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  purchaseOrder   PurchaseOrder         @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
+  receivedBy      User                  @relation("MaterialReceiptReceiver", fields: [receivedById], references: [id], onDelete: Restrict)
+  approvedBy      User?                 @relation("MaterialReceiptApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  postedBy        User?                 @relation("MaterialReceiptPoster", fields: [postedById], references: [id], onDelete: SetNull)
+  purchaseInvoice PurchaseInvoice?      @relation(fields: [purchaseInvoiceId], references: [id], onDelete: SetNull)
   items           MaterialReceiptItem[]
 
   @@unique([projectId, formNumber])
@@ -1227,41 +1242,41 @@ model ProjectStockMovement {
 
 /// Form Pengeluaran Material Proyek (FPMP): material keluar dari gudang proyek.
 model MaterialIssue {
-  id             String                  @id @default(cuid())
-  issueNumber    String                  @unique
+  id                    String                       @id @default(cuid())
+  issueNumber           String                       @unique
   /// Nomor formulir kertas yang diinput manual; unik per proyek dan terkunci setelah diajukan.
-  formNumber     String?
-  projectId      String
-  issueDate      DateTime                @db.Date
-  notes          String?
-  issuedById     String
-  status         LogisticsDocumentStatus @default(DRAFT)
-  submittedAt    DateTime?
-  approvedAt     DateTime?
-  approvedById   String?
-  rejectedReason String?
-  postedAt       DateTime?
-  postedById     String?
-  postingVersion Int                     @default(0)
+  formNumber            String?
+  projectId             String
+  issueDate             DateTime                     @db.Date
+  notes                 String?
+  issuedById            String
+  status                LogisticsDocumentStatus      @default(DRAFT)
+  submittedAt           DateTime?
+  approvedAt            DateTime?
+  approvedById          String?
+  rejectedReason        String?
+  postedAt              DateTime?
+  postedById            String?
+  postingVersion        Int                          @default(0)
   /// Permohonan revisi atas FPMP DIPOSTING; hanya satu yang aktif (MENUNGGU) dalam satu waktu.
-  revisionStatus       MaterialIssueRevisionStatus?
-  revisionReason       String?
+  revisionStatus        MaterialIssueRevisionStatus?
+  revisionReason        String?
   revisionRequestedById String?
-  revisionRequestedAt  DateTime?
-  revisionReviewedById String?
-  revisionReviewedAt   DateTime?
-  revisionReviewNote   String?
+  revisionRequestedAt   DateTime?
+  revisionReviewedById  String?
+  revisionReviewedAt    DateTime?
+  revisionReviewNote    String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  project    Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  issuedBy   User                @relation("MaterialIssueIssuer", fields: [issuedById], references: [id], onDelete: Restrict)
-  approvedBy User?               @relation("MaterialIssueApprover", fields: [approvedById], references: [id], onDelete: SetNull)
-  postedBy   User?               @relation("MaterialIssuePoster", fields: [postedById], references: [id], onDelete: SetNull)
-  revisionRequestedBy User?      @relation("MaterialIssueRevisionRequester", fields: [revisionRequestedById], references: [id], onDelete: SetNull)
-  revisionReviewedBy  User?      @relation("MaterialIssueRevisionReviewer", fields: [revisionReviewedById], references: [id], onDelete: SetNull)
-  items      MaterialIssueItem[]
+  project             Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  issuedBy            User                @relation("MaterialIssueIssuer", fields: [issuedById], references: [id], onDelete: Restrict)
+  approvedBy          User?               @relation("MaterialIssueApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  postedBy            User?               @relation("MaterialIssuePoster", fields: [postedById], references: [id], onDelete: SetNull)
+  revisionRequestedBy User?               @relation("MaterialIssueRevisionRequester", fields: [revisionRequestedById], references: [id], onDelete: SetNull)
+  revisionReviewedBy  User?               @relation("MaterialIssueRevisionReviewer", fields: [revisionReviewedById], references: [id], onDelete: SetNull)
+  items               MaterialIssueItem[]
 
   @@unique([projectId, formNumber])
   @@index([projectId, issueDate])
@@ -1291,4 +1306,434 @@ model MaterialIssueItem {
   @@index([projectStockId])
   @@index([materialMasterId])
   @@map("material_issue_items")
+}
+
+// ---------------------------------------------------------------------------
+// Modul KBS (Kas Proyek Mingguan) — terintegrasi dengan Project utama.
+// ---------------------------------------------------------------------------
+
+enum KbsStatus {
+  DRAFT
+  MENUNGGU_KEUANGAN
+  DITOLAK_KEUANGAN
+  DIAJUKAN_QS
+  TIDAK_DISETUJUI_QS
+  DISETUJUI_QS
+  DISETUJUI_DIREKSI
+}
+
+enum KbsDecision {
+  DISETUJUI
+  DITOLAK
+}
+
+enum KbsTransferSource {
+  SMEP
+  BU_LULUK
+  BU_REGINA
+  KANTOR
+}
+
+enum KbsRole {
+  SUPERADMIN
+  ADMIN_PROYEK
+  KEUANGAN
+  QS
+  DIREKSI
+  HRD
+  PM
+  AKUNTANSI
+}
+
+model KbsSubmission {
+  id              String           @id @default(cuid())
+  number          String?          @unique
+  projectId       String
+  version         Int              @default(0)
+  clientRequestId String?          @unique
+  createdById     String?
+  createdByName   String?
+  date            DateTime         @db.Date
+  status          KbsStatus        @default(DRAFT)
+  qsNote          String           @default("")
+  items           KbsItem[]
+  history         KbsHistory[]
+  activityLogs    KbsActivityLog[]
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status])
+  @@index([createdAt])
+  @@map("kbs_submissions")
+}
+
+model KbsItem {
+  id             String             @id @default(cuid())
+  submissionId   String
+  keterangan     String
+  nominal        Decimal            @db.Decimal(18, 2)
+  keputusan      KbsDecision?
+  sumberTransfer KbsTransferSource?
+  urutan         Int                @default(0)
+
+  submission KbsSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@index([submissionId])
+  @@map("kbs_items")
+}
+
+model KbsHistory {
+  id           String   @id @default(cuid())
+  submissionId String
+  text         String
+  at           DateTime @default(now())
+
+  submission KbsSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@index([submissionId])
+  @@map("kbs_histories")
+}
+
+// Penomoran AKP-000001… Di-increment atomik (UPDATE … RETURNING) dalam transaksi pembuatan pengajuan.
+model KbsCounter {
+  id  Int @id @default(1)
+  seq Int @default(0)
+
+  @@map("kbs_counters")
+}
+
+model KbsActivityLog {
+  id           String   @id @default(cuid())
+  submissionId String?
+  actorId      String?
+  actorName    String?
+  actorRole    String
+  action       String
+  detail       String   @default("")
+  at           DateTime @default(now())
+
+  submission KbsSubmission? @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@index([submissionId])
+  @@map("kbs_activity_logs")
+}
+
+// ---------------------------------------------------------------------------
+// Modul mandiri Admin Proyek: realisasi kas proyek, transfer, kartu KBS
+// ---------------------------------------------------------------------------
+
+enum ProjectTransferStatus {
+  BELUM
+  DITRANSFER
+}
+
+enum ProjectRealizationStatus {
+  DIAJUKAN
+  DISETUJUI
+  DITOLAK
+}
+
+model ProjectOpeningBalance {
+  id        String   @id @default(cuid())
+  projectId String   @unique
+  amount    Decimal  @db.Decimal(18, 2)
+  setById   String
+  setAt     DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  setBy   User    @relation("OpeningBalanceSetter", fields: [setById], references: [id])
+
+  @@map("project_opening_balances")
+}
+
+model ProjectSender {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  transfers ProjectCashTransfer[]
+
+  @@map("project_senders")
+}
+
+model ProjectCashTransfer {
+  id           String                @id @default(cuid())
+  projectId    String
+  senderId     String
+  transferDate DateTime              @db.Date
+  netAmount    Decimal               @db.Decimal(18, 2)
+  grossAmount  Decimal?              @db.Decimal(18, 2)
+  deduction    Decimal?              @db.Decimal(18, 2)
+  status       ProjectTransferStatus @default(BELUM)
+  markedById   String?
+  markedAt     DateTime?
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @updatedAt
+
+  project  Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  sender   ProjectSender @relation(fields: [senderId], references: [id], onDelete: Restrict)
+  markedBy User?         @relation("CashTransferMarker", fields: [markedById], references: [id])
+
+  @@index([projectId, transferDate])
+  @@map("project_cash_transfers")
+}
+
+model ProjectCashRealization {
+  id          String   @id @default(cuid())
+  projectId   String
+  periodStart DateTime @db.Date
+  periodEnd   DateTime @db.Date
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project   Project                      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy User                         @relation("CashRealizationCreator", fields: [createdById], references: [id])
+  items     ProjectCashRealizationItem[]
+
+  @@index([projectId, periodStart, periodEnd])
+  @@map("project_cash_realizations")
+}
+
+model ProjectCashRealizationItem {
+  id              String                   @id @default(cuid())
+  realizationId   String
+  date            DateTime?                @db.Date
+  accountCode     String
+  description     String
+  submittedAmount Decimal                  @db.Decimal(18, 2)
+  approvedAmount  Decimal?                 @db.Decimal(18, 2)
+  notes           String?
+  status          ProjectRealizationStatus @default(DIAJUKAN)
+  reviewedById    String?
+  reviewedAt      DateTime?
+  sortOrder       Int                      @default(0)
+  createdAt       DateTime                 @default(now())
+  updatedAt       DateTime                 @updatedAt
+
+  realization ProjectCashRealization @relation(fields: [realizationId], references: [id], onDelete: Cascade)
+  reviewedBy  User?                  @relation("CashRealizationReviewer", fields: [reviewedById], references: [id])
+
+  @@index([realizationId])
+  @@index([status])
+  @@map("project_cash_realization_items")
+}
+
+// ---------------------------------------------------------------------------
+// Modul KBS & Cashflow (Batch/Siklus) — Fase 1 (additive, tidak mengganti AKP).
+// ---------------------------------------------------------------------------
+
+enum KbsBatchStatus {
+  DRAFT
+  SUBMITTED
+  IN_REVIEW
+  PENDING_APPROVAL
+  REVISION
+  APPROVED
+  PAID
+  REJECTED
+  CANCELLED
+}
+
+enum KbsPaymentType {
+  TOPUP_KBS
+  DIRECT_PAY
+}
+
+enum KbsHrdStatus {
+  NOT_REQUIRED
+  PENDING
+  APPROVED
+  REVISED
+}
+
+enum KbsBatchTransferStatus {
+  PENDING
+  PAID
+}
+
+model KbsEntity {
+  id        String   @id @default(cuid())
+  name      String
+  code      String?  @unique
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  batches KbsBatch[]
+
+  @@map("kbs_entities")
+}
+
+model MasterCoaKbs {
+  id                String             @id @default(cuid())
+  code              String             @unique
+  name              String
+  wajibAccHrd       Boolean            @default(false)
+  defaultTipeBayar  KbsPaymentType     @default(TOPUP_KBS)
+  defaultKanalBayar KbsTransferSource?
+  active            Boolean            @default(true)
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  realisasiItems KbsRealisasiItem[]
+  cashflowItems  KbsCashflowItem[]
+
+  @@map("master_coa_kbs")
+}
+
+/// Assignment role KBS khusus (mis. HRD/PM/AKUNTANSI) per proyek, tanpa mengubah SystemRole global.
+model KbsProjectAssignment {
+  id        String   @id @default(cuid())
+  projectId String
+  userId    String
+  role      KbsRole
+  createdAt DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId, role])
+  @@index([userId])
+  @@map("kbs_project_assignments")
+}
+
+model KbsBatch {
+  id                 String         @id @default(cuid())
+  batchNo            String?        @unique
+  projectId          String
+  entitasId          String?
+  siklusKe           Int            @default(1)
+  periodeMulai       DateTime       @db.Date
+  periodeSelesai     DateTime       @db.Date
+  status             KbsBatchStatus @default(DRAFT)
+  saldoAwalKbs       Decimal        @default(0) @db.Decimal(18, 2)
+  totalBkkKlaim      Decimal        @default(0) @db.Decimal(18, 2)
+  totalBkkFinal      Decimal        @default(0) @db.Decimal(18, 2)
+  sisaSaldoRiil      Decimal        @default(0) @db.Decimal(18, 2)
+  totalCfDiajukan    Decimal        @default(0) @db.Decimal(18, 2)
+  totalCfAcc         Decimal        @default(0) @db.Decimal(18, 2)
+  nominalTransferBersih Decimal     @default(0) @db.Decimal(18, 2)
+  version            Int            @default(0)
+  clientRequestId    String?        @unique
+  createdById        String?
+  createdByName      String?
+  submittedById      String?
+  submittedAt        DateTime?
+  reviewedById       String?
+  reviewedAt         DateTime?
+  approvedById       String?
+  approvedAt         DateTime?
+  paidAt             DateTime?
+  note               String         @default("")
+
+  project        Project            @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  entitas        KbsEntity?         @relation(fields: [entitasId], references: [id], onDelete: SetNull)
+  realisasiItems KbsRealisasiItem[]
+  cashflowItems  KbsCashflowItem[]
+  ledgerEntries  KbsLedgerEntry[]
+  auditEvents    KbsBatchAuditLog[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([projectId, status])
+  @@index([status, createdAt])
+  @@index([entitasId])
+  @@map("kbs_batches")
+}
+
+model KbsRealisasiItem {
+  id             String       @id @default(cuid())
+  batchId        String
+  coaId          String?
+  uraian         String
+  nominalKlaim   Decimal      @db.Decimal(18, 2)
+  nominalFinal   Decimal?     @db.Decimal(18, 2)
+  alasanKoreksi  String?
+  statusHrd      KbsHrdStatus @default(NOT_REQUIRED)
+  fileBon        String?
+  refCfItemLaluId String?
+  urutan         Int          @default(0)
+
+  batch KbsBatch      @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  coa   MasterCoaKbs? @relation(fields: [coaId], references: [id], onDelete: SetNull)
+
+  @@index([batchId])
+  @@index([coaId])
+  @@map("kbs_realisasi_items")
+}
+
+model KbsCashflowItem {
+  id                 String                 @id @default(cuid())
+  batchId            String
+  coaId              String?
+  uraian             String
+  periodeBebanMulai  DateTime               @db.Date
+  periodeBebanSelesai DateTime              @db.Date
+  nominalDiajukan    Decimal                @db.Decimal(18, 2)
+  nominalAcc         Decimal?               @db.Decimal(18, 2)
+  catatanKoreksi     String?
+  tipeBayar          KbsPaymentType         @default(TOPUP_KBS)
+  kanalBayar         KbsTransferSource?
+  statusTransfer     KbsBatchTransferStatus @default(PENDING)
+  tanggalTransfer    DateTime?              @db.Date
+  buktiTransferFile  String?
+  penerimaNama       String?
+  penerimaRekening   String?
+  urutan             Int                    @default(0)
+
+  batch KbsBatch      @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  coa   MasterCoaKbs? @relation(fields: [coaId], references: [id], onDelete: SetNull)
+
+  @@index([batchId])
+  @@index([coaId])
+  @@index([batchId, coaId, periodeBebanMulai, periodeBebanSelesai])
+  @@map("kbs_cashflow_items")
+}
+
+/// Ledger read-only: dibuat hanya oleh sistem saat batch PAID.
+model KbsLedgerEntry {
+  id             String   @id @default(cuid())
+  tanggal        DateTime @db.Date
+  projectId      String
+  batchId        String
+  tipeTransaksi  String   // CF = Debet, LK = Kredit
+  keterangan     String
+  debet          Decimal  @default(0) @db.Decimal(18, 2)
+  kredit         Decimal  @default(0) @db.Decimal(18, 2)
+  runningBalance Decimal  @default(0) @db.Decimal(18, 2)
+  createdAt      DateTime @default(now())
+
+  batch   KbsBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  project Project  @relation(fields: [projectId], references: [id], onDelete: Restrict)
+
+  @@index([projectId, tanggal])
+  @@index([batchId])
+  @@map("kbs_ledger_entries")
+}
+
+model KbsBatchAuditLog {
+  id        String   @id @default(cuid())
+  batchId   String?
+  actorId   String?
+  actorName String?
+  actorRole String
+  action    String
+  before    Json?
+  after     Json?
+  note      String   @default("")
+  at        DateTime @default(now())
+
+  batch KbsBatch? @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@index([batchId])
+  @@index([at])
+  @@map("kbs_batch_audit_logs")
 }

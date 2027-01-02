@@ -77,6 +77,12 @@ const DEMO_USERS: readonly DemoUser[] = [
     role: "KEUANGAN",
   },
   {
+    username: "accounting",
+    email: "accounting@f2m.co.id",
+    name: "Admin Accounting",
+    role: "ACCOUNTING",
+  },
+  {
     username: "estimator",
     email: "estimator@f2m.co.id",
     name: "Estimator Budget",
@@ -87,6 +93,12 @@ const DEMO_USERS: readonly DemoUser[] = [
     email: "qs@f2m.co.id",
     name: "Quantity Surveyor",
     role: "QS",
+  },
+  {
+    username: "adminproyek",
+    email: "adminproyek@f2m.co.id",
+    name: "Admin Proyek",
+    role: "ADMIN_PROYEK",
   },
 ];
 

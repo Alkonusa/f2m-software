@@ -35,6 +35,15 @@ describe('Session token HMAC', () => {
     expect(payload?.exp).toBeGreaterThan(payload?.iat ?? 0);
   });
 
+  it('menerima semua nilai SystemRole yang ada di schema', async () => {
+    for (const role of Object.values(SystemRole)) {
+      const token = await signSessionToken({ id: `user-${role}`, role });
+      const payload = await verifySessionToken(token);
+
+      expect(payload?.role, `role ${role} harus lolos verifikasi sesi`).toBe(role);
+    }
+  });
+
   it('menolak token kosong / malformed', async () => {
     expect(await verifySessionToken(null)).toBeNull();
     expect(await verifySessionToken('')).toBeNull();

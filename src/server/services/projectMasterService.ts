@@ -18,6 +18,7 @@ export interface MasterProjectDTO {
   name: string;
   location: string | null;
   ownerName: string | null;
+  companyName: string | null;
   status: ProjectStatus;
   startDate: string | null;
   cashFlow: {
@@ -67,6 +68,7 @@ export async function listProjectMasters(
       { name: contains(query.q) },
       { location: contains(query.q) },
       { ownerName: contains(query.q) },
+      { companyName: contains(query.q) },
     ];
   }
 
@@ -90,6 +92,7 @@ export async function listProjectMasters(
     name: row.name,
     location: row.location,
     ownerName: row.ownerName,
+    companyName: row.companyName,
     status: row.status,
     startDate: formatDatabaseDate(row.startDate),
     cashFlow: {

@@ -147,3 +147,11 @@ export type {
   BudgetFpbProjectDTO,
   BudgetFpbSummaryDTO,
 } from '@/server/services';
+export type {
+  ProjectAdminDashboardDTO,
+  ProjectAdminProjectOptionDTO,
+  ProjectAdminRealizationDTO,
+  ProjectAdminRealizationItemDTO,
+  ProjectAdminSenderDTO,
+  ProjectAdminTransferDTO,
+} from '@/server/services';

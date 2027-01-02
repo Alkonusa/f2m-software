@@ -28,6 +28,7 @@ export function makeProject(overrides: Partial<ProjectDetailDTO> = {}): ProjectD
     name: 'Proyek Uji Coba',
     location: 'Merauke',
     ownerName: 'PT Owner',
+    companyName: 'PT Alkonusa',
     status: 'AKTIF',
     startDate: '2026-01-05',
     cashFlow: { startYear: 2026, startMonth: 1, endYear: 2026, endMonth: 12 },

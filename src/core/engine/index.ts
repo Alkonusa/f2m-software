@@ -28,3 +28,4 @@ export * from './purchasingPo';
 export * from './fieldLogistics';
 export * from './documentNumber';
 export * from './budgetFpbComparison';
+export * from './projectAdmin';

@@ -20,6 +20,7 @@ interface IdentityForm {
   name: string;
   location: string;
   ownerName: string;
+  companyName: string;
   status: string;
   startDate: string;
   startYear: string;
@@ -33,6 +34,7 @@ function identityFromProject(project: ProjectDetailDTO): IdentityForm {
     name: project.name,
     location: project.location ?? '',
     ownerName: project.ownerName ?? '',
+    companyName: project.companyName ?? '',
     status: project.status,
     startDate: project.startDate ?? '',
     startYear: String(project.cashFlow.startYear),
@@ -80,6 +82,7 @@ export function ProjectIdentityForm({ project }: { project: ProjectDetailDTO }) 
             name: form.name.trim(),
             location: form.location.trim(),
             ownerName: form.ownerName.trim(),
+            companyName: form.companyName.trim(),
             status: form.status,
             startDate: form.startDate,
             cashFlowStartYear: Number(form.startYear),
@@ -143,6 +146,13 @@ export function ProjectIdentityForm({ project }: { project: ProjectDetailDTO }) 
                 value={form.ownerName}
                 onChange={(event) => update('ownerName', event.target.value)}
                 required
+              />
+            </Field>
+            <Field label="Perusahaan" error={fieldErrorMessage(error, 'companyName')}>
+              <Input
+                value={form.companyName}
+                onChange={(event) => update('companyName', event.target.value)}
+                placeholder="Nama perusahaan untuk sheet export BKK"
               />
             </Field>
             <Field label="Tanggal Mulai" required error={fieldErrorMessage(error, 'startDate')}>

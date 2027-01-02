@@ -17,6 +17,7 @@ import {
   ScrollText,
   ShoppingCart,
   Users,
+  Wallet,
   X,
   type LucideIcon,
 } from 'lucide-react';
@@ -42,6 +43,7 @@ const ICONS: Record<string, LucideIcon> = {
   '/lapangan': Boxes,
   '/laporan': BarChart3,
   '/master': Database,
+  '/admin-proyek': Wallet,
 };
 
 function iconFor(item: NavItem): LucideIcon {

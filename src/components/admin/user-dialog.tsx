@@ -21,6 +21,8 @@ const ROLES: Role[] = [
   'PM_PROYEK',
   'PURCHASING',
   'KEUANGAN',
+  'ACCOUNTING',
+  'ADMIN_PROYEK',
 ];
 
 interface FormState {

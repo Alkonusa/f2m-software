@@ -1,11 +1,13 @@
 import {
   ACCOUNTING_NOTA_BELI_ROLES,
+  KBS_ROLES,
   ESTIMATION_ROLES,
   FINANCE_BILLING_ROLES,
   FINANCE_PO_ROLES,
   LOGISTICS_ROLES,
   MASTER_DATA_ROLES,
   OPERASIONAL_ROLES,
+  PROJECT_ADMIN_ROLES,
   PURCHASING_PO_ROLES,
   REPORT_ROLES,
   type Role,
@@ -34,7 +36,8 @@ export interface NavGroup {
     | 'operasional'
     | 'lapangan'
     | 'laporan'
-    | 'master';
+    | 'master'
+    | 'adminProyek';
   label: string;
   items: NavItem[];
 }
@@ -115,6 +118,12 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         description: 'Daftar tagihan kontrak lintas proyek beserta status bayar dan jatuh tempo.',
         roles: FINANCE_BILLING_ROLES,
       },
+      {
+        href: '/finance/kbs',
+        label: 'Kas Proyek Mingguan',
+        description: 'Daftar Kas Proyek Mingguan (KBS) per proyek dengan alur (Draft → Keuangan → QS → Direksi).',
+        roles: KBS_ROLES,
+      },
     ],
   },
   {
@@ -180,6 +189,19 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         label: 'Material Price',
         description: 'Cari harga satuan material dari PO yang sudah disetujui lintas proyek.',
         roles: REPORT_ROLES,
+      },
+    ],
+  },
+  {
+    id: 'adminProyek',
+    label: 'Admin Proyek',
+    items: [
+      {
+        href: '/admin-proyek',
+        label: 'Realisasi Kas Proyek',
+        description:
+          'Realisasi kas proyek, transfer per pengirim, kartu KBS, dan export Excel BKK.',
+        roles: PROJECT_ADMIN_ROLES,
       },
     ],
   },

@@ -19,3 +19,4 @@ export * from './purchasingPoService';
 export * from './fieldLogisticsService';
 export * from './accountingNotaBeliService';
 export * from './reportService';
+export * from './projectAdminService';

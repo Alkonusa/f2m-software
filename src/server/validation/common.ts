@@ -14,6 +14,7 @@ export const SYSTEM_ROLES = [
   'PURCHASING',
   'KEUANGAN',
   'ACCOUNTING',
+  'ADMIN_PROYEK',
 ] as const;
 export const PROJECT_STATUSES = ['PERENCANAAN', 'AKTIF', 'DITUNDA', 'SELESAI', 'ARSIP'] as const;
 export const CONTRACT_TYPES = ['UTAMA', 'ADDENDUM'] as const;

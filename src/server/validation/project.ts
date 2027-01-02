@@ -79,6 +79,11 @@ const projectBaseSchema = z.object({
   name: z.string().trim().min(2, 'Nama proyek minimal 2 karakter.').max(200),
   location: requiredText(200, 'Lokasi'),
   ownerName: requiredText(200, 'Nama owner'),
+  companyName: z
+    .string()
+    .trim()
+    .max(200, 'Nama perusahaan maksimal 200 karakter.')
+    .optional(),
   status: z.enum(PROJECT_STATUSES).optional(),
   startDate: isoDateString,
   cashFlowStartYear: periodYearSchema,

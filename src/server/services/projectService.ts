@@ -40,6 +40,7 @@ export interface ProjectSummaryDTO {
   name: string;
   location: string | null;
   ownerName: string | null;
+  companyName: string | null;
   status: ProjectStatus;
   startDate: string | null;
   cashFlow: {
@@ -98,6 +99,7 @@ function toSummaryDto(project: {
   name: string;
   location: string | null;
   ownerName: string | null;
+  companyName: string | null;
   status: ProjectStatus;
   startDate: Date | null;
   cashFlowStartYear: number;
@@ -117,6 +119,7 @@ function toSummaryDto(project: {
     name: project.name,
     location: project.location,
     ownerName: project.ownerName,
+    companyName: project.companyName,
     status: project.status,
     startDate: formatDatabaseDate(project.startDate),
     cashFlow: {
@@ -361,6 +364,7 @@ export async function createProject(
         name: projectFields.name,
         location: projectFields.location ?? null,
         ownerName: projectFields.ownerName ?? null,
+        companyName: projectFields.companyName?.trim() ? projectFields.companyName.trim() : null,
         status: projectFields.status ?? "PERENCANAAN",
         startDate: toDatabaseDate(projectFields.startDate ?? null),
         cashFlowStartYear: projectFields.cashFlowStartYear,
@@ -501,6 +505,9 @@ export async function updateProject(
     ...(rest.name === undefined ? {} : { name: rest.name }),
     ...(rest.location === undefined ? {} : { location: rest.location }),
     ...(rest.ownerName === undefined ? {} : { ownerName: rest.ownerName }),
+    ...(rest.companyName === undefined
+      ? {}
+      : { companyName: rest.companyName.trim() ? rest.companyName.trim() : null }),
     ...(rest.status === undefined ? {} : { status: rest.status }),
     ...(rest.startDate === undefined
       ? {}
@@ -524,6 +531,7 @@ export async function updateProject(
     name: project.name,
     location: project.location,
     ownerName: project.ownerName,
+    companyName: project.companyName,
     status: project.status,
     startDate: formatDatabaseDate(project.startDate),
     cashFlowStartYear: project.cashFlowStartYear,
@@ -547,6 +555,7 @@ export async function updateProject(
           name: updated.name,
           location: updated.location,
           ownerName: updated.ownerName,
+          companyName: updated.companyName,
           status: updated.status,
           startDate: formatDatabaseDate(updated.startDate),
           cashFlowStartYear: updated.cashFlowStartYear,

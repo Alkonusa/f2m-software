@@ -25,6 +25,7 @@ interface FormState {
   name: string;
   location: string;
   ownerName: string;
+  companyName: string;
   status: string;
   startDate: string;
   startYear: string;
@@ -49,6 +50,7 @@ function initialState(): FormState {
     name: '',
     location: '',
     ownerName: '',
+    companyName: '',
     status: 'PERENCANAAN',
     startDate: `${year}-01-05`,
     startYear: String(year),
@@ -109,6 +111,7 @@ export function NewProjectDialog({
           name: form.name.trim(),
           location: form.location.trim(),
           ownerName: form.ownerName.trim(),
+          companyName: form.companyName.trim(),
           status: form.status,
           startDate: form.startDate,
           cashFlowStartYear: Number(form.startYear),
@@ -209,6 +212,13 @@ export function NewProjectDialog({
                 onChange={(event) => update('ownerName', event.target.value)}
                 placeholder="PT. Alkonusa Teknik Inti"
                 required
+              />
+            </Field>
+            <Field label="Perusahaan" error={fieldErrorMessage(error, 'companyName')}>
+              <Input
+                value={form.companyName}
+                onChange={(event) => update('companyName', event.target.value)}
+                placeholder="Nama perusahaan untuk sheet export BKK"
               />
             </Field>
             <Field label="Tanggal Mulai" required error={fieldErrorMessage(error, 'startDate')}>

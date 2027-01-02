@@ -7,7 +7,8 @@ export type Role =
   | 'PM_PROYEK'
   | 'PURCHASING'
   | 'KEUANGAN'
-  | 'ACCOUNTING';
+  | 'ACCOUNTING'
+  | 'ADMIN_PROYEK';
 
 export const ROLE_LABELS: Record<Role, string> = {
   ADMIN: 'Administrator',
@@ -19,6 +20,7 @@ export const ROLE_LABELS: Record<Role, string> = {
   PURCHASING: 'Purchasing',
   KEUANGAN: 'Keuangan',
   ACCOUNTING: 'Accounting',
+  ADMIN_PROYEK: 'Admin Proyek',
 };
 
 /**
@@ -26,6 +28,22 @@ export const ROLE_LABELS: Record<Role, string> = {
  * Dipakai bersama oleh navigasi, halaman, dan penegakan API.
  */
 export const FINANCE_PO_ROLES: Role[] = ['ADMIN', 'DIREKSI', 'KEUANGAN', 'PURCHASING'];
+
+/**
+ * Role yang dapat melihat modul KBS (Kas Proyek Mingguan, `/finance/kbs`).
+ * ADMIN (SystemRole) mendapat superadmin; PIC/PM Proyek -> ADMIN_PROYEK;
+ * ADMIN_PROYEK (SystemRole) -> ADMIN_PROYEK, akses per proyek (project-scoped).
+ * KEUANGAN/QS/DIREKSI -> peran yang sama, hanya pada proyek tempat terdaftar.
+ */
+export const KBS_ROLES: Role[] = [
+  'ADMIN',
+  'PIC_PROYEK',
+  'PM_PROYEK',
+  'ADMIN_PROYEK',
+  'KEUANGAN',
+  'QS',
+  'DIREKSI',
+];
 
 /**
  * Role yang boleh membuka tab Purchasing (PO Purchasing, `/purchasing/po`).
@@ -63,6 +81,15 @@ export const ESTIMATION_ROLES: Role[] = ['ADMIN', 'DIREKSI', 'ESTIMATOR', 'QS'];
  * ADMIN mengelola dokumen & budget; DIREKSI, QS, dan PIC Proyek memutuskan approval.
  */
 export const OPERASIONAL_ROLES: Role[] = ['ADMIN', 'DIREKSI', 'QS', 'PIC_PROYEK'];
+
+/**
+ * Modul mandiri Admin Proyek (`/admin-proyek`): kartu KBS, realisasi kas
+ * proyek, transfer per pengirim, dan export Excel BKK.
+ * ADMIN_PROYEK menginput realisasi; KEUANGAN mengoreksi dan menandai transfer.
+ */
+export const PROJECT_ADMIN_ROLES: Role[] = ['ADMIN', 'ADMIN_PROYEK', 'KEUANGAN'];
+export const PROJECT_ADMIN_INPUT_ROLES: Role[] = ['ADMIN', 'ADMIN_PROYEK'];
+export const PROJECT_ADMIN_REVIEW_ROLES: Role[] = ['ADMIN', 'KEUANGAN'];
 
 /** Role yang boleh menyetujui atau menolak FPB pada tahapnya. */
 export const OPERASIONAL_APPROVER_ROLES: Role[] = ['DIREKSI', 'QS', 'PIC_PROYEK'];
@@ -149,6 +176,7 @@ export const ROLE_DESCRIPTIONS: Record<Role, string> = {
   PURCHASING: 'Mengelola pengadaan, termin pembayaran PO, dan nilai anggaran.',
   KEUANGAN: 'Mengelola progres rencana, verifikasi bayar, dan tutup periode.',
   ACCOUNTING: 'Mendaftarkan Nota Beli (invoice supplier) dari TTM yang sudah diterima.',
+  ADMIN_PROYEK: 'Mengisi realisasi kas proyek dan melihat kartu KBS pada proyek yang ditugaskan.',
 };
 
 /** Warna badge per role (kelas Tailwind statis agar tidak dipurge). */
@@ -162,6 +190,7 @@ export const ROLE_BADGE_CLASS: Record<Role, string> = {
   PURCHASING: 'bg-sky-50 text-sky-700 ring-sky-200',
   KEUANGAN: 'bg-violet-50 text-violet-700 ring-violet-200',
   ACCOUNTING: 'bg-teal-50 text-teal-700 ring-teal-200',
+  ADMIN_PROYEK: 'bg-orange-50 text-orange-700 ring-orange-200',
 };
 
 export function roleLabel(role: string): string {
@@ -241,4 +270,9 @@ export const ENTITY_LABELS: Record<string, string> = {
   BudgetFpbItem: 'Item FPB Addendum/Overbudget',
   BudgetFpbApproval: 'Tahap Approval FPB Addendum/Overbudget',
   User: 'Pengguna',
+  ProjectOpeningBalance: 'Saldo Awal Proyek',
+  ProjectSender: 'Pengirim Transfer',
+  ProjectCashTransfer: 'Transfer Kas Proyek',
+  ProjectCashRealization: 'Realisasi Kas Proyek',
+  ProjectCashRealizationItem: 'Item Realisasi Kas Proyek',
 };

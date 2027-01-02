@@ -33,6 +33,11 @@ export const AUDIT_ENTITIES = [
   'MaterialIssueItem',
   'PurchaseInvoice',
   'User',
+  'ProjectOpeningBalance',
+  'ProjectSender',
+  'ProjectCashTransfer',
+  'ProjectCashRealization',
+  'ProjectCashRealizationItem',
 ] as const;
 
 export type AuditEntity = (typeof AUDIT_ENTITIES)[number];
@@ -49,6 +54,7 @@ export const ENTITY_FIELDS: Readonly<Record<AuditEntity, readonly string[]>> = O
     'name',
     'location',
     'ownerName',
+    'companyName',
     'status',
     'startDate',
     'cashFlowStartYear',
@@ -237,6 +243,31 @@ export const ENTITY_FIELDS: Readonly<Record<AuditEntity, readonly string[]>> = O
     'notes',
   ],
   User: ['username', 'email', 'name', 'role', 'isActive', 'passwordHash'],
+  ProjectOpeningBalance: ['amount'],
+  ProjectSender: ['name', 'isActive'],
+  ProjectCashTransfer: [
+    'senderId',
+    'transferDate',
+    'netAmount',
+    'grossAmount',
+    'deduction',
+    'status',
+    'markedById',
+    'markedAt',
+  ],
+  ProjectCashRealization: ['periodStart', 'periodEnd'],
+  ProjectCashRealizationItem: [
+    'date',
+    'accountCode',
+    'description',
+    'submittedAmount',
+    'approvedAmount',
+    'notes',
+    'status',
+    'reviewedById',
+    'reviewedAt',
+    'sortOrder',
+  ],
 });
 
 /**
@@ -381,6 +412,29 @@ export const ROLE_FIELD_POLICIES: Readonly<Record<SystemRole, Readonly<Record<st
         'notes',
       ],
       PeriodSnapshot: ['snapshotName', 'periodYear', 'periodMonth'],
+      ProjectOpeningBalance: ['amount'],
+      ProjectSender: ['name', 'isActive'],
+      ProjectCashTransfer: [
+        'senderId',
+        'transferDate',
+        'netAmount',
+        'grossAmount',
+        'deduction',
+        'status',
+        'markedById',
+        'markedAt',
+      ],
+      ProjectCashRealizationItem: ['approvedAmount', 'notes', 'status', 'reviewedById', 'reviewedAt'],
+    }),
+    [SystemRole.ADMIN_PROYEK]: Object.freeze({
+      ProjectCashRealization: ['periodStart', 'periodEnd'],
+      ProjectCashRealizationItem: [
+        'date',
+        'accountCode',
+        'description',
+        'submittedAmount',
+        'sortOrder',
+      ],
     }),
     [SystemRole.ACCOUNTING]: Object.freeze({
       PurchaseInvoice: ['invoiceNumber', 'invoiceDate', 'paymentDeadline', 'notes', 'status', 'voidReason'],
@@ -440,6 +494,14 @@ export const ROLE_ACTION_POLICIES: Readonly<
     PoPaymentTerm: typeSafeActions('UPDATE'),
     // Snapshot periode bersifat immutable: tidak ada edit/hapus untuk role mana pun.
     PeriodSnapshot: typeSafeActions('CREATE'),
+    ProjectOpeningBalance: typeSafeActions('CREATE', 'UPDATE'),
+    ProjectSender: typeSafeActions('CREATE', 'UPDATE'),
+    ProjectCashTransfer: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
+    ProjectCashRealizationItem: typeSafeActions('UPDATE'),
+  }),
+  [SystemRole.ADMIN_PROYEK]: Object.freeze({
+    ProjectCashRealization: typeSafeActions('CREATE', 'DELETE'),
+    ProjectCashRealizationItem: typeSafeActions('CREATE', 'UPDATE', 'DELETE'),
   }),
   [SystemRole.ACCOUNTING]: Object.freeze({
     PurchaseInvoice: typeSafeActions('CREATE', 'UPDATE'),
